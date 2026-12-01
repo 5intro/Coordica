@@ -13,7 +13,9 @@ import (
 )
 
 const promptTimeout = 5 * time.Minute // Client operation cap, not an ACP/Task limit.
-var ErrSessionBusy = errors.New("ACP Session already has an in-flight prompt or configuration call")
+const maxPromptTextBytes = 64 << 10
+
+var ErrSessionBusy = errors.New("ACP session already has an in-flight operation")
 var ErrPromptBusy = ErrSessionBusy // Retained for existing Prompt callers.
 var ErrInvalidPrompt = errors.New("invalid ACP explicit text prompt")
 
@@ -48,6 +50,7 @@ type pendingPrompt struct {
 	cancelSent           chan struct{} // Closed only after the notification write finishes or is suppressed.
 	cancellation         <-chan struct{}
 	permissionUnresolved bool
+	answer               *promptAnswer
 }
 
 // PromptText sends one explicit text input and waits for its full terminal
@@ -61,7 +64,21 @@ func (s Session) PromptText(ctx context.Context, text string) (PromptResult, err
 // A signal only requests session/cancel; this call still waits for the original
 // prompt response. Context cancellation retains its close/unknown semantics.
 func (s Session) PromptTextWithCancel(ctx context.Context, text string, cancellation <-chan struct{}) (PromptResult, error) {
-	if ctx == nil || text == "" || len(text) > 64<<10 || !utf8.ValidString(text) {
+	return s.promptText(ctx, text, cancellation, nil)
+}
+
+func validPromptText(text string) bool {
+	return text != "" && len(text) <= maxPromptTextBytes && utf8.ValidString(text)
+}
+
+func encodeTextPrompt(id uint64, sessionID, text string) []byte {
+	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": "session/prompt",
+		"params": map[string]any{"sessionId": sessionID, "prompt": []map[string]string{{"type": "text", "text": text}}}})
+	return raw
+}
+
+func (s Session) promptText(ctx context.Context, text string, cancellation <-chan struct{}, answer *promptAnswer) (PromptResult, error) {
+	if ctx == nil || !validPromptText(text) {
 		return PromptResult{}, ErrInvalidPrompt
 	}
 	if err := ctx.Err(); err != nil {
@@ -81,7 +98,7 @@ func (s Session) PromptTextWithCancel(ctx context.Context, text string, cancella
 		p.mu.Unlock()
 		return PromptResult{}, ErrDisconnected
 	}
-	if p.prompt != nil || p.configCall != nil {
+	if p.prompt != nil || p.configCall != nil || p.closeCall != nil {
 		p.mu.Unlock()
 		return PromptResult{}, ErrPromptBusy
 	}
@@ -93,12 +110,12 @@ func (s Session) PromptTextWithCancel(ctx context.Context, text string, cancella
 		p.mu.Unlock()
 		return PromptResult{}, ErrProtocol
 	}
-	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": id, "method": "session/prompt", "params": map[string]any{"sessionId": s.id, "prompt": []map[string]string{{"type": "text", "text": text}}}})
+	raw := encodeTextPrompt(id, s.id, text)
 	if len(raw) > maxFrameBytes {
 		p.mu.Unlock()
 		return PromptResult{}, ErrInvalidPrompt
 	}
-	pending := &pendingPrompt{id: id, replies: make(chan promptReply, 1), writeDone: make(chan struct{}), cancellation: cancellation}
+	pending := &pendingPrompt{id: id, replies: make(chan promptReply, 1), writeDone: make(chan struct{}), cancellation: cancellation, answer: answer}
 	p.prompt, p.lastRequestID = pending, id
 	p.mu.Unlock()
 	defer func() {
@@ -126,6 +143,9 @@ func (s Session) PromptTextWithCancel(ctx context.Context, text string, cancella
 			}
 			if p.cancelWasAttempted(pending) && reply.result.StopReason != "cancelled" {
 				return p.unconfirmedPromptCancel(reply)
+			}
+			if answer != nil && reply.result.StopReason == "end_turn" {
+				return reply.result, p.checkPromptAnswer(answer)
 			}
 			return reply.result, reply.err
 		}

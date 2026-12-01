@@ -43,6 +43,9 @@ Tests use owned Go JSON-RPC children only. Antigravity is still the planned C08
 provider; its release is not installed or executed here. Real authentication,
 Session/work compatibility, callbacks and runtime composition remain unverified.
 
+See the [dsh automation ACP offline checks](../../../examples/tools/dsh-acp.md)
+for the pinned profile, sources and observed protocol gaps.
+
 ## Explicit Session creation
 
 `NewSession(ctx)` makes one `session/new` allocation attempt per Peer with its
@@ -53,21 +56,57 @@ configuration or isolation attestation. Optional mode declarations receive only
 container checks; bounded configuration options are retained as native reports. No
 model, effort, permission mode or work input is selected by this operation.
 
-The once-per-Peer policy includes known RPC rejection, and is a conservative
-client limit rather than an ACP protocol restriction. Pre-cancelled calls do not
+`NewSession` and `ResumeSession` share the client's once-per-Peer limit, including
+known RPC rejection. Pre-cancelled calls do not
 consume it or stop the Peer. Concurrent/repeated calls cannot create another
 Session. A successful operation's context can end without killing the host Peer.
 Sent cancellation, disconnect or invalid response closes and waits for the owned
 process; `SessionCreationError` retains its actual Process proof and any validated
 native ID already observed. Local TreeStopped does not prove deletion of a
-native or remote Session. No native `session/close` or release RPC is invented.
+native or remote Session.
 
-`LoadSession` returns unsupported without RPC even if advertised: history replay
-ordering and full private content/completion handling remain absent. There is no
-authentication fallback, Task execution, database persistence or automatic retry
-across a new Peer. Future runtime composition must persist its own intent and
-unknown binding before native I/O. The runtime/runtimecodex composition in the
-frozen checkpoint is a separate dependency, not part of this standalone package.
+## Explicit Session resume
+
+`ResumeSession(ctx, savedID)` requires an object-valued `sessionCapabilities.resume`
+declaration from the initialized Peer. Missing or null declarations leave it
+unsupported. The method sends the exact saved ID, the Peer’s fixed canonical
+directory and `mcpServers: []` in one `session/resume` request. `LoadSession`
+continues to reject history replay before sending a request. Prompts require a
+separate explicit call.
+
+A valid correlated response binds the requested ID to this Peer and retains
+any reported configuration options. ACP permits a response without `sessionId`.
+If the peer includes one, it must match the request exactly. A successful
+resume receipt establishes request correlation. Authority, continuity of native
+history and the old process’s termination need separate evidence.
+
+An explicit RPC refusal consumes the shared attempt. A lost or invalid response
+returns `SessionResumeError` with an unknown outcome, the requested ID and local
+process-stop evidence. The requested ID is recorded as input. There is no
+automatic retry or replacement on this Peer or across a new Peer.
+
+The package supplies native I/O only. Before calling it for a durable task,
+the upper layer must verify the old process has stopped, pin the same node,
+instance, authorization/configuration, workspace, persistence root and native
+ID, and claim a durable intent under the current binding generation and owner.
+It must validate those fences again before committing a binding. See the
+[dsh fixture checks and remaining acceptance boundaries](../../../examples/tools/dsh-acp.md#显式恢复子集).
+
+## Orderly Session close
+
+`CloseOrderly(ctx)` requires the idle, owned Session and an object-valued
+`sessionCapabilities.close` declaration. One correlated `session/close` uses
+the exact Session ID. The [close response](https://agentclientprotocol.com/protocol/v1/schema#closesessionresponse)
+may carry validated, discarded `_meta`. A correlated success authorizes closing stdin and
+waiting for a zero exit with an already empty managed process tree. Close and
+prompt/configuration claims exclude each other. The caller deadline or the
+client's ten-second cap bounds both the response and exit waits.
+
+Only a nil error certifies that sequence. `ErrOrderlyCloseUnconfirmed` includes
+the cause and can accompany an independently observed stop after cleanup.
+`Peer.Close()` remains local cancellation and reaping. `TreeExitedNaturally`
+describes the managed tree before supervisor cleanup, and the exit code and
+the correlated native response are checked separately.
 
 ## Bounded update metadata
 
@@ -93,8 +132,43 @@ failure. Process.TreeStopped is set only after supervised Wait. Any close leaves
 the final observation window unconfirmed, including intentional Close; clearing
 the FIFO never claims complete history or removes that sticky gap.
 
-All nine fixed-schema update tags now have bounded metadata handling, including
-config-option snapshots described below. `plan`, `available_commands_update` and
+### Context window usage
+
+The [ACP v1 usage notification](https://agentclientprotocol.com/protocol/v1/schema#usageupdate)
+adds an ordered `usage_update` fact for the confirmed Session. It retains only
+the two required unsigned token counters, `used` and `size`. Zero and usage
+above capacity are preserved as reported. Optional cost is nullable and its
+shape is validated, with billing details and extensions excluded from the fact.
+Malformed values follow the ordinary protocol-error path.
+
+Usage goes through the same snapshot, release, backpressure and gap handling as
+other updates. It leaves tool controls and permission requests untouched. A
+Prompt still needs its original correlated response for a terminal outcome.
+
+The behavior was rechecked against T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`
+and Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`. T3 projects usage as a
+Session observation and has a separate provider-specific reply-end heuristic.
+Orca separates context usage from the prompt result and tests them in order.
+Coordica uses the independent observation approach and retains its strict
+unknown-event fence. Provider-specific finalization and UI estimates remain
+outside this bounded transport. Both reference repositories use the MIT
+license. The pinned source, tests and license links are in the
+[dsh source comparison](../../../examples/tools/dsh-acp.md#源码与测试对照).
+[T3 turn implementation](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/packages/provider-acp/src/server/adapter.ts#L6843-L6889) ·
+[Orca usage and prompt test](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/acp/timeline/acp-compaction-context-usage.test.ts)
+
+### Status and configuration updates
+
+The ACP v1 `session_info_update` is accepted for the one confirmed session.
+Optional `title` and `updatedAt` are strings or null. Timestamps use a
+complete ISO 8601 date and time with a zone. Optional `_meta` at each level is
+validated as an opaque object or null. The notification is discarded after
+validation, so none of its fields enter the FIFO, diagnostics or stored state.
+Session identity, the notification envelope and the original Prompt reply
+remain authoritative for their respective operations.
+
+Status declarations and config-option snapshots have bounded metadata handling.
+`plan`, `available_commands_update` and
 `current_mode_update` validate their declared shapes and append only their kind.
 Plan content/status/priority, command names/descriptions/input hints, mode IDs and
 extension values are discarded; these facts do not dispatch work, execute a

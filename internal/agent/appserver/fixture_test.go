@@ -58,8 +58,12 @@ func fakeServer() {
 			fixturePrint(map[string]any{"id": frame.ID, "error": RPCError{Code: code, Message: "fixture-private-detail"}})
 		}
 		if frame.Method == "initialize" {
-			if os.Getenv("COORDICA_APP_SERVER_SCENARIO") == "bad-init" {
+			switch typed.scenario {
+			case "bad-init":
 				respond(map[string]any{})
+				continue
+			case "reject-init":
+				fail(-32601)
 				continue
 			}
 			var params struct {

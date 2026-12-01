@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,10 +17,15 @@ func TestMain(m *testing.M) {
 	if os.Getenv("COORDICA_ACP_FIXTURE") != "1" {
 		os.Exit(m.Run())
 	}
-	if len(os.Args) != 2 || os.Args[1] != "--offline-acp" || os.Getenv("ACP_EXPLICIT_ENV") != "selected" || os.Getenv("ACP_PARENT_FORBIDDEN") != "" {
+	scenario := os.Getenv("COORDICA_ACP_SCENARIO")
+	dsh := strings.HasPrefix(scenario, "dsh-automation-")
+	args := []string{"--offline-acp"}
+	if dsh {
+		args = []string{"--profile", "acp"}
+	}
+	if !slices.Equal(os.Args[1:], args) || os.Getenv("ACP_EXPLICIT_ENV") != "selected" || os.Getenv("ACP_PARENT_FORBIDDEN") != "" {
 		os.Exit(2)
 	}
-	scenario := os.Getenv("COORDICA_ACP_SCENARIO")
 	if scenario == "no-stdin" {
 		time.Sleep(30 * time.Second)
 		os.Exit(3)
@@ -29,6 +35,7 @@ func TestMain(m *testing.M) {
 	var cancellation cancelFixtureState
 	var permissions permissionFixtureState
 	var permissionRaces permissionRaceFixtureState
+	var automation dshAutomationFixture
 	for scanner.Scan() {
 		f, err := os.OpenFile(os.Getenv("COORDICA_ACP_JOURNAL"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 		if err != nil {
@@ -38,6 +45,24 @@ func TestMain(m *testing.M) {
 		f.Close()
 		if err != nil {
 			os.Exit(5)
+		}
+		if strings.HasPrefix(scenario, "orderly-") {
+			if !handleOrderlyCloseFixture(scenario, scanner.Bytes()) {
+				os.Exit(17)
+			}
+			continue
+		}
+		if dsh {
+			if resumeScenario, resume := strings.CutPrefix(scenario, dshResumeFixturePrefix); resume {
+				if !handleDshResumeFixture(resumeScenario, scanner.Bytes()) {
+					os.Exit(16)
+				}
+				continue
+			}
+			if !automation.handle(scenario, scanner.Bytes()) {
+				os.Exit(15)
+			}
+			continue
 		}
 		if strings.HasPrefix(scenario, "permission-race-") && permissionRaces.handle(scenario, scanner.Bytes()) {
 			continue
@@ -83,6 +108,10 @@ func TestMain(m *testing.M) {
 			}
 			if strings.HasPrefix(scenario, "status-") {
 				statusPromptFixture(scenario, request.ID)
+				continue
+			}
+			if strings.HasPrefix(scenario, "prompt-answer-") {
+				promptAnswerFixtureReply(scenario, request.ID)
 				continue
 			}
 			promptFixtureReply(scenario, request.ID, request.Params.Prompt[0].Text)
@@ -168,6 +197,15 @@ func TestMain(m *testing.M) {
 			}
 			fmt.Println(`{"jsonrpc":"2.0","method":"session/update","params":{"private":"private-acp-callback"}}`)
 		}
+	}
+	if scenario == "orderly-nonzero-exit" {
+		os.Exit(42)
+	}
+	if scenario == "orderly-exit-stuck" {
+		if os.WriteFile(os.Getenv("COORDICA_ACP_CONTINUE"), []byte("stdin EOF"), 0600) != nil {
+			os.Exit(17)
+		}
+		time.Sleep(20 * time.Second)
 	}
 	os.Exit(0)
 }

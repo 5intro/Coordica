@@ -22,7 +22,20 @@ type UpdateFact struct {
 	TextBytes     int64
 	ToolCallID    string
 	State         string
-	ConfigVersion uint64 // Local observation order, never server CAS/effective settings.
+	ConfigVersion uint64        // Local observation order, never server CAS/effective settings.
+	Usage         *ContextUsage `json:",omitempty"`
+}
+
+// ContextUsage is the agent-reported occupancy and capacity in tokens for this
+// Session at this observation. It carries no billing, authority or terminal fact.
+type ContextUsage struct{ Used, Size uint64 }
+
+func (f UpdateFact) weight() int {
+	weight := 64 + len(f.Kind) + len(f.ToolCallID) + len(f.State)
+	if f.Usage != nil {
+		weight += 16
+	}
+	return weight
 }
 
 type UpdateSnapshot struct {
@@ -86,7 +99,7 @@ func (c *updateCapture) append(fact UpdateFact) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.observed++
-	weight := 64 + len(fact.Kind) + len(fact.ToolCallID) + len(fact.State)
+	weight := fact.weight()
 	if len(c.facts) >= updateLimit || c.bytes+weight > updateByteLimit {
 		c.gap = true
 		c.reason = "backpressure"
@@ -123,7 +136,14 @@ func (s Session) Updates() (UpdateSnapshot, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.offered = c.accepted
-	return UpdateSnapshot{Epoch: c.epoch, Evidence: "local_observed", SessionID: c.session, Facts: append([]UpdateFact{}, c.facts...),
+	facts := append([]UpdateFact{}, c.facts...)
+	for i, fact := range facts {
+		if fact.Usage != nil {
+			usage := *fact.Usage
+			facts[i].Usage = &usage
+		}
+	}
+	return UpdateSnapshot{Epoch: c.epoch, Evidence: "local_observed", SessionID: c.session, Facts: facts,
 		ObservedThrough: c.observed, AcceptedThrough: c.accepted, ReleasedThrough: c.released, Gap: c.gap, Reason: c.reason, Ended: c.ended, Process: c.process}, nil
 }
 
@@ -141,7 +161,7 @@ func (s Session) ReleaseUpdates(through int64) error {
 	}
 	count := 0
 	for count < len(c.facts) && c.facts[count].Sequence <= through {
-		c.bytes -= 64 + len(c.facts[count].Kind) + len(c.facts[count].ToolCallID) + len(c.facts[count].State)
+		c.bytes -= c.facts[count].weight()
 		count++
 	}
 	c.facts = append([]UpdateFact{}, c.facts[count:]...)

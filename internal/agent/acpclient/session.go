@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"coordica/internal/jsoninput"
 	"coordica/internal/process"
@@ -29,10 +31,25 @@ type sessionReply struct {
 	err     error
 }
 
-// NewSession allows one allocation attempt per Peer, including a known
+// NewSession shares one attempt per Peer with ResumeSession, including a known
 // rejection. This is a conservative client policy, not an ACP protocol limit.
 // It never authenticates, loads history, prompts, or selects model/permissions.
 func (p *Peer) NewSession(ctx context.Context) (Session, error) {
+	return p.openSession(ctx, "")
+}
+
+// ResumeSession requests the exact saved ID in the Peer's fixed host directory.
+// It requires advertised resume support and never creates, loads or prompts.
+// A correlated success binds the requested ID to this Peer. It need not echo
+// the ID and cannot attest ownership, prior process stop or retained history.
+func (p *Peer) ResumeSession(ctx context.Context, sessionID string) (Session, error) {
+	if p == nil || !utf8.ValidString(p.directory) || !validSessionID(sessionID) {
+		return Session{}, ErrProtocol
+	}
+	return p.openSession(ctx, sessionID)
+}
+
+func (p *Peer) openSession(ctx context.Context, resumeID string) (Session, error) {
 	if p == nil || ctx == nil {
 		return Session{}, ErrProtocol
 	}
@@ -48,11 +65,26 @@ func (p *Peer) NewSession(ctx context.Context) (Session, error) {
 		p.mu.Unlock()
 		return Session{}, ErrSessionAllocated
 	}
+	if resumeID != "" && !p.info.AgentCapabilities.Session.Resume {
+		p.mu.Unlock()
+		return Session{}, fmt.Errorf("ACP peer did not advertise session/resume: %w", ErrUnsupported)
+	}
+	if err := ctx.Err(); err != nil {
+		p.mu.Unlock()
+		return Session{}, err
+	}
 	p.sessionClaimed, p.sessionPending = true, true
+	p.sessionResumeID = resumeID
 	p.sessionReply, p.sessionWriteDone = make(chan sessionReply, 1), make(chan struct{})
 	resultChannel, writeDone := p.sessionReply, p.sessionWriteDone
 	p.mu.Unlock()
-	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "session/new", "params": map[string]any{"cwd": p.directory, "mcpServers": []any{}}})
+	method := "session/new"
+	params := map[string]any{"cwd": p.directory, "mcpServers": []any{}}
+	if resumeID != "" {
+		method = "session/resume"
+		params["sessionId"] = resumeID
+	}
+	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 2, "method": method, "params": params})
 	go func() {
 		defer close(writeDone)
 		if err := p.process.Write(append(raw, '\n')); err != nil {
@@ -83,6 +115,9 @@ func (p *Peer) NewSession(ctx context.Context) (Session, error) {
 		cause := errors.Join(ErrOutcomeUnknown, result.err)
 		if !status.TreeStopped {
 			cause = errors.Join(cause, stopErr, process.ErrTreeNotStopped)
+		}
+		if resumeID != "" {
+			return Session{}, &SessionResumeError{Cause: cause, RequestedSessionID: resumeID, Process: status}
 		}
 		p.mu.Lock()
 		observed := p.sessionID
@@ -117,6 +152,7 @@ func (p *Peer) receiveSession(result, rpc []byte, hasError bool) error {
 	}
 	p.sessionPending = false
 	replies := p.sessionReply
+	resumeID := p.sessionResumeID
 	p.mu.Unlock()
 	var reply sessionReply
 	if hasError {
@@ -131,33 +167,62 @@ func (p *Peer) receiveSession(result, rpc []byte, hasError bool) error {
 		rejection.Data = append(json.RawMessage(nil), values["data"]...)
 		reply.err = &rejection
 	} else {
-		values, err := object(result)
+		var err error
+		reply.session, err = p.adoptSession(result, resumeID)
 		if err != nil {
 			return err
 		}
-		var id string
-		if decode(values, "sessionId", &id, true) != nil || id == "" || len(id) > 512 || strings.ContainsFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
-			return ErrProtocol
-		}
-		p.mu.Lock()
-		p.sessionID = id
-		p.mu.Unlock()
-		if modes, exists := values["modes"]; exists && !bytes.Equal(bytes.TrimSpace(modes), []byte("null")) {
-			if _, err := object(modes); err != nil {
-				return err
-			}
-		}
-		options, provided, err := optionalConfigOptions(values)
-		if err != nil {
-			return err
-		}
-		p.updates.bind(id)
-		p.mu.Lock()
-		p.replaceConfigLocked(options, provided)
-		p.sessionReady = true
-		p.mu.Unlock()
-		reply.session = Session{peer: p, id: id, directory: p.directory, epoch: p.updates.epoch}
 	}
 	replies <- reply
 	return nil
+}
+
+func (p *Peer) adoptSession(result []byte, resumeID string) (Session, error) {
+	values, err := object(result)
+	if err != nil {
+		return Session{}, err
+	}
+	var id string
+	if decode(values, "sessionId", &id, resumeID == "") != nil {
+		return Session{}, ErrProtocol
+	}
+	if resumeID == "" {
+		if !validSessionID(id) {
+			return Session{}, ErrProtocol
+		}
+		p.mu.Lock()
+		p.sessionID = id // Keep the new allocation observation even if options are invalid.
+		p.mu.Unlock()
+	} else {
+		if _, echoed := values["sessionId"]; echoed && id != resumeID {
+			return Session{}, ErrProtocol
+		}
+		id = resumeID
+	}
+	if modes, exists := values["modes"]; exists && !bytes.Equal(bytes.TrimSpace(modes), []byte("null")) {
+		if _, err := object(modes); err != nil {
+			return Session{}, err
+		}
+	}
+	options, provided, err := optionalConfigOptions(values)
+	if err != nil {
+		return Session{}, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.err != nil {
+		return Session{}, p.err
+	}
+	p.sessionID = id
+	p.updates.bind(id)
+	p.replaceConfigLocked(options, provided)
+	p.sessionReady = true
+	return Session{peer: p, id: id, directory: p.directory, epoch: p.updates.epoch}, nil
+}
+
+const maxSessionIDBytes = 512
+
+func validSessionID(id string) bool {
+	return id != "" && len(id) <= maxSessionIDBytes && utf8.ValidString(id) &&
+		!strings.ContainsFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
