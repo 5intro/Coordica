@@ -99,7 +99,7 @@ func TestStructuredOutputIsDrained(t *testing.T) {
 		}
 	}
 	r, err := s.Wait()
-	if err != nil || r.ExitCode != 0 || !r.TreeStopped || stdout != 3000 || stderr != 1 {
+	if err != nil || r.ExitCode != 0 || !r.TreeStopped || !r.TreeExitedNaturally || stdout != 3000 || stderr != 1 {
 		t.Fatalf("result=%+v err=%v output=%d/%d", r, err, stdout, stderr)
 	}
 }
@@ -120,7 +120,7 @@ func TestCancellationStopsDescendants(t *testing.T) {
 		}
 	}
 	r, err := s.Wait()
-	if !ready || !errors.Is(err, context.Canceled) || !r.TreeStopped {
+	if !ready || !errors.Is(err, context.Canceled) || !r.TreeStopped || r.TreeExitedNaturally {
 		t.Fatalf("ready=%v result=%+v err=%v", ready, r, err)
 	}
 	assertMarkerStopped(t, marker)
@@ -137,7 +137,7 @@ func TestSuccessfulParentCannotLeavePipeHoldingChild(t *testing.T) {
 	for range s.Output() {
 	}
 	r, err := s.Wait()
-	if err != nil || r.ExitCode != 0 || !r.TreeStopped {
+	if err != nil || r.ExitCode != 0 || !r.TreeStopped || r.TreeExitedNaturally {
 		t.Fatalf("result=%+v err=%v", r, err)
 	}
 	assertMarkerStopped(t, marker)

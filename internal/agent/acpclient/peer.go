@@ -31,6 +31,7 @@ type Peer struct {
 	directory               string
 	sessionClaimed          bool
 	sessionPending          bool
+	sessionResumeID         string
 	sessionID               string
 	sessionReply            chan sessionReply
 	sessionWriteDone        chan struct{}
@@ -39,8 +40,11 @@ type Peer struct {
 	prompt                  *pendingPrompt
 	configuration           ConfigSnapshot
 	configCall              *pendingConfig
-	lastRequestID           uint64          // Shared by Prompt and explicit configuration calls.
+	closeCall               *pendingClose
+	lastRequestID           uint64          // Shared by prompt, configuration and close calls.
 	permissions             permissionInbox // Protected by mu; native IDs are a separate namespace.
+
+	allowClaudeAuthStatusNotifications bool
 }
 
 func Open(ctx context.Context, config Config) (*Peer, error) {
@@ -73,7 +77,11 @@ func OpenWithLifetime(lifetime, operation context.Context, config Config) (*Peer
 	if err != nil {
 		return nil, err
 	}
-	p := &Peer{process: s, directory: directory, updates: capture, pending: true, reply: make(chan initializeReply, 1), failed: make(chan struct{}), done: make(chan struct{}), writeDone: make(chan struct{})}
+	p := &Peer{
+		process: s, directory: directory, updates: capture, pending: true, reply: make(chan initializeReply, 1),
+		failed: make(chan struct{}), done: make(chan struct{}), writeDone: make(chan struct{}),
+		allowClaudeAuthStatusNotifications: config.AllowClaudeAuthStatusNotifications,
+	}
 	go p.readLoop()
 	request, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{
 		"protocolVersion": 1, "clientInfo": Implementation{Name: "coordica", Version: "0.2.5-dev"},
@@ -150,6 +158,7 @@ func (p *Peer) Close() (process.Result, error) {
 	p.mu.Lock()
 	prompt := p.prompt
 	configuration := p.configCall
+	closing := p.closeCall
 	permissionWriters := p.permissionWritersLocked(nil)
 	p.mu.Unlock()
 	if prompt != nil {
@@ -163,6 +172,9 @@ func (p *Peer) Close() (process.Result, error) {
 	}
 	if configuration != nil {
 		<-configuration.writeDone
+	}
+	if closing != nil {
+		<-closing.writeDone
 	}
 	for _, done := range permissionWriters {
 		<-done

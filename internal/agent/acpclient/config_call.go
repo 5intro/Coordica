@@ -61,7 +61,7 @@ func (s Session) SetConfigOption(ctx context.Context, configID, value string) (C
 		p.mu.Unlock()
 		return ConfigSelection{}, ErrDisconnected
 	}
-	if p.prompt != nil || p.configCall != nil {
+	if p.prompt != nil || p.configCall != nil || p.closeCall != nil {
 		p.mu.Unlock()
 		return ConfigSelection{}, ErrSessionBusy
 	}

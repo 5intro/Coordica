@@ -37,6 +37,9 @@ type Result struct {
 	ExitCode    int
 	Canceled    bool
 	TreeStopped bool
+	// TreeExitedNaturally records that the managed tree was already empty
+	// after reaping the root, without supervisor cancellation or cleanup signals.
+	TreeExitedNaturally bool
 }
 
 type Session struct {
@@ -246,8 +249,9 @@ func (s *Session) supervise(ctx context.Context, spec Spec, guard *platformGuard
 	}
 	// A successful parent may still leave children holding a pipe open.
 	// Cleanup runs on both normal exit and cancellation.
-	stopped, cleanupErr := guard.cleanup(spec.GracePeriod)
+	stopped, alreadyEmpty, cleanupErr := guard.cleanup(spec.GracePeriod)
 	s.result.TreeStopped = stopped && reaped
+	s.result.TreeExitedNaturally = s.result.TreeStopped && alreadyEmpty && !s.result.Canceled
 	if !s.result.TreeStopped {
 		cleanupErr = errors.Join(cleanupErr, ErrTreeNotStopped)
 	}

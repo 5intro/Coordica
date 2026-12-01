@@ -39,16 +39,18 @@ func (g *platformGuard) waitEmpty(timeout time.Duration) bool {
 	}
 	return true
 }
-func (g *platformGuard) cleanup(grace time.Duration) (bool, error) {
+func (g *platformGuard) cleanup(grace time.Duration) (stopped, alreadyEmpty bool, err error) {
 	if !g.alive() {
-		return true, nil
+		return true, true, nil
 	}
-	err := g.terminate()
+	err = g.terminate()
 	if g.waitEmpty(grace) {
-		return groupStopResult(true, err)
+		stopped, err = groupStopResult(true, err)
+		return stopped, false, err
 	}
 	killErr := g.kill()
-	return groupStopResult(g.waitEmpty(time.Second), err, killErr)
+	stopped, err = groupStopResult(g.waitEmpty(time.Second), err, killErr)
+	return stopped, false, err
 }
 
 // A signal can fail while the last group member is exiting. Only an

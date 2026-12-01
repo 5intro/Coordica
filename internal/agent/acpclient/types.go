@@ -1,4 +1,4 @@
-// Package acpclient provides bounded ACP v1 connections, Session creation and
+// Package acpclient provides bounded ACP v1 connections, Session creation, resume,
 // explicit text prompts and reported configuration selection. Task scheduling
 // and application authorization belong to the calling runtime layer.
 package acpclient
@@ -19,7 +19,7 @@ var (
 	ErrOutcomeUnknown     = errors.New("ACP request outcome is unknown")
 	ErrUnsupportedVersion = errors.New("unsupported ACP protocol version")
 	ErrUnsupported        = errors.New("ACP operation is not implemented by this client")
-	ErrSessionAllocated   = errors.New("ACP peer already consumed its session allocation attempt")
+	ErrSessionAllocated   = errors.New("ACP peer already consumed its session attempt")
 	ErrUnsupportedUpdate  = errors.New("ACP update or callback is not implemented by this client")
 	ErrBackpressure       = errors.New("ACP local update capture capacity exhausted")
 )
@@ -31,6 +31,10 @@ type Config struct {
 	Args       []string
 	Directory  string
 	Env        []string
+
+	// Set this only for a Claude ACP bridge explicitly selected by the host.
+	// The two connection-level notices are validated and discarded.
+	AllowClaudeAuthStatusNotifications bool
 }
 
 type Implementation struct {
@@ -43,6 +47,7 @@ type AuthMethod struct {
 }
 type AgentCapabilities struct {
 	LoadSession bool
+	Session     struct{ Resume, Close bool }
 	Prompt      struct{ Audio, Image, EmbeddedContext bool }
 	MCP         struct{ HTTP, SSE bool }
 }
@@ -87,3 +92,14 @@ func (e *SessionCreationError) Error() string {
 	return "ACP session creation failed: " + e.Cause.Error()
 }
 func (e *SessionCreationError) Unwrap() error { return e.Cause }
+
+// SessionResumeError describes an uncertain attempt and owned-process cleanup.
+// RequestedSessionID is the request target, not an independently observed ID.
+type SessionResumeError struct {
+	Cause              error
+	RequestedSessionID string
+	Process            process.Result
+}
+
+func (e *SessionResumeError) Error() string { return "ACP session resume failed: " + e.Cause.Error() }
+func (e *SessionResumeError) Unwrap() error { return e.Cause }

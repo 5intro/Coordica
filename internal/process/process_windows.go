@@ -130,29 +130,29 @@ func (g *platformGuard) active() (uint32, error) {
 	}
 	return a.ActiveProcesses, nil
 }
-func (g *platformGuard) cleanup(grace time.Duration) (bool, error) {
+func (g *platformGuard) cleanup(grace time.Duration) (stopped, alreadyEmpty bool, err error) {
 	active, err := g.active()
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	if active == 0 {
-		return true, nil
+		return true, true, nil
 	}
 	if err = g.kill(); err != nil {
-		return false, err
+		return false, false, err
 	}
 	deadline := time.Now().Add(grace + time.Second)
 	for time.Now().Before(deadline) {
 		active, err = g.active()
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		if active == 0 {
-			return true, nil
+			return true, false, nil
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	return false, nil
+	return false, false, nil
 }
 func (g *platformGuard) close() {
 	if g.job != 0 {
