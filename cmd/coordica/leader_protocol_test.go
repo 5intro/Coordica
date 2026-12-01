@@ -34,6 +34,10 @@ func TestLeaderProtocolFixture(t *testing.T) {
 	scanner := bufio.NewScanner(os.Stdin)
 	scanner.Buffer(make([]byte, 4096), 2<<20)
 	model, effort, mode := "other-model", "low", "code"
+	catalogOnly := strings.Contains(args, "fixture-catalog-selection")
+	if catalogOnly {
+		model = fixtureLeaderModel
+	}
 	options := func() []any {
 		option := func(id, category, current string, values ...string) map[string]any {
 			choices := []map[string]string{}
@@ -91,7 +95,7 @@ func TestLeaderProtocolFixture(t *testing.T) {
 			}
 			result["configOptions"] = options()
 		case "session/prompt":
-			if model != fixtureLeaderModel || effort != "high" || mode != "ask" || len(request.Params.Prompt) != 1 ||
+			if catalogOnly || model != fixtureLeaderModel || effort != "high" || mode != "ask" || len(request.Params.Prompt) != 1 ||
 				!strings.Contains(request.Params.Prompt[0].Text, `"reply"`) || !strings.Contains(request.Params.Prompt[0].Text, "without Markdown") {
 				os.Exit(4)
 			}
