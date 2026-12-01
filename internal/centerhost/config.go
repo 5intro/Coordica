@@ -20,6 +20,8 @@ import (
 	"coordica/internal/localfile"
 )
 
+const maxConfigBytes = 64 << 10
+
 type Config struct {
 	Version           int               `json:"version"`
 	Role              string            `json:"role"`
@@ -99,7 +101,8 @@ func Validate(c Config, path string) error {
 			return e
 		}
 	}
-	if strings.TrimSpace(c.Name) == "" || c.Branch == "" || strings.HasPrefix(c.Branch, "-") || strings.Contains(c.Branch, "..") {
+	if strings.TrimSpace(c.Name) == "" || c.Branch == "" || strings.HasPrefix(c.Branch, "-") ||
+		strings.ContainsAny(c.Branch, " \t\n~^:?*[\\") || strings.Contains(c.Branch, "..") {
 		return errors.New("name and literal repository branch required")
 	}
 	for _, endpoint := range []string{c.ConsoleListen, c.RunnerListen} {
@@ -267,12 +270,16 @@ func Load(path string) (Config, error) {
 	if e != nil {
 		return c, e
 	}
-	if e = jsoninput.Decode(raw, &c, 64<<10); e != nil {
+	if e = jsoninput.Decode(raw, &c, maxConfigBytes); e != nil {
 		return c, e
 	}
 	return c, Validate(c, path)
 }
 func Save(path string, c Config) error {
+	// omitempty persists nil and empty override maps identically.
+	if len(c.LeaderExecutables) == 0 {
+		c.LeaderExecutables = nil
+	}
 	if c.Checks == nil {
 		c.Checks = []domain.Check{}
 	}
@@ -290,6 +297,16 @@ func Save(path string, c Config) error {
 	if e := Validate(c, path); e != nil {
 		return e
 	}
+	raw, e := json.MarshalIndent(c, "", "  ")
+	if e != nil {
+		return e
+	}
+	// Match Decode's trimmed JSON limit; the trailing file newline is not part
+	// of the object. Reject before creating a directory, lock or config file.
+	raw = bytes.TrimSpace(raw)
+	if len(raw) > maxConfigBytes {
+		return errors.New("encoded host configuration exceeds 64 KiB limit")
+	}
 	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
 		return e
 	}
@@ -300,6 +317,9 @@ func Save(path string, c Config) error {
 	defer release()
 	old, e := Load(path)
 	if e == nil {
+		if len(old.LeaderExecutables) == 0 {
+			old.LeaderExecutables = nil
+		}
 		if !reflect.DeepEqual(old, c) {
 			return errors.New("saved host configuration conflicts; choose a new host/data/profile instance")
 		}
@@ -308,9 +328,5 @@ func Save(path string, c Config) error {
 	if !os.IsNotExist(e) {
 		return errors.New("existing host configuration invalid; preserved")
 	}
-	raw, e := json.MarshalIndent(c, "", "  ")
-	if e != nil {
-		return e
-	}
-	return localfile.WritePrivate(path, append(bytes.TrimSpace(raw), '\n'))
+	return localfile.WritePrivate(path, append(raw, '\n'))
 }
