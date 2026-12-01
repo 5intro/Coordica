@@ -12,7 +12,7 @@ func statusShape(raw []byte) (UpdateFact, error) {
 	if err != nil {
 		return UpdateFact{}, err
 	}
-	return updateFact(fields)
+	return updateFact(fields, nil)
 }
 
 func assertStatusShape(t *testing.T, update any, valid bool) {

@@ -22,6 +22,10 @@ func emitStatusFixture() {
 }
 
 func statusPromptFixture(scenario string, id int) {
+	if kind, ok := strings.CutPrefix(scenario, "status-session-info-"); ok {
+		sessionInfoPromptFixture(kind)
+		return
+	}
 	updates := statusFixtureUpdates()
 	if strings.HasPrefix(scenario, "status-wrong-session-") {
 		for _, update := range updates {

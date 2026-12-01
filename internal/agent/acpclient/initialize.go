@@ -73,7 +73,11 @@ func (p *Peer) receive(raw []byte) error {
 	if decode(fields, "id", &id, true) == nil && id >= 3 {
 		p.mu.Lock()
 		configuration := p.configCall != nil && p.configCall.id == id
+		closing := p.closeCall != nil && p.closeCall.id == id
 		p.mu.Unlock()
+		if closing {
+			return p.receiveClose(id, result, rpc, hasError)
+		}
 		if configuration {
 			return p.receiveConfig(id, result, rpc, hasError)
 		}
@@ -134,10 +138,26 @@ func initializationInfo(raw []byte) (Info, error) {
 		if err != nil || decode(caps, "loadSession", &info.AgentCapabilities.LoadSession, false) != nil {
 			return Info{}, ErrProtocol
 		}
+		if raw, exists := caps["sessionCapabilities"]; exists {
+			values, err := object(raw)
+			if err != nil {
+				return Info{}, err
+			}
+			for name, supported := range map[string]*bool{
+				"resume": &info.AgentCapabilities.Session.Resume,
+				"close":  &info.AgentCapabilities.Session.Close,
+			} {
+				if value, exists := values[name]; exists && !bytes.Equal(bytes.TrimSpace(value), []byte("null")) {
+					if _, err := object(value); err != nil {
+						return Info{}, err
+					}
+					*supported = true
+				}
+			}
+		}
 		groups := map[string]map[string]*bool{
-			"promptCapabilities":  {"audio": &info.AgentCapabilities.Prompt.Audio, "image": &info.AgentCapabilities.Prompt.Image, "embeddedContext": &info.AgentCapabilities.Prompt.EmbeddedContext},
-			"mcpCapabilities":     {"http": &info.AgentCapabilities.MCP.HTTP, "sse": &info.AgentCapabilities.MCP.SSE},
-			"sessionCapabilities": {},
+			"promptCapabilities": {"audio": &info.AgentCapabilities.Prompt.Audio, "image": &info.AgentCapabilities.Prompt.Image, "embeddedContext": &info.AgentCapabilities.Prompt.EmbeddedContext},
+			"mcpCapabilities":    {"http": &info.AgentCapabilities.MCP.HTTP, "sse": &info.AgentCapabilities.MCP.SSE},
 		}
 		for group, options := range groups {
 			if raw, exists := caps[group]; exists {
