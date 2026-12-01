@@ -19,9 +19,18 @@ func fixtureResponseResult(scenario, method string, result any) any {
 		return []any{}
 	case "typed-bad-result:" + method + ":scalar":
 		return "wrong result shape"
+	case "typed-bad-result:turn/start:outer-key":
+		if method == "turn/start" {
+			return json.RawMessage(`{"Turn":{"id":"fixture-turn","status":"inProgress","items":[]}}`)
+		}
+	case "typed-bad-result:turn/start:inner-key":
+		if method == "turn/start" {
+			return json.RawMessage(`{"turn":{"id":"fixture-turn","Id":"fixture-turn","status":"inProgress","items":[]}}`)
+		}
 	default:
 		return result
 	}
+	return result
 }
 
 func fixtureRecordMethod(method string) {
@@ -93,7 +102,11 @@ func pendingResponse(t *testing.T, p *Peer) <-chan error {
 
 func TestMalformedSuccessfulResponsesStopPeer(t *testing.T) {
 	for _, method := range []string{"turn/start", "turn/steer", "turn/interrupt", "thread/read"} {
-		for _, shape := range []string{"array", "scalar"} {
+		shapes := []string{"array", "scalar"}
+		if method == "turn/start" {
+			shapes = append(shapes, "outer-key", "inner-key")
+		}
+		for _, shape := range shapes {
 			t.Run(method+"/"+shape, func(t *testing.T) {
 				p, journal := responseFixture(t, "typed-bad-result:"+method+":"+shape)
 				action := responseAction(t, p, method)

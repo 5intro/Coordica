@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
-
-	"coordica/internal/jsoninput"
 )
 
 // Turn pins a native thread/turn pair. The originating handle is immutable;
@@ -73,29 +71,25 @@ func (t Thread) startText(ctx context.Context, text, effort, planModel string) (
 	if !validText(text) || !validNativeID(effort) {
 		return Turn{}, ErrProtocol
 	}
-	var result struct {
-		Turn json.RawMessage `json:"turn"`
-	}
+	var raw json.RawMessage
 	params := textTurnParams(t.id, text, effort)
 	if planModel != "" {
 		params["collaborationMode"] = map[string]any{"mode": "plan", "settings": map[string]any{
 			"model": planModel, "reasoning_effort": effort, "developer_instructions": nil,
 		}}
 	}
-	err := t.peer.Call(ctx, textTurnMethod, params, &result)
+	err := t.peer.Call(ctx, textTurnMethod, params, &raw)
 	if err != nil {
 		return Turn{}, err
 	}
-	var value struct {
-		ID     string            `json:"id"`
-		Status string            `json:"status"`
-		Items  []json.RawMessage `json:"items"`
-	}
-	if jsoninput.Required(result.Turn, "id", "status", "items") != nil || json.Unmarshal(result.Turn, &value) != nil ||
-		!validNativeID(value.ID) || !validTurnStatus(value.Status) {
+	turn := exactResultObject(exactResultObject(raw, "turn")["turn"], "id", "status", "items")
+	var id, status string
+	var items []json.RawMessage
+	if json.Unmarshal(turn["id"], &id) != nil || json.Unmarshal(turn["status"], &status) != nil ||
+		json.Unmarshal(turn["items"], &items) != nil || items == nil || !validNativeID(id) || !validTurnStatus(status) {
 		return Turn{}, t.peer.invalidResult()
 	}
-	return Turn{thread: t, id: value.ID, status: value.Status}, nil
+	return Turn{thread: t, id: id, status: status}, nil
 }
 
 // SteerText targets this exact native Turn. A native stale-target rejection is

@@ -112,7 +112,7 @@ func ReadThread(ctx context.Context, peer *Peer, id string, includeTurns bool) (
 	if err := peer.Call(ctx, "thread/read", map[string]any{"threadId": id, "includeTurns": includeTurns}, &raw); err != nil {
 		return nil, err
 	}
-	snapshot := exactThreadField(raw, "thread")
+	snapshot := exactResultObject(raw, "thread")["thread"]
 	got, err := threadID(snapshot)
 	if err != nil || got != id {
 		return nil, peer.invalidResult()
@@ -124,23 +124,28 @@ func (t Thread) valid() bool { return t.peer != nil && validNativeID(t.id) }
 
 func threadID(raw json.RawMessage) (string, error) {
 	var id string
-	if json.Unmarshal(exactThreadField(raw, "id"), &id) != nil || !validNativeID(id) {
+	if json.Unmarshal(exactResultObject(raw, "id")["id"], &id) != nil || !validNativeID(id) {
 		return "", ErrProtocol
 	}
 	return id, nil
 }
 
-func exactThreadField(raw json.RawMessage, name string) json.RawMessage {
+func exactResultObject(raw json.RawMessage, required ...string) map[string]json.RawMessage {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(raw, &fields) != nil {
 		return nil
 	}
-	for key := range fields {
-		if key != name && strings.EqualFold(key, name) {
+	for _, name := range required {
+		if fields[name] == nil {
 			return nil
 		}
+		for key := range fields {
+			if key != name && strings.EqualFold(key, name) {
+				return nil
+			}
+		}
 	}
-	return fields[name]
+	return fields
 }
 
 const maxNativeIDBytes = 512
