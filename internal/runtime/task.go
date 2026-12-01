@@ -13,8 +13,13 @@ import (
 	"coordica/internal/store"
 )
 
+// ValidTaskTitle checks a runtime task title without creating a task.
+func ValidTaskTitle(title string) bool {
+	return strings.TrimSpace(title) != "" && len(title) <= 512 && utf8.ValidString(title)
+}
+
 func (l *Ledger) SubmitTask(ctx context.Context, credential Credential, request SubmitTaskRequest) (TaskSnapshot, error) {
-	if strings.TrimSpace(request.Title) == "" || len(request.Title) > 512 || !utf8.ValidString(request.Title) ||
+	if !ValidTaskTitle(request.Title) ||
 		!content(request.Context) || request.ExternalRef != "" && !identifier(request.ExternalRef, 512) {
 		return TaskSnapshot{}, ErrInvalid
 	}

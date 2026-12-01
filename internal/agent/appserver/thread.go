@@ -8,8 +8,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"coordica/internal/jsoninput"
 )
 
 var (
@@ -79,8 +77,8 @@ func openThread(ctx context.Context, peer *Peer, method, id string, options Thre
 		Configuration
 		Thread json.RawMessage `json:"thread"`
 	}
-	if jsoninput.Required(raw, "thread", "model", "modelProvider", "cwd", "approvalPolicy", "sandbox") != nil ||
-		json.Unmarshal(raw, &result) != nil {
+	if exactResultObject(raw, "thread", "model", "modelProvider", "cwd", "approvalPolicy", "sandbox") == nil ||
+		json.Unmarshal(raw, &result) != nil || exactResultObject(result.Sandbox, "type") == nil {
 		return Thread{}, Configuration{}, peer.invalidResult()
 	}
 	got, err := threadID(result.Thread)
@@ -136,7 +134,7 @@ func exactResultObject(raw json.RawMessage, required ...string) map[string]json.
 		return nil
 	}
 	for _, name := range required {
-		if fields[name] == nil {
+		if fields[name] == nil || string(fields[name]) == "null" {
 			return nil
 		}
 		for key := range fields {

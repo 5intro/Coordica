@@ -10,8 +10,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"coordica/internal/agent/appserver"
@@ -49,8 +49,14 @@ func runtimeSession(ctx context.Context, args []string) (err error) {
 		return err
 	}
 	if f.NArg() != 0 || !filepath.IsAbs(opts.data) || !filepath.IsAbs(opts.workspace) ||
-		!filepath.IsAbs(opts.executable) || strings.TrimSpace(opts.model) == "" || strings.TrimSpace(opts.title) == "" {
+		!filepath.IsAbs(opts.executable) || opts.model == "" || opts.title == "" {
 		return errors.New("runtime-session requires absolute --data, --workspace and --codex, plus --model and --title")
+	}
+	if !runtime.ValidTargetModel(opts.model) {
+		return errors.New("runtime-session --model must be a valid runtime model identifier")
+	}
+	if !runtime.ValidTaskTitle(opts.title) {
+		return errors.New("runtime-session --title must be nonblank valid UTF-8 of at most 512 bytes")
 	}
 	opts.workspace, err = filepath.EvalSymlinks(opts.workspace)
 	if err != nil {
@@ -61,6 +67,9 @@ func runtimeSession(ctx context.Context, args []string) (err error) {
 	}
 	if info, e := os.Stat(opts.executable); e != nil || !info.Mode().IsRegular() {
 		return errors.New("runtime-session Codex executable must be an existing file")
+	}
+	if found, e := exec.LookPath(opts.executable); e != nil || found != opts.executable {
+		return errors.New("runtime-session Codex executable must be accessible at the exact --codex path")
 	}
 	if err = os.Mkdir(opts.data, 0700); err != nil {
 		return fmt.Errorf("create new runtime-session data directory: %w", err)

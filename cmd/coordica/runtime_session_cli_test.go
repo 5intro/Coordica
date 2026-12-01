@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	goruntime "runtime"
 	"strings"
 	"testing"
 	"time"
@@ -95,7 +96,61 @@ func TestRuntimeSessionRejectsMissingExecutableBeforeState(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Codex executable must be an existing file") {
 		t.Fatalf("missing executable did not fail preflight: %v", err)
 	}
-	if _, err := os.Stat(data); !os.IsNotExist(err) {
+	assertNoRuntimeSessionState(t, data)
+}
+
+func TestRuntimeSessionRejectsInvalidModelAndTitleBeforeState(t *testing.T) {
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const title = "fixture task"
+	for _, tc := range []struct{ name, model, title, flag string }{
+		{"model-with-space", "wrong model", title, "--model"},
+		{"model-too-long", strings.Repeat("m", 129), title, "--model"},
+		{"blank-title", runtimeSessionModel, " ", "--title"},
+		{"title-too-long", runtimeSessionModel, strings.Repeat("t", 513), "--title"},
+		{"title-invalid-utf8", runtimeSessionModel, "invalid\xff", "--title"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			data := filepath.Join(root, "ledger")
+			err := run(t.Context(), []string{"runtime-session", "--data", data, "--workspace", root,
+				"--codex", bin, "--model", tc.model, "--title", tc.title})
+			if err == nil || !strings.Contains(err.Error(), "runtime-session "+tc.flag+" must") {
+				t.Fatalf("invalid %s did not fail preflight: %v", tc.flag, err)
+			}
+			assertNoRuntimeSessionState(t, data)
+		})
+	}
+}
+
+func TestRuntimeSessionRejectsUnusableExecutableBeforeState(t *testing.T) {
+	root := t.TempDir()
+	data, bin := filepath.Join(root, "ledger"), filepath.Join(root, "not-executable")
+	if err := os.WriteFile(bin, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if goruntime.GOOS == "windows" {
+		t.Setenv("PATHEXT", ".EXE")
+		if err := os.WriteFile(bin+".exe", []byte("adjacent candidate"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if found, err := exec.LookPath(bin); err != nil || found != bin+".exe" {
+			t.Fatalf("fixture does not exercise Windows extension fallback: %q, %v", found, err)
+		}
+	}
+	err := run(t.Context(), []string{"runtime-session", "--data", data, "--workspace", root,
+		"--codex", bin, "--model", runtimeSessionModel, "--title", "fixture task"})
+	if err == nil || !strings.Contains(err.Error(), "Codex executable must be accessible at the exact --codex path") {
+		t.Fatalf("unusable executable did not fail preflight: %v", err)
+	}
+	assertNoRuntimeSessionState(t, data)
+}
+
+func assertNoRuntimeSessionState(t *testing.T, data string) {
+	t.Helper()
+	if _, err := os.Lstat(data); !os.IsNotExist(err) {
 		t.Fatalf("preflight created runtime state: %v", err)
 	}
 }

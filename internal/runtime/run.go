@@ -8,9 +8,14 @@ import (
 	"coordica/internal/store"
 )
 
+// ValidTargetModel checks a nonempty model identifier for a runtime target.
+func ValidTargetModel(model string) bool {
+	return identifier(model, 128)
+}
+
 func validTarget(target Target) bool {
 	return identifier(target.InstanceID, 128) && target.InstanceVersion > 0 && identifier(target.NodeID, 128) &&
-		identifier(target.Harness, 128) && (target.Model == "" || identifier(target.Model, 128)) &&
+		identifier(target.Harness, 128) && (target.Model == "" || ValidTargetModel(target.Model)) &&
 		(target.Effort == "" || identifier(target.Effort, 128)) && identifier(target.WorkspaceRef, 512)
 }
 
