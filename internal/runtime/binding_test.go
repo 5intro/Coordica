@@ -30,10 +30,11 @@ func (p *countedBindingPort) Stop(ctx context.Context, call NativeCreate, id Nat
 	return BindingStop{BindingID: call.BindingID, OwnerID: call.OwnerID, NativeID: id, TreeStopped: true}, nil
 }
 
-func bindingFixture(t *testing.T, port BindingPort) (ledgerFixture, *BindingProducer, TaskSnapshot, RunSnapshot) {
+func bindingFixture(t *testing.T, port BindingPort, actions ...Action) (ledgerFixture, *BindingProducer, TaskSnapshot, RunSnapshot) {
 	t.Helper()
 	f := fixtureLedger(t)
 	f.config.Actions = append(f.config.Actions, SessionControl)
+	f.config.Actions = append(f.config.Actions, actions...)
 	if _, err := f.manager.ConfigureGrant(t.Context(), f.config, 1); err != nil {
 		t.Fatal(err)
 	}

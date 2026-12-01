@@ -1,0 +1,282 @@
+package runtime
+
+import (
+	"context"
+	"errors"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"coordica/internal/domain"
+	"coordica/internal/store"
+)
+
+const MaxTurnTextBytes = 64 << 10
+const kindTurnResult = "runtime.turn-result"
+
+var (
+	ErrTurnRejected    = errors.New("runtime native turn was rejected")
+	ErrTurnFailed      = errors.New("runtime native turn failed")
+	ErrTurnInterrupted = errors.New("runtime native turn was interrupted")
+)
+
+type TurnRunRequest struct {
+	BindingID       string `json:"binding_id"`
+	Text            string `json:"text"`
+	Generation      int64  `json:"binding_generation"`
+	ExpectedVersion int64  `json:"expected_version"`
+	Ordinal         int    `json:"ordinal"`
+}
+
+type TerminalTurn struct {
+	NativeTurnID string `json:"native_turn_id"`
+	Status       string `json:"status"`
+	Text         string `json:"text"`
+}
+
+type TurnResult struct {
+	TaskID            string          `json:"task_id"`
+	RunID             string          `json:"run_id"`
+	BindingID         string          `json:"binding_id"`
+	RunGeneration     int64           `json:"run_generation"`
+	BindingGeneration int64           `json:"binding_generation"`
+	NativeID          NativeSessionID `json:"native_id"`
+	NativeTurnID      string          `json:"native_turn_id"`
+	Ordinal           int             `json:"ordinal"`
+	Status            string          `json:"status"`
+	Text              string          `json:"text"`
+}
+
+// TurnPort acts only on the supplied, owned binding. A nil error reports a
+// terminal fact or an explicit rejection. The port serializes with Stop.
+type TurnPort interface {
+	RunText(context.Context, Binding, string) (TerminalTurn, error)
+}
+
+func turnResultKey(bindingID string, ordinal int) string {
+	return compound(bindingID, strconv.Itoa(ordinal))
+}
+
+func validTurnText(text string) bool {
+	return len(text) <= MaxTurnTextBytes && utf8.ValidString(text) && strings.TrimSpace(text) != ""
+}
+
+func (p *BindingProducer) turnBinding(tx *store.Tx, credential Credential, request TurnRunRequest) (Binding, Run, error) {
+	grant, err := authorize(tx, credential, StartTurn)
+	if err != nil {
+		return Binding{}, Run{}, err
+	}
+	binding, task, run, err := bindingFor(tx, grant, request.BindingID, true)
+	if err != nil {
+		return Binding{}, Run{}, err
+	}
+	if err := liveBinding(grant, task, run); err != nil {
+		return Binding{}, Run{}, err
+	}
+	if binding.OwnerID != p.owner || binding.Config != p.config || binding.Version != request.ExpectedVersion ||
+		binding.Generation != request.Generation || binding.State != "ready" || binding.Outcome != "confirmed" ||
+		task.RunGeneration != run.Generation || run.NativeDisposition != "session_bound" ||
+		!validNative(binding.NativeID, binding.Config.Target.Harness) {
+		return Binding{}, Run{}, ErrConflict
+	}
+	return binding, run, nil
+}
+
+func (p *BindingProducer) claimTurn(ctx context.Context, credential Credential, request TurnRunRequest) (Binding, int64, TurnResult, error) {
+	var binding Binding
+	var run Run
+	var claim TurnResult
+	err := p.ledger.db.Update(ctx, func(tx *store.Tx) error {
+		var err error
+		binding, run, err = p.turnBinding(tx, credential, request)
+		if err != nil {
+			return err
+		}
+		claim = TurnResult{TaskID: binding.TaskID, RunID: binding.RunID, BindingID: binding.ID,
+			RunGeneration: binding.RunGeneration, BindingGeneration: binding.Generation,
+			NativeID: binding.NativeID, Ordinal: request.Ordinal, Status: "pending"}
+		if request.Ordinal == 2 {
+			var previous TurnResult
+			err = tx.Get(kindTurnResult, turnResultKey(binding.ID, 1), &previous)
+			if err != nil && !errors.Is(err, domain.ErrNotFound) {
+				return err
+			}
+			if err != nil || !sameTurnScope(previous, binding, 1) || previous.Status != "completed" || !identifier(previous.NativeTurnID, 512) {
+				return ErrConflict
+			}
+		}
+		key := turnResultKey(binding.ID, request.Ordinal)
+		if err := putNew(tx, kindTurnResult, key, claim); err != nil {
+			return err
+		}
+		return audit(tx, binding.PrincipalID, "turn.claimed", key)
+	})
+	return binding, run.Version, claim, err
+}
+
+// RunTextTurn claims an exact ordinal before native I/O and never replays a
+// pending or terminal claim. Only a durably completed first turn admits a second.
+func (p *BindingProducer) RunTextTurn(ctx context.Context, credential Credential, request TurnRunRequest) (TurnResult, error) {
+	if p == nil || !identifier(request.BindingID, 128) || request.Generation <= 0 || request.ExpectedVersion <= 0 ||
+		(request.Ordinal != 1 && request.Ordinal != 2) || !validTurnText(request.Text) {
+		return TurnResult{}, ErrInvalid
+	}
+	port, ok := p.port.(TurnPort)
+	if !ok {
+		return TurnResult{}, ErrInvalid
+	}
+	if err := ctx.Err(); err != nil {
+		return TurnResult{}, err
+	}
+	binding, runVersion, claim, err := p.claimTurn(ctx, credential, request)
+	if err != nil {
+		return TurnResult{}, err
+	}
+	var terminal TerminalTurn
+	if err = ctx.Err(); err == nil {
+		terminal, err = port.RunText(ctx, binding, request.Text)
+	}
+	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rpcCleanupTimeout)
+	defer cancel()
+	return p.finishTurn(finishCtx, credential, binding, runVersion, claim, observeTurn(claim, terminal, err))
+}
+
+func observeTurn(claim TurnResult, terminal TerminalTurn, err error) TurnResult {
+	claim.Status = "unknown"
+	if identifier(terminal.NativeTurnID, 512) {
+		claim.NativeTurnID = terminal.NativeTurnID
+	}
+	if err != nil {
+		return claim
+	}
+	if terminal.Status == "rejected" && terminal.NativeTurnID == "" && terminal.Text == "" {
+		claim.Status = "rejected"
+		return claim
+	}
+	if claim.NativeTurnID == "" {
+		return claim
+	}
+	switch terminal.Status {
+	case "completed":
+		if !validTurnText(terminal.Text) {
+			return claim
+		}
+		claim.Text = terminal.Text
+	case "failed", "interrupted":
+	default:
+		return claim
+	}
+	claim.Status = terminal.Status
+	return claim
+}
+
+func (p *BindingProducer) finishTurn(ctx context.Context, credential Credential, binding Binding, runVersion int64,
+	claim, result TurnResult) (TurnResult, error) {
+	request := TurnRunRequest{BindingID: binding.ID, Generation: binding.Generation, ExpectedVersion: binding.Version}
+	var fenceErr error
+	err := p.ledger.db.Update(ctx, func(tx *store.Tx) error {
+		key := turnResultKey(binding.ID, claim.Ordinal)
+		var stored TurnResult
+		if err := tx.Get(kindTurnResult, key, &stored); err != nil || stored != claim {
+			return ErrConflict
+		}
+		current, run, err := p.turnBinding(tx, credential, request)
+		if errors.Is(err, ErrForbidden) {
+			fenceErr = ErrForbidden
+		} else if err != nil || current != binding || run.Version != runVersion {
+			fenceErr = ErrConflict
+		}
+		if fenceErr == nil && claim.Ordinal == 2 && result.NativeTurnID != "" {
+			var previous TurnResult
+			err = tx.Get(kindTurnResult, turnResultKey(binding.ID, 1), &previous)
+			if err != nil || !sameTurnScope(previous, binding, 1) || previous.Status != "completed" || previous.NativeTurnID == result.NativeTurnID {
+				fenceErr = ErrConflict
+			}
+		}
+		if fenceErr != nil {
+			result = claim
+			result.Status = "unknown"
+		}
+		if err := tx.Put(kindTurnResult, key, result); err != nil {
+			return err
+		}
+		return audit(tx, binding.PrincipalID, "turn.finished", key)
+	})
+	if err != nil || fenceErr != nil {
+		return TurnResult{}, errors.Join(ErrOutcomeUnknown, fenceErr)
+	}
+	switch result.Status {
+	case "completed":
+		return result, nil
+	case "rejected":
+		return result, ErrTurnRejected
+	case "failed":
+		return result, ErrTurnFailed
+	case "interrupted":
+		return result, ErrTurnInterrupted
+	default:
+		return result, ErrOutcomeUnknown
+	}
+}
+
+func sameTurnScope(result TurnResult, binding Binding, ordinal int) bool {
+	return result.TaskID == binding.TaskID && result.RunID == binding.RunID && result.BindingID == binding.ID &&
+		result.RunGeneration == binding.RunGeneration && result.BindingGeneration == binding.Generation &&
+		result.NativeID == binding.NativeID && result.Ordinal == ordinal
+}
+
+// Release checks the durable claims in the same transaction that changes the
+// binding state. A pending claim still owns the native operation.
+func requireIdleTurns(tx *store.Tx, binding Binding) error {
+	for ordinal := 1; ordinal <= 2; ordinal++ {
+		var result TurnResult
+		err := tx.Get(kindTurnResult, turnResultKey(binding.ID, ordinal), &result)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !sameTurnScope(result, binding, ordinal) || result.Status == "pending" {
+			return ErrConflict
+		}
+	}
+	return nil
+}
+
+// ReadTurnResults reads only durable records for this binding generation in
+// ordinal order. A released binding retains its generation and native ID.
+func (l *Ledger) ReadTurnResults(ctx context.Context, credential Credential, bindingID string) ([]TurnResult, error) {
+	if l == nil || l.db == nil || !identifier(bindingID, 128) {
+		return nil, ErrInvalid
+	}
+	results := make([]TurnResult, 0, 2)
+	err := l.db.View(ctx, func(tx *store.Tx) error {
+		grant, err := authorize(tx, credential, Read)
+		if err != nil {
+			return err
+		}
+		binding, _, _, err := bindingFor(tx, grant, bindingID, false)
+		if err != nil {
+			return err
+		}
+		for ordinal := 1; ordinal <= 2; ordinal++ {
+			var result TurnResult
+			if err := tx.Get(kindTurnResult, turnResultKey(bindingID, ordinal), &result); err != nil {
+				if errors.Is(err, domain.ErrNotFound) {
+					break
+				}
+				return err
+			}
+			if !sameTurnScope(result, binding, ordinal) {
+				return ErrConflict
+			}
+			results = append(results, result)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return results, nil
+}

@@ -69,20 +69,13 @@ type startupCapture struct {
 	matched   bool
 
 	settled chan struct{}
-	done    chan struct{}
 }
 
 func newStartupCapture() *startupCapture {
-	return &startupCapture{pending: make(map[string]struct{}), settled: make(chan struct{}), done: make(chan struct{})}
+	return &startupCapture{pending: make(map[string]struct{}), settled: make(chan struct{})}
 }
 
-func (c *startupCapture) drain(events <-chan appserver.Frame) {
-	defer close(c.done)
-	for frame := range events {
-		if id := startedThreadID(frame); id != "" {
-			c.observe(id)
-		}
-	}
+func (c *startupCapture) end() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.ended = true

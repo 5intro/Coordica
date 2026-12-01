@@ -172,3 +172,42 @@ Orca ADE correlates early notifications after it receives the thread ID.
 Coordica retains a bounded set of startup notification IDs in a single
 owned peer. Orca's shared-server routing and replay are outside this CLI.
 [Orca ADE routing](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/app-server/shared-servers/codex-shared-server-router.ts#L87-L135) · [Orca ADE routing tests](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/app-server/shared-servers/codex-shared-server-pool.test.ts#L404-L439) · [Orca ADE MIT license](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/LICENSE)
+
+## Two local Codex turns
+
+Add `--turns-file` with a JSON array of two nonempty strings and
+`--effort` with an explicit native effort to the startup command.
+The same native thread receives both inputs. The command uses a fresh
+ledger and grants `turn.start` only for this explicit mode.
+
+Before sending a turn, the ledger claims its exact binding generation and
+ordinal. A pending claim blocks duplicate dispatch and session release.
+Only a durably completed first turn admits the second. Successful results
+require both a matching native terminal notification and a complete final
+assistant message. A missing terminal leaves an `unknown` result with no
+reply text. Release records a separate owned process stop. The command
+reopens SQLite and includes the scoped results in its receipt. Reusing
+the data directory fails before starting a process, so running the same
+command again cannot resend an uncertain turn.
+
+The current binding, generation, owner and grant are checked before
+dispatch and again before result publication. A replacement generation
+cannot read or accept the old result. An unsettled persisted claim can
+remain after abrupt host loss. This command performs no automatic
+recovery of such a claim.
+
+T3 Code registers the turn intent before sending and fences native turn
+IDs from earlier attempts. Its replay integration exercises multiple
+turns and persists provider events. Coordica uses the same separation
+between RPC acceptance and terminal facts, with complete final text as
+the only successful answer evidence.
+[T3 Code dispatch](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts#L8278-L8319) · [Turn identity tests](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts#L2866-L2956) · [Replay persistence tests](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/testkit/CodexReplayFixtures.integration.test.ts#L83-L115)
+
+Orca ADE correlates each dispatch before sending and reports unknown when
+delivery cannot be established. Its SQLite restart test covers dispatched
+input with missing acknowledgement, and its Codex log test assigns two
+answers with the same item ID to separate turns. Coordica stores a
+terminal result for each ordinal and leaves uncertain claims unrepeatable.
+The reference projects use MIT licenses at the commits linked above.
+No source or tests were copied from either project.
+[Orca ADE dispatch](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/structured/turns/codex-structured-turn-start.ts#L227-L264) · [SQLite recovery tests](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/native-chat/agent-session-journal/journal-domain-input-recovery.test.ts#L162-L240) · [Turn identity tests](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/structured/journal/codex-structured-journal-items.test.ts#L8-L40)
