@@ -22,6 +22,19 @@ const leaderCatalogAcceptanceEnv = "CATALOG_ACCEPTANCE_FIXTURE=1"
 const leaderCatalogAcceptanceCodexModel = "fixture-codex-model"
 
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "runtime-session":
+			if os.Getenv(runtimeSessionCLIEnv) == "1" {
+				main()
+				os.Exit(0)
+			}
+		case "app-server":
+			if scenario, err := os.ReadFile(runtimeSessionScenarioFile); err == nil {
+				os.Exit(runtimeSessionFixturePeer(string(scenario)))
+			}
+		}
+	}
 	if os.Getenv("CATALOG_ACCEPTANCE_FIXTURE") == "1" && len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "ctl":

@@ -53,7 +53,8 @@ func (p *BindingProducer) claim(ctx context.Context, credential Credential, id s
 
 func nativeCall(binding Binding, command BindingCommand) NativeCreate {
 	return NativeCreate{BindingID: binding.ID, CommandID: command.ID, OwnerID: command.OwnerID,
-		Generation: command.Generation, Config: binding.Config}
+		Generation: command.Generation, TaskID: binding.TaskID, RunID: binding.RunID,
+		RunGeneration: binding.RunGeneration, Config: binding.Config}
 }
 
 func validNative(id NativeSessionID, harness string) bool {

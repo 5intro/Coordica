@@ -1,0 +1,206 @@
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"coordica/internal/agent/appserver"
+	"coordica/internal/localfile"
+	"coordica/internal/runtime"
+	"coordica/internal/runtimecodex"
+	"coordica/internal/store"
+)
+
+type runtimeSessionOptions struct {
+	data, workspace, executable, model, title string
+}
+
+type runtimeSessionReceipt struct {
+	TaskID            string                   `json:"task_id"`
+	RunID             string                   `json:"run_id"`
+	BindingID         string                   `json:"binding_id"`
+	BindingState      string                   `json:"binding_state"`
+	NativeDisposition string                   `json:"native_disposition"`
+	TreeStopped       bool                     `json:"tree_stopped"`
+	Startup           *runtimecodex.StartEvent `json:"startup_event"`
+}
+
+// runtimeSession is an opt-in, local foreground entry point. It owns a fresh
+// task ledger and one native session through startup and release.
+func runtimeSession(ctx context.Context, args []string) (err error) {
+	f := flag.NewFlagSet("runtime-session", flag.ContinueOnError)
+	var opts runtimeSessionOptions
+	f.StringVar(&opts.data, "data", "", "New directory for the experimental task ledger and isolated Codex home")
+	f.StringVar(&opts.workspace, "workspace", "", "Existing absolute native workspace")
+	f.StringVar(&opts.executable, "codex", "", "Absolute trusted Codex executable")
+	f.StringVar(&opts.model, "model", "", "Exact native model identifier")
+	f.StringVar(&opts.title, "title", "", "Task title to record locally")
+	if err = f.Parse(args); err != nil {
+		return err
+	}
+	if f.NArg() != 0 || !filepath.IsAbs(opts.data) || !filepath.IsAbs(opts.workspace) ||
+		!filepath.IsAbs(opts.executable) || strings.TrimSpace(opts.model) == "" || strings.TrimSpace(opts.title) == "" {
+		return errors.New("runtime-session requires absolute --data, --workspace and --codex, plus --model and --title")
+	}
+	opts.workspace, err = filepath.EvalSymlinks(opts.workspace)
+	if err != nil {
+		return err
+	}
+	if info, e := os.Stat(opts.workspace); e != nil || !info.IsDir() {
+		return errors.New("runtime-session workspace must be an existing directory")
+	}
+	if info, e := os.Stat(opts.executable); e != nil || !info.Mode().IsRegular() {
+		return errors.New("runtime-session Codex executable must be an existing file")
+	}
+	if err = os.Mkdir(opts.data, 0700); err != nil {
+		return fmt.Errorf("create new runtime-session data directory: %w", err)
+	}
+	if err = localfile.Protect(opts.data); err != nil {
+		return err
+	}
+	db, err := store.Open(filepath.Join(opts.data, "runtime.db"))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, db.Close()) }()
+	return executeRuntimeSession(ctx, db, opts)
+}
+
+func localRuntimeSessionTarget(ctx context.Context, db *store.Store, opts runtimeSessionOptions) (runtime.Credential, runtime.BindingConfig, error) {
+	const application, instance, node, principal = "local-experiment", "local-codex", "local", "local-session"
+	const configRef = "local-read-only-v1"
+	var token [32]byte
+	if _, err := rand.Read(token[:]); err != nil {
+		return runtime.Credential{}, runtime.BindingConfig{}, err
+	}
+	credential := runtime.Credential{PrincipalID: principal, Token: hex.EncodeToString(token[:])}
+	manager := runtime.NewManager(db)
+	target, err := manager.ConfigureInstance(ctx, runtime.Instance{ID: instance, ApplicationID: application, NodeID: node,
+		Harness: "codex", ConfigRef: configRef, Enabled: true, Support: "unknown"}, 0)
+	if err != nil {
+		return runtime.Credential{}, runtime.BindingConfig{}, err
+	}
+	_, err = manager.ConfigureGrant(ctx, runtime.GrantConfig{
+		Grant: runtime.Grant{ID: principal, ApplicationID: application, Enabled: true,
+			Actions: []runtime.Action{runtime.Submit, runtime.Read, runtime.Register, runtime.SessionControl},
+			Targets: []runtime.TargetScope{{InstanceID: instance, NodeID: node}}},
+		Token: credential.Token,
+	}, 0)
+	fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte(opts.workspace)))
+	config := runtime.BindingConfig{
+		Target: runtime.Target{InstanceID: instance, InstanceVersion: target.Version, NodeID: node, Harness: "codex",
+			Model: opts.model, WorkspaceRef: "local:" + fingerprint},
+		InstanceConfigRef: configRef, ProfileRef: "isolated", WorkspaceFingerprint: fingerprint,
+		ProtocolVersion: "codex-app-server-jsonrpc", ApprovalPolicy: "never", Sandbox: "read-only",
+	}
+	return credential, config, err
+}
+
+func isolatedCodexConfig(opts runtimeSessionOptions) (appserver.Config, error) {
+	home, err := os.MkdirTemp(opts.data, "native-")
+	if err != nil {
+		return appserver.Config{}, err
+	}
+	if err = localfile.Protect(home); err != nil {
+		return appserver.Config{}, err
+	}
+	env := []string{"CODEX_HOME=" + home, "HOME=" + home, "USERPROFILE=" + home,
+		"XDG_CONFIG_HOME=" + home, "XDG_DATA_HOME=" + home, "XDG_CACHE_HOME=" + home,
+		"XDG_STATE_HOME=" + home, "APPDATA=" + home, "LOCALAPPDATA=" + home,
+		"TMPDIR=" + home, "TEMP=" + home, "TMP=" + home}
+	for _, key := range []string{"PATH", "SystemRoot", "WINDIR", "LANG", "LC_ALL"} {
+		if value, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	return appserver.Config{Executable: opts.executable, Directory: opts.workspace, Env: env, Experimental: true}, nil
+}
+
+func prepareRuntimeSession(ctx context.Context, ledger *runtime.Ledger, producer *runtime.BindingProducer,
+	credential runtime.Credential, target runtime.Target, title string,
+) (runtime.Binding, error) {
+	task, err := ledger.SubmitTask(ctx, credential, runtime.SubmitTaskRequest{Key: "submit", Title: title})
+	if err != nil {
+		return runtime.Binding{}, err
+	}
+	run, err := ledger.RegisterRun(ctx, credential, runtime.RegisterRunRequest{Key: "register", TaskID: task.Task.ID,
+		ExpectedVersion: task.Task.Version, ExpectedContextVersion: task.Context.Version, Target: target})
+	if err != nil {
+		return runtime.Binding{}, err
+	}
+	task, err = ledger.ReadTask(ctx, credential, task.Task.ID)
+	if err != nil {
+		return runtime.Binding{}, err
+	}
+	pending, err := producer.PrepareBinding(ctx, credential, runtime.PrepareBindingRequest{Key: "prepare", TaskID: task.Task.ID,
+		RunID: run.Run.ID, RunGeneration: run.Run.Generation, ExpectedVersion: task.Task.Version})
+	if err != nil {
+		return runtime.Binding{}, err
+	}
+	return producer.Produce(ctx, credential, pending.ID)
+}
+
+func executeRuntimeSession(ctx context.Context, db *store.Store, opts runtimeSessionOptions) (err error) {
+	credential, config, err := localRuntimeSessionTarget(ctx, db, opts)
+	if err != nil {
+		return err
+	}
+	native, err := isolatedCodexConfig(opts)
+	if err != nil {
+		return err
+	}
+	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
+	defer stop()
+	port, err := runtimecodex.New(lifetime, config, native)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, port.Close()) }()
+	producer, err := runtime.NewBindingProducer(db, config, port)
+	if err != nil {
+		return err
+	}
+	ledger := runtime.New(db)
+	binding, err := prepareRuntimeSession(ctx, ledger, producer, credential, config.Target, opts.title)
+	if err != nil {
+		return err
+	}
+	return observeAndReleaseRuntimeSession(ctx, ledger, producer, port, credential, binding)
+}
+
+func observeAndReleaseRuntimeSession(ctx context.Context, ledger *runtime.Ledger, producer *runtime.BindingProducer,
+	port *runtimecodex.Port, credential runtime.Credential, binding runtime.Binding,
+) error {
+	wait, cancel := context.WithTimeout(ctx, 5*time.Second)
+	started, eventErr := port.AwaitStartup(wait, binding)
+	cancel()
+	cleanup, done := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer done()
+	released, releaseErr := producer.Release(cleanup, credential, runtime.BindingRequest{Key: "release",
+		BindingID: binding.ID, ExpectedVersion: binding.Version, Generation: binding.Generation})
+	if releaseErr != nil {
+		return errors.Join(eventErr, releaseErr)
+	}
+	read, cancelRead := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancelRead()
+	run, err := ledger.ReadRun(read, credential, binding.TaskID, binding.RunID)
+	if err != nil {
+		return errors.Join(eventErr, err)
+	}
+	result := runtimeSessionReceipt{TaskID: binding.TaskID, RunID: binding.RunID, BindingID: binding.ID,
+		BindingState: released.State, NativeDisposition: run.Run.NativeDisposition, TreeStopped: released.CleanupStopped}
+	if eventErr == nil {
+		result.Startup = &started
+	}
+	return errors.Join(eventErr, json.NewEncoder(os.Stdout).Encode(result))
+}
