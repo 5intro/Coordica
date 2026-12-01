@@ -9,6 +9,9 @@ The legacy `codex exec` driver remains in place.
 environment, then sends `initialize` and `initialized`. It does not log in,
 select a model, create a thread or start work. `Info` exposes native startup
 facts; these do not establish authentication or capability availability.
+If the handshake fails after a supervised process starts, `Open` returns an
+`InitializationError` with the original cause and the supervisor's cleanup result.
+The result's `TreeStopped` field records whether cleanup was confirmed.
 
 `Call` correlates an explicit native method with its response. `Events` exposes
 structured notifications and server requests. Numeric and string IDs remain
