@@ -159,6 +159,35 @@ func TestHostConfigRejectsEscapedJSONExpansionBeforeWriting(t *testing.T) {
 	assertHostConfigBytes(t, original, before)
 }
 
+func TestHostConfigCompactBoundaryCanRetry(t *testing.T) {
+	c, path, _, _ := hostFixture(t)
+	c.RuntimePath = ""
+	c.LeaderExecutables = map[string]string{"codex": c.CodexExecutable}
+	compact, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.RuntimePath = strings.Repeat("x", maxConfigBytes-len(compact))
+	compact, err = json.Marshal(c)
+	if err != nil || len(compact) != maxConfigBytes {
+		t.Fatal("incorrect compact boundary fixture", len(compact), err)
+	}
+	pretty, err := json.MarshalIndent(c, "", "  ")
+	if err != nil || len(pretty) <= maxConfigBytes {
+		t.Fatal("pretty output must exceed the save limit", len(pretty), err)
+	}
+	if err := os.WriteFile(path, compact, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err != nil {
+		t.Fatal("compact fixture must be readable", err)
+	}
+	if err := Save(path, c); err != nil {
+		t.Fatal("equivalent compact retry failed", err)
+	}
+	assertHostConfigBytes(t, path, compact)
+}
+
 func TestHostConfigBranchValidationDoesNotDependOnChecks(t *testing.T) {
 	for _, mode := range []string{"nil", "empty", "configured"} {
 		t.Run(mode, func(t *testing.T) {
@@ -169,7 +198,11 @@ func TestHostConfigBranchValidationDoesNotDependOnChecks(t *testing.T) {
 			case "empty":
 				c.Checks = []domain.Check{}
 			}
-			branches := []string{"", "-main", "bad..branch", "bad branch", "bad\tbranch", "bad\nbranch", "bad\rbranch", "bad\x00branch"}
+			branches := []string{
+				"", "-main", "bad..branch", "bad branch", "bad\tbranch", "bad\nbranch", "bad\rbranch", "bad\x00branch",
+				"feature@{old", "release.lock", "release.lock/fix", "feature//bad", "/feature", "feature/", "main.",
+				".hidden/fix", "feature/.hidden", "bad\x1fbranch", "bad\x7fbranch",
+			}
 			for _, char := range "~^:?*[\\" {
 				branches = append(branches, "feature"+string(char)+"bad")
 			}

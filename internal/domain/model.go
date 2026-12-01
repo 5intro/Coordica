@@ -393,6 +393,24 @@ func ValidateRequirementProposal(r RequirementProposal) error {
 	}
 	return nil
 }
+
+// ValidLiteralBranch checks the name used after refs/heads/ without expanding
+// revision or checkout shorthand.
+func ValidLiteralBranch(branch string) bool {
+	if branch == "" || strings.HasPrefix(branch, "-") || strings.HasSuffix(branch, ".") ||
+		strings.Contains(branch, "..") || strings.Contains(branch, "@{") ||
+		strings.ContainsAny(branch, "~^:?*[\\") ||
+		strings.IndexFunc(branch, func(r rune) bool { return r <= ' ' || r == 0x7f }) >= 0 {
+		return false
+	}
+	for _, part := range strings.Split(branch, "/") {
+		if part == "" || strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return true
+}
+
 func ValidateProject(p Project) error {
 	if e := ValidatePublication(p); e != nil {
 		return e
@@ -409,7 +427,7 @@ func ValidateProject(p Project) error {
 			return Fail("invalid_input", "仓库需要不含凭据的HTTPS地址或中心本机绝对路径")
 		}
 	}
-	if p.TargetBranch == "" || strings.HasPrefix(p.TargetBranch, "-") || strings.ContainsAny(p.TargetBranch, " \t\n~^:?*[\\") || strings.Contains(p.TargetBranch, "..") {
+	if !ValidLiteralBranch(p.TargetBranch) {
 		return Fail("invalid_input", "目标分支无效")
 	}
 	if len(p.Checks) == 0 {
