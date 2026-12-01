@@ -18,6 +18,9 @@ func (p *Peer) receiveUpdate(fields map[string]json.RawMessage) error {
 	if decode(fields, "method", &method, true) != nil {
 		return ErrProtocol
 	}
+	if p.allowClaudeAuthStatusNotifications && (method == "auth/status_update" || method == "_auth/status_update") {
+		return p.discardClaudeAuthStatus(method, fields["params"])
+	}
 	if method != "session/update" {
 		p.updates.fault("unsupported_notification")
 		return ErrUnsupportedUpdate
@@ -31,7 +34,7 @@ func (p *Peer) receiveUpdate(fields map[string]json.RawMessage) error {
 		return ErrProtocol
 	}
 	p.mu.Lock()
-	ready, id := p.sessionReady, p.sessionID
+	ready, id, pending := p.sessionReady, p.sessionID, p.prompt
 	p.mu.Unlock()
 	if !ready {
 		p.updates.fault("update_before_session")
@@ -49,6 +52,9 @@ func (p *Peer) receiveUpdate(fields map[string]json.RawMessage) error {
 	if decode(update, "sessionUpdate", &kind, true) != nil {
 		return ErrProtocol
 	}
+	if kind == "session_info_update" {
+		return discardSessionInfoUpdate(params, update)
+	}
 	if kind == "config_option_update" {
 		options, err := requiredConfigOptions(update)
 		if err != nil {
@@ -59,17 +65,22 @@ func (p *Peer) receiveUpdate(fields map[string]json.RawMessage) error {
 		p.mu.Unlock()
 		return p.updates.append(UpdateFact{Kind: kind, ConfigVersion: version})
 	}
-	fact, err := updateFact(update)
+	var text string
+	fact, err := updateFact(update, &text)
 	if err != nil {
 		if err == ErrUnsupportedUpdate {
 			p.updates.fault("unsupported_update")
 		}
 		return err
 	}
-	return p.updates.append(fact)
+	if err := p.updates.append(fact); err != nil {
+		return err
+	}
+	p.capturePromptAnswer(pending, text)
+	return nil
 }
 
-func updateFact(update map[string]json.RawMessage) (UpdateFact, error) {
+func updateFact(update map[string]json.RawMessage, agentText *string) (UpdateFact, error) {
 	var fact UpdateFact
 	if decode(update, "sessionUpdate", &fact.Kind, true) != nil {
 		return fact, ErrProtocol
@@ -91,6 +102,9 @@ func updateFact(update map[string]json.RawMessage) (UpdateFact, error) {
 			return UpdateFact{}, ErrProtocol
 		}
 		fact.TextBytes = int64(len(text))
+		if agentText != nil && fact.Kind == "agent_message_chunk" {
+			*agentText = text
+		}
 	case "tool_call", "tool_call_update":
 		if decode(update, "toolCallId", &fact.ToolCallID, true) != nil || fact.ToolCallID == "" || len(fact.ToolCallID) > 512 || strings.ContainsFunc(fact.ToolCallID, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
 			return UpdateFact{}, ErrProtocol
@@ -128,6 +142,12 @@ func updateFact(update map[string]json.RawMessage) (UpdateFact, error) {
 		if decode(update, "currentModeId", &id, true) != nil {
 			return UpdateFact{}, ErrProtocol
 		}
+	case "usage_update":
+		usage, err := parseContextUsage(update)
+		if err != nil {
+			return UpdateFact{}, err
+		}
+		fact.Usage = usage
 	default:
 		return UpdateFact{}, ErrUnsupportedUpdate
 	}

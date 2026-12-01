@@ -91,7 +91,7 @@ func TestToolStatusAbsenceIsDistinctFromExplicitEmpty(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err = updateFact(fields); !errors.Is(err, ErrProtocol) {
+			if _, err = updateFact(fields, nil); !errors.Is(err, ErrProtocol) {
 				t.Fatal("explicit empty native status was accepted as an absent change")
 			}
 		})
