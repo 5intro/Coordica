@@ -100,14 +100,26 @@ type Peer struct {
 // Open performs only initialize/initialized. It does not create a native thread,
 // log in, start a turn, or change native permission defaults.
 func Open(ctx context.Context, config Config) (*Peer, error) {
+	return OpenWithLifetime(ctx, ctx, config)
+}
+
+// OpenWithLifetime bounds the handshake with operation while lifetime owns the
+// supervised connection. Cancelling operation after success leaves the peer live.
+func OpenWithLifetime(lifetime, operation context.Context, config Config) (*Peer, error) {
+	if lifetime == nil || operation == nil {
+		return nil, errors.New("explicit host and operation contexts are required")
+	}
 	if !filepath.IsAbs(config.Executable) || !filepath.IsAbs(config.Directory) || config.Env == nil {
 		return nil, errors.New("absolute executable/directory and explicit execution environment are required")
+	}
+	if err := operation.Err(); err != nil {
+		return nil, err
 	}
 	directory, err := filepath.EvalSymlinks(config.Directory)
 	if err != nil {
 		return nil, err
 	}
-	s, err := process.Start(ctx, process.Spec{Executable: config.Executable, Args: []string{"app-server"},
+	s, err := process.Start(lifetime, process.Spec{Executable: config.Executable, Args: []string{"app-server"},
 		Dir: config.Directory, Env: config.Env, MaxLineBytes: maxFrameBytes})
 	if err != nil {
 		return nil, err
@@ -120,7 +132,7 @@ func Open(ctx context.Context, config Config) (*Peer, error) {
 	params := map[string]any{"clientInfo": map[string]string{"name": "coordica", "version": "0.2.5-dev"},
 		"capabilities": map[string]bool{"experimentalApi": config.Experimental}}
 	var result ServerInfo
-	err = p.call(ctx, "initialize", params, &result)
+	err = p.call(operation, "initialize", params, &result)
 	if err == nil && result.UserAgent == "" {
 		err = ErrProtocol
 	}

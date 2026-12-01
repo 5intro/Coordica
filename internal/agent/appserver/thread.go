@@ -99,36 +99,54 @@ func openThread(ctx context.Context, peer *Peer, method, id string, options Thre
 // Read retrieves native history, never starts work and never installs a binding.
 // Its raw snapshot may include private messages and needs caller-owned redaction.
 func (t Thread) Read(ctx context.Context, includeTurns bool) (json.RawMessage, error) {
-	if !t.valid() {
+	return ReadThread(ctx, t.peer, t.id, includeTurns)
+}
+
+// ReadThread reads a known native thread directly. It sends no resume, input,
+// or work request. The caller owns the authority and privacy of the snapshot.
+func ReadThread(ctx context.Context, peer *Peer, id string, includeTurns bool) (json.RawMessage, error) {
+	if peer == nil || !validNativeID(id) {
 		return nil, ErrInvalidTarget
 	}
-	var result struct {
-		Thread json.RawMessage `json:"thread"`
-	}
-	if err := t.peer.Call(ctx, "thread/read", map[string]any{"threadId": t.id, "includeTurns": includeTurns}, &result); err != nil {
+	var raw json.RawMessage
+	if err := peer.Call(ctx, "thread/read", map[string]any{"threadId": id, "includeTurns": includeTurns}, &raw); err != nil {
 		return nil, err
 	}
-	id, err := threadID(result.Thread)
-	if err != nil || id != t.id {
-		return nil, t.peer.invalidResult()
+	snapshot := exactThreadField(raw, "thread")
+	got, err := threadID(snapshot)
+	if err != nil || got != id {
+		return nil, peer.invalidResult()
 	}
-	return result.Thread, nil
+	return snapshot, nil
 }
 
 func (t Thread) valid() bool { return t.peer != nil && validNativeID(t.id) }
 
 func threadID(raw json.RawMessage) (string, error) {
-	var value struct {
-		ID string `json:"id"`
-	}
-	if json.Unmarshal(raw, &value) != nil || !validNativeID(value.ID) {
+	var id string
+	if json.Unmarshal(exactThreadField(raw, "id"), &id) != nil || !validNativeID(id) {
 		return "", ErrProtocol
 	}
-	return value.ID, nil
+	return id, nil
 }
 
+func exactThreadField(raw json.RawMessage, name string) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(raw, &fields) != nil {
+		return nil
+	}
+	for key := range fields {
+		if key != name && strings.EqualFold(key, name) {
+			return nil
+		}
+	}
+	return fields[name]
+}
+
+const maxNativeIDBytes = 512
+
 func validNativeID(id string) bool {
-	return id != "" && len(id) <= 512 && utf8.ValidString(id) &&
+	return id != "" && len(id) <= maxNativeIDBytes && utf8.ValidString(id) &&
 		!strings.ContainsFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 }
 

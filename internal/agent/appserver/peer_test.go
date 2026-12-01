@@ -264,6 +264,22 @@ func TestOpenRejectsImplicitEnvironmentWithoutStopReceipt(t *testing.T) {
 	}
 }
 
+func TestOpenOperationCancellationKeepsHostPeerAlive(t *testing.T) {
+	operation, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	peer, err := OpenWithLifetime(t.Context(), operation, fixtureConfig(t, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if result, err := peer.Close(); !result.TreeStopped {
+			t.Errorf("fixture tree was not stopped: %+v %v", result, err)
+		}
+	}()
+	cancel()
+	call(t, peer, "fixture/status", map[string]any{}, nil)
+}
+
 func TestOpenReturnsStopReceiptOnInitializationFailure(t *testing.T) {
 	for _, scenario := range []string{"bad-init", "reject-init"} {
 		t.Run(scenario, func(t *testing.T) {
