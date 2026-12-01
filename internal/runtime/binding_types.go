@@ -82,11 +82,14 @@ type BindingRequest struct {
 
 // NativeCreate contains no task/context body, prompt, Turn or arbitrary method.
 type NativeCreate struct {
-	BindingID  string
-	CommandID  string
-	OwnerID    string
-	Generation int64
-	Config     BindingConfig
+	BindingID     string
+	CommandID     string
+	OwnerID       string
+	Generation    int64
+	TaskID        string
+	RunID         string
+	RunGeneration int64
+	Config        BindingConfig
 }
 
 // Outcome is confirmed|rejected|not_sent|unknown. A returned native identity on

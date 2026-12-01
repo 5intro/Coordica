@@ -66,6 +66,12 @@ func (f *controlFixture) handle(frame envelope, reply func(any), notify func(str
 			config["cwd"] = params.Directory + "/different"
 		case "typed-missing-config":
 			delete(config, "approvalPolicy")
+		case "typed-null-config":
+			config["approvalPolicy"] = nil
+		case "typed-ambiguous-thread-key":
+			config["Thread"] = config["thread"]
+		case "typed-ambiguous-sandbox-key":
+			config["sandbox"] = map[string]string{"type": "readOnly", "Type": "readOnly"}
 		case "typed-wrong-resume-id":
 			config["thread"] = map[string]any{"id": "different-thread"}
 		}

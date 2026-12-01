@@ -49,7 +49,7 @@ func main() {
 }
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: coordica serve|pair|runner|ctl|mcp|chat-init|setup|doctor|tls|restore|version")
+		return errors.New("usage: coordica serve|pair|runner|ctl|runtime-session|mcp|chat-init|setup|doctor|tls|restore|version")
 	}
 	switch args[0] {
 	case "version":
@@ -69,6 +69,8 @@ func run(ctx context.Context, args []string) error {
 		return runRunner(ctx, args[1:])
 	case "ctl":
 		return ctl(ctx, args[1:])
+	case "runtime-session":
+		return runtimeSession(ctx, args[1:])
 	case "mcp":
 		return serveMCP(ctx, args[1:])
 	case "chat-init":

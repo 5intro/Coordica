@@ -106,7 +106,10 @@ func TestTypedConfigurationMismatchPreservesFactsAndStartsNoWork(t *testing.T) {
 }
 
 func TestTypedMalformedResultsStopInsteadOfReturningUsableHandles(t *testing.T) {
-	for _, scenario := range []string{"typed-missing-config", "typed-wrong-resume-id", "typed-bad-turn", "typed-bad-steer"} {
+	for _, scenario := range []string{
+		"typed-missing-config", "typed-null-config", "typed-ambiguous-thread-key", "typed-ambiguous-sandbox-key",
+		"typed-wrong-resume-id", "typed-bad-turn", "typed-bad-steer",
+	} {
 		t.Run(scenario, func(t *testing.T) {
 			p := openFixture(t, scenario)
 			var err error

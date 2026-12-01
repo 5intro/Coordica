@@ -3,7 +3,7 @@
 This package contains in-process C02 and partial C03 slices. It stores explicit work without a Git
 repository, chat, development Goal, Candidate, review policy or running Leader.
 Constructing it starts no process, harness, scheduler, service or background loop.
-There are no new HTTP, CLI or MCP routes.
+The standalone experimental CLI below composes the ledger with native session startup.
 
 `NewManager(db)` is a trusted host configuration capability, equivalent to already
 holding the Store. The host retains it privately; applications and legacy
@@ -135,3 +135,40 @@ non-nil-child guard. Missing-proof cases intentionally lose the returned receipt
 while retaining independent fixture cleanup evidence; the ledger must not infer
 TreeStopped from nil errors or that internal fixture fact. They do not prove
 remote Session deletion, business completion, authentication or provider support.
+
+## Local Codex session startup
+
+`runtime-session` is a foreground experiment for a new local Task. Supply an
+absolute trusted Codex executable, an existing workspace, a new data directory
+with an existing parent, and the exact model and task title.
+
+```sh
+coordica runtime-session --data /path/to/new-runtime-data \
+  --workspace /path/to/workspace --codex /path/to/codex \
+  --model exact-model-id --title "Inspect session startup"
+```
+
+The command creates a private SQLite ledger and a fresh Codex home. Its runtime
+grant is local to this invocation and scoped to one application, instance and
+node. The session explicitly requests read-only mode, never approval and no
+provider model fallback. The child receives a minimal environment with the new
+home and system path variables.
+
+The command registers the Task and Run, creates a native thread and waits for
+the `thread/started` notification matching the returned native identity. Its
+JSON receipt links that notification to the exact Task, Run and binding and
+reports the durable release result. If the notice is missing, a successful
+release still produces a stop receipt and the command returns an error.
+The command ends after release. Turn execution, native history reading,
+reconnect, durable event replay and work result capture remain outside this
+slice. The local ledger retains the Task, Run and binding lifecycle facts.
+
+The startup design borrows no upstream code. T3 Code uses the thread ID from
+the start response to route events, which is also the authority for binding
+identity here. Coordica handles the startup notification as a separate
+observation. [T3 Code startup](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts#L8668-L8721) · [T3 Code routing tests](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts#L356-L457) · [T3 Code MIT license](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/LICENSE)
+
+Orca ADE correlates early notifications after it receives the thread ID.
+Coordica retains a bounded set of startup notification IDs in a single
+owned peer. Orca's shared-server routing and replay are outside this CLI.
+[Orca ADE routing](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/app-server/shared-servers/codex-shared-server-router.ts#L87-L135) · [Orca ADE routing tests](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/app-server/shared-servers/codex-shared-server-pool.test.ts#L404-L439) · [Orca ADE MIT license](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/LICENSE)
