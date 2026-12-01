@@ -47,6 +47,18 @@ type ServerInfo struct {
 	PlatformOS     string `json:"platformOs"`
 }
 
+// InitializationError carries the handshake failure and the actual cleanup
+// result from the supervisor after a process was started.
+type InitializationError struct {
+	Cause   error
+	Process process.Result
+}
+
+func (e *InitializationError) Error() string {
+	return "app-server initialization failed: " + e.Cause.Error()
+}
+func (e *InitializationError) Unwrap() error { return e.Cause }
+
 // Frame preserves structured native notifications and requests for the control
 // layer. Raw parameters need redaction before public persistence or display.
 // Its private connection identity prevents answering a prior process's callback.
@@ -124,7 +136,7 @@ func Open(ctx context.Context, config Config) (*Peer, error) {
 		if !status.TreeStopped {
 			err = errors.Join(err, stopErr, process.ErrTreeNotStopped)
 		}
-		return nil, err
+		return nil, &InitializationError{Cause: err, Process: status}
 	}
 	return p, nil
 }

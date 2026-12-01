@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"coordica/internal/process"
 )
 
 func fixtureConfig(t *testing.T, scenario string) Config {
@@ -252,14 +254,44 @@ func TestDuplicateRequestAndChangedCallbackCannotBroadenAnswer(t *testing.T) {
 	}
 }
 
-func TestOpenRejectsImplicitEnvironmentAndInvalidHandshake(t *testing.T) {
+func TestOpenRejectsImplicitEnvironmentWithoutStopReceipt(t *testing.T) {
 	config := fixtureConfig(t, "")
 	config.Env = nil
-	if _, err := Open(t.Context(), config); err == nil {
-		t.Fatal("implicitly inherited execution authority")
+	p, err := Open(t.Context(), config)
+	var failure *InitializationError
+	if p != nil || err == nil || errors.As(err, &failure) {
+		t.Fatalf("invalid configuration started a peer or returned a stop receipt: %v %v", p, err)
 	}
-	if _, err := Open(t.Context(), fixtureConfig(t, "bad-init")); !errors.Is(err, ErrProtocol) {
-		t.Fatalf("invalid initialization accepted: %v", err)
+}
+
+func TestOpenReturnsStopReceiptOnInitializationFailure(t *testing.T) {
+	for _, scenario := range []string{"bad-init", "reject-init"} {
+		t.Run(scenario, func(t *testing.T) {
+			config := fixtureConfig(t, scenario)
+			journal := filepath.Join(config.Directory, "methods.log")
+			config.Env = append(config.Env, "COORDICA_APP_SERVER_JOURNAL="+journal)
+			p, err := Open(t.Context(), config)
+			var failure *InitializationError
+			if p != nil || !errors.As(err, &failure) {
+				t.Fatalf("initialization failure did not return a stop receipt: peer=%v error=%v", p, err)
+			}
+			if !failure.Process.TreeStopped || !failure.Process.Canceled || errors.Is(err, process.ErrTreeNotStopped) {
+				t.Fatalf("lost confirmed supervisor cleanup: %+v %v", failure.Process, err)
+			}
+			if scenario == "bad-init" {
+				if !errors.Is(err, ErrProtocol) {
+					t.Fatalf("lost protocol failure: %v", err)
+				}
+			} else {
+				var rejection *RPCError
+				if !errors.As(err, &rejection) || rejection.Code != -32601 || errors.Is(err, ErrOutcomeUnknown) {
+					t.Fatalf("lost explicit native rejection: %v", err)
+				}
+			}
+			if methods, err := os.ReadFile(journal); err != nil || string(methods) != "initialize\n" {
+				t.Fatalf("failed handshake sent unexpected methods: %q %v", methods, err)
+			}
+		})
 	}
 }
 
