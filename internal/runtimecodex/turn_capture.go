@@ -133,18 +133,11 @@ func (c *turnCapture) observe(signal turnSignal) {
 }
 
 func (e *turnEvidence) observe(signal turnSignal) {
-	if e.terminal {
-		switch signal.method {
-		case "error":
-			e.failed = true
-		case "turn/completed":
-			e.conflictingTerminal = e.conflictingTerminal || e.status != signal.status
-			e.failed = e.failed || signal.failed
-		}
-		return
-	}
 	switch signal.method {
 	case "item/completed":
+		if e.terminal && e.finalID == "" {
+			return
+		}
 		if !wireID(signal.itemID) || !validTurnText(signal.text) || strings.TrimSpace(signal.text) == "" ||
 			e.finalID != "" && (e.finalID != signal.itemID || e.text != signal.text) {
 			e.invalidText = true
@@ -152,7 +145,11 @@ func (e *turnEvidence) observe(signal turnSignal) {
 		}
 		e.finalID, e.text = signal.itemID, signal.text
 	case "turn/completed":
-		e.terminal, e.status = true, signal.status
+		if e.terminal {
+			e.conflictingTerminal = e.conflictingTerminal || e.status != signal.status
+		} else {
+			e.terminal, e.status = true, signal.status
+		}
 		e.failed = e.failed || signal.failed
 	case "error":
 		e.failed = true

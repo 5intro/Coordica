@@ -68,6 +68,7 @@ func TestTurnCaptureChecksQueuedContradictionsAfterBoundTerminal(t *testing.T) {
 	for _, later := range []turnSignal{
 		{method: "error", threadID: "thread", turnID: "turn"},
 		{method: "turn/completed", threadID: "thread", turnID: "turn", status: "failed"},
+		{method: "item/completed", threadID: "thread", turnID: "turn", itemID: "message", text: "different answer"},
 	} {
 		t.Run(later.method, func(t *testing.T) {
 			var capture turnCapture
@@ -85,5 +86,18 @@ func TestTurnCaptureChecksQueuedContradictionsAfterBoundTerminal(t *testing.T) {
 				t.Fatalf("queued contradictory evidence was discarded: %+v", result)
 			}
 		})
+	}
+}
+
+func TestTurnCaptureRequiresAnswerBeforeTerminal(t *testing.T) {
+	var capture turnCapture
+	attempt, err := capture.begin("thread")
+	if err != nil || !capture.bind(attempt, "turn", "inProgress") {
+		t.Fatalf("turn did not bind: %v", err)
+	}
+	capture.observe(turnSignal{method: "turn/completed", threadID: "thread", turnID: "turn", status: "completed"})
+	capture.observe(turnSignal{method: "item/completed", threadID: "thread", turnID: "turn", itemID: "message", text: "late answer"})
+	if result := capture.result(attempt); result != unknownTurn("turn") {
+		t.Fatalf("answer first observed after terminal was published: %+v", result)
 	}
 }
