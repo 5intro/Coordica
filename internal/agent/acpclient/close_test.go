@@ -68,6 +68,12 @@ func orderlyFixtureCloseReply(scenario string, id uint64) bool {
 		os.Exit(0)
 	case "orderly-malformed-ack":
 		return dshFixtureReply(id, map[string]bool{"accepted": true})
+	case "orderly-ack-meta":
+		ack["_meta"] = map[string]any{"fixture": true}
+	case "orderly-ack-null-meta":
+		ack["_meta"] = nil
+	case "orderly-ack-invalid-meta":
+		ack["_meta"] = []any{}
 	case "orderly-wrong-id":
 		return dshFixtureReply(id+1, ack)
 	case "orderly-rejected":
@@ -165,8 +171,21 @@ func TestCloseOrderlyDoesNotInterruptPendingPrompt(t *testing.T) {
 	assertDshFixtureMethods(t, journal, "initialize", "session/new", "session/prompt", "session/close")
 }
 
+func TestCloseOrderlyIgnoresValidResponseMetadata(t *testing.T) {
+	for _, name := range []string{"ack-meta", "ack-null-meta"} {
+		t.Run(name, func(t *testing.T) {
+			_, session, journal := orderlyFixture(t, name)
+			status, err := session.CloseOrderly(t.Context())
+			if err != nil || !status.TreeExitedNaturally || !status.TreeStopped {
+				t.Fatal(status, err)
+			}
+			assertDshFixtureMethods(t, journal, "initialize", "session/new", "session/close")
+		})
+	}
+}
+
 func TestCloseOrderlyFailsClosedWithoutRequiredEvidence(t *testing.T) {
-	for _, name := range []string{"exit-without-ack", "malformed-ack", "wrong-id", "rejected", "nonzero-exit", "missing-ack", "permission"} {
+	for _, name := range []string{"exit-without-ack", "malformed-ack", "ack-invalid-meta", "wrong-id", "rejected", "nonzero-exit", "missing-ack", "permission"} {
 		t.Run(name, func(t *testing.T) {
 			_, session, journal := orderlyFixture(t, name)
 			ctx, cancel := context.WithCancel(t.Context())
@@ -187,7 +206,7 @@ func TestCloseOrderlyFailsClosedWithoutRequiredEvidence(t *testing.T) {
 			if name == "nonzero-exit" && status.ExitCode != 42 {
 				t.Fatal("missing real process exit code", status)
 			}
-			if (name == "malformed-ack" || name == "wrong-id") && !errors.Is(err, ErrProtocol) {
+			if (name == "malformed-ack" || name == "ack-invalid-meta" || name == "wrong-id") && !errors.Is(err, ErrProtocol) {
 				t.Fatal("lost protocol failure", err)
 			}
 			if name == "rejected" && !isRPCRejection(err) {

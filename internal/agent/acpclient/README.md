@@ -96,7 +96,8 @@ It must validate those fences again before committing a binding. See the
 
 `CloseOrderly(ctx)` requires the idle, owned Session and an object-valued
 `sessionCapabilities.close` declaration. One correlated `session/close` uses
-the exact Session ID. The empty success response authorizes closing stdin and
+the exact Session ID. The [close response](https://agentclientprotocol.com/protocol/v1/schema#closesessionresponse)
+may carry validated, discarded `_meta`. A correlated success authorizes closing stdin and
 waiting for a zero exit with an already empty managed process tree. Close and
 prompt/configuration claims exclude each other. The caller deadline or the
 client's ten-second cap bounds both the response and exit waits.

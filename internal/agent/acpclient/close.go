@@ -144,6 +144,8 @@ func (p *Peer) receiveClose(id uint64, result, rpc []byte, hasError bool) error 
 		return nil
 	}
 	fields, err := object(result)
+	// object validates optional ACP metadata. It has no close semantics.
+	delete(fields, "_meta")
 	if err != nil || len(fields) != 0 {
 		return ErrProtocol
 	}
