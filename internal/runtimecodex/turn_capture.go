@@ -32,7 +32,7 @@ type turnAttempt struct {
 	evidence      turnEvidence
 	overflow      bool
 	settled       chan struct{}
-	result        runtime.TerminalTurn
+	signaled      bool
 }
 
 type turnEvidence struct {
@@ -73,7 +73,7 @@ func (c *turnCapture) end() {
 	defer c.mu.Unlock()
 	c.ended = true
 	if a := c.active; a != nil && a.nativeID != "" {
-		a.finish(unknownTurn(a.nativeID))
+		a.signal()
 	}
 }
 
@@ -97,9 +97,8 @@ func (c *turnCapture) bind(a *turnAttempt, nativeID, initialStatus string) bool 
 	a.nativeID, a.initialStatus = nativeID, initialStatus
 	a.evidence = a.early[nativeID]
 	a.early = nil
-	a.settle()
-	if c.ended {
-		a.finish(unknownTurn(nativeID))
+	if c.ended || a.overflow || a.evidence.terminal {
+		a.signal()
 	}
 	return true
 }
@@ -108,13 +107,15 @@ func (c *turnCapture) observe(signal turnSignal) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	a := c.active
-	if a == nil || a.threadID != signal.threadID || a.result.Status != "" || a.overflow {
+	if a == nil || a.threadID != signal.threadID || a.overflow {
 		return
 	}
 	if a.nativeID != "" {
 		if signal.turnID == a.nativeID {
 			a.evidence.observe(signal)
-			a.settle()
+			if a.evidence.terminal {
+				a.signal()
+			}
 		}
 		return
 	}
@@ -158,14 +159,15 @@ func (e *turnEvidence) observe(signal turnSignal) {
 	}
 }
 
-func (a *turnAttempt) settle() {
+// result snapshots evidence after the reader has drained its queued frames.
+// A terminal wakes the caller without freezing evidence on the reader thread.
+func (c *turnCapture) result(a *turnAttempt) runtime.TerminalTurn {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	e := a.evidence
-	if !a.overflow && !e.terminal {
-		return
-	}
 	result := unknownTurn(a.nativeID)
 	matchingReply := a.initialStatus == "inProgress" || a.initialStatus == e.status
-	if !a.overflow && !e.conflictingTerminal && matchingReply {
+	if e.terminal && !a.overflow && !e.conflictingTerminal && matchingReply {
 		switch e.status {
 		case "failed", "interrupted":
 			result.Status = e.status
@@ -175,12 +177,12 @@ func (a *turnAttempt) settle() {
 			}
 		}
 	}
-	a.finish(result)
+	return result
 }
 
-func (a *turnAttempt) finish(result runtime.TerminalTurn) {
-	if a.result.Status == "" {
-		a.result = result
+func (a *turnAttempt) signal() {
+	if !a.signaled {
+		a.signaled = true
 		close(a.settled)
 	}
 }

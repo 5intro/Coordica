@@ -36,7 +36,7 @@ func (p *Port) RunText(ctx context.Context, binding runtime.Binding, text string
 	}
 	defer func() { slot.turns.retire(attempt, result.Status == "unknown") }()
 	turn, startErr := slot.thread.StartText(ctx, text, binding.Config.Target.Effort)
-	if err := slot.drainThroughReply(ctx); err != nil {
+	if err := slot.drainQueuedEvents(ctx); err != nil {
 		return unknownTurn(turn.ID()), errors.Join(runtime.ErrOutcomeUnknown, err)
 	}
 	if startErr != nil {
@@ -51,10 +51,13 @@ func (p *Port) RunText(ctx context.Context, binding runtime.Binding, text string
 	}
 	select {
 	case <-attempt.settled:
-		result = attempt.result
 	case <-ctx.Done():
 		return unknownTurn(turn.ID()), errors.Join(runtime.ErrOutcomeUnknown, ctx.Err())
 	}
+	if err := slot.drainQueuedEvents(ctx); err != nil {
+		return unknownTurn(turn.ID()), errors.Join(runtime.ErrOutcomeUnknown, err)
+	}
+	result = slot.turns.result(attempt)
 	p.mu.Lock()
 	current := p.readyBinding(binding)
 	p.mu.Unlock()
@@ -72,8 +75,8 @@ func unknownTurn(id string) runtime.TerminalTurn {
 	return runtime.TerminalTurn{NativeTurnID: id, Status: "unknown"}
 }
 
-// One reader routes both startup and turn observations. The reply fence drains
-// frames already enqueued by the ordered app-server receiver before the reply.
+// One reader routes both startup and turn observations. The drain fence
+// includes frames already queued by the ordered app-server receiver.
 func (s *bindingSlot) drain(events <-chan appserver.Frame) {
 	defer close(s.drainDone)
 	defer s.startup.end()
@@ -103,7 +106,7 @@ func (s *bindingSlot) observe(frame appserver.Frame) {
 	}
 }
 
-func (s *bindingSlot) drainThroughReply(ctx context.Context) error {
+func (s *bindingSlot) drainQueuedEvents(ctx context.Context) error {
 	done := make(chan struct{})
 	select {
 	case s.drainFence <- done:
