@@ -20,6 +20,10 @@ import (
 	"coordica/internal/localfile"
 )
 
+const maxConfigBytes = 64 << 10
+
+var errConfigTooLarge = errors.New("encoded host configuration exceeds 64 KiB limit")
+
 type Config struct {
 	Version           int               `json:"version"`
 	Role              string            `json:"role"`
@@ -99,7 +103,7 @@ func Validate(c Config, path string) error {
 			return e
 		}
 	}
-	if strings.TrimSpace(c.Name) == "" || c.Branch == "" || strings.HasPrefix(c.Branch, "-") || strings.Contains(c.Branch, "..") {
+	if strings.TrimSpace(c.Name) == "" || !domain.ValidLiteralBranch(c.Branch) {
 		return errors.New("name and literal repository branch required")
 	}
 	for _, endpoint := range []string{c.ConsoleListen, c.RunnerListen} {
@@ -267,12 +271,16 @@ func Load(path string) (Config, error) {
 	if e != nil {
 		return c, e
 	}
-	if e = jsoninput.Decode(raw, &c, 64<<10); e != nil {
+	if e = jsoninput.Decode(raw, &c, maxConfigBytes); e != nil {
 		return c, e
 	}
 	return c, Validate(c, path)
 }
 func Save(path string, c Config) error {
+	// omitempty persists nil and empty override maps identically.
+	if len(c.LeaderExecutables) == 0 {
+		c.LeaderExecutables = nil
+	}
 	if c.Checks == nil {
 		c.Checks = []domain.Check{}
 	}
@@ -290,7 +298,22 @@ func Save(path string, c Config) error {
 	if e := Validate(c, path); e != nil {
 		return e
 	}
-	if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
+	raw, e := json.MarshalIndent(c, "", "  ")
+	if e != nil {
+		return e
+	}
+	// Match Decode's trimmed JSON limit. A readable existing compact file can
+	// still be retried without rewriting it as indented JSON.
+	raw = bytes.TrimSpace(raw)
+	oversized := len(raw) > maxConfigBytes
+	if oversized {
+		if _, e := os.Lstat(path); e != nil {
+			if os.IsNotExist(e) {
+				return errConfigTooLarge
+			}
+			return e
+		}
+	} else if e := os.MkdirAll(filepath.Dir(path), 0700); e != nil {
 		return e
 	}
 	release, e := filelock.Acquire(path + ".lock")
@@ -300,6 +323,9 @@ func Save(path string, c Config) error {
 	defer release()
 	old, e := Load(path)
 	if e == nil {
+		if len(old.LeaderExecutables) == 0 {
+			old.LeaderExecutables = nil
+		}
 		if !reflect.DeepEqual(old, c) {
 			return errors.New("saved host configuration conflicts; choose a new host/data/profile instance")
 		}
@@ -308,9 +334,8 @@ func Save(path string, c Config) error {
 	if !os.IsNotExist(e) {
 		return errors.New("existing host configuration invalid; preserved")
 	}
-	raw, e := json.MarshalIndent(c, "", "  ")
-	if e != nil {
-		return e
+	if oversized {
+		return errConfigTooLarge
 	}
-	return localfile.WritePrivate(path, append(bytes.TrimSpace(raw), '\n'))
+	return localfile.WritePrivate(path, append(raw, '\n'))
 }

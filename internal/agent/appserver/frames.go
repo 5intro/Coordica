@@ -32,12 +32,13 @@ type nativeRequest struct {
 }
 
 type envelope struct {
-	JSONRPC string          `json:"jsonrpc,omitempty"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method,omitempty"`
-	Params  json.RawMessage `json:"params,omitempty"`
-	Result  json.RawMessage `json:"result,omitempty"`
-	Error   *RPCError       `json:"error,omitempty"`
+	JSONRPC     string          `json:"jsonrpc,omitempty"`
+	ID          json.RawMessage `json:"id,omitempty"`
+	Method      string          `json:"method,omitempty"`
+	Params      json.RawMessage `json:"params,omitempty"`
+	Result      json.RawMessage `json:"result,omitempty"`
+	Error       *RPCError       `json:"error,omitempty"`
+	EmittedAtMS json.RawMessage `json:"emittedAtMs,omitempty"`
 }
 
 // ResponseReceipt reports only bounded local queue acceptance. JSON-RPC replies
@@ -85,6 +86,9 @@ func (p *Peer) receive(raw []byte) error {
 	var fields map[string]json.RawMessage
 	json.Unmarshal(raw, &fields)
 	if fields["jsonrpc"] != nil && value.JSONRPC != "2.0" || fields["method"] != nil && value.Method == "" {
+		return ErrProtocol
+	}
+	if value.EmittedAtMS != nil && !validNotificationTimestamp(fields) {
 		return ErrProtocol
 	}
 	if value.Method != "" {
@@ -146,6 +150,24 @@ func (p *Peer) receive(raw []byte) error {
 	}
 	waiter <- response{result: value.Result, err: value.Error}
 	return nil
+}
+
+// Codex 0.163 emits an optional signed millisecond timestamp on notifications.
+// Check exact keys because Go's struct decoder also matches case variants.
+// The timestamp is transport metadata, so it never enters a Frame.
+func validNotificationTimestamp(fields map[string]json.RawMessage) bool {
+	if fields["method"] == nil {
+		return false
+	}
+	for key := range fields {
+		switch key {
+		case "jsonrpc", "method", "params", "emittedAtMs":
+		default:
+			return false
+		}
+	}
+	_, err := strconv.ParseInt(string(bytes.TrimSpace(fields["emittedAtMs"])), 10, 64)
+	return err == nil
 }
 
 func validMethod(method string) bool {
