@@ -825,3 +825,24 @@
 - 绑定任务仅授予一次实现 Run。Runner 首次启动前核对原 Run 和代次的当前许可。现有暂停、结算和人工停止确认继续作为事实来源，断线或未知停止保留原执行记录。
 - 同机编译验收用合成 Codex `exec` 对端，读回同一次领取与通过两个检查的固定候选。并发归属、错节点回执和失联后不重派由 Go/SQLite 回归另验。工作台表单由 Web 测试覆盖。
 - [独立样例](../examples/acceptance/README.md)记录运行方法、停用和固定版参考。Windows/macOS 双机并发、原生 app-server 接线及真实模型仍待独立验收。
+
+### 工作台读回已停止的 Codex 内测任务
+
+- 编译主线 `119da3c1fd86b760d770c47840d3651d934b2f33` 后，从真实浏览器新建并批准绑定任务。
+  合成对端写入样例文件后等待，测试向 Runner 发送与验收超时清理相同的 SIGTERM。
+  Center 持久化 `stopped` 和静止回执，清除当前 Run 并阻断任务等待人工决策。冷读回时任务页原先仍显示「执行中」。
+- 工作台从同任务、同代次、同指定节点的实现 Run 显示已确认停止、正在停止或失联。
+  任务阶段、暂停原因、一次领取和候选门禁继续由 Center 管理。停止回执缺失、非同一 Run 或已有固定候选时保留相应的原阶段。
+- 本地 Chromium 与编译 CLI 分别验收停止和正常完成。冷启动后，停止分支显示「已停止」、一条领取、无候选，
+  且原任务不可恢复派发。完成分支显示「待集成」，同一候选提交与两项已通过的 Center 检查可读回。
+  两条使用合成 Codex 对端，各有独立 SQLite 与样例仓库，均未调用真实模型。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27` 的停止等待与超时测试把中断请求与终态分开。
+  采用这项证据区分，Coordica 使用现有进程树静止回执，无需原生 RPC 等待器或线程重启。
+  [实现](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts#L9025-L9131) ·
+  [测试](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.test.ts#L13552-L13608) ·
+  [MIT](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/LICENSE)
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5` 的共享服务器关闭等待匹配的终态，
+  断开连接时仍区分进程树已停止与未证实。参考其断线边界，沿用 Coordica 的单 Run 归属，不引入共享服务器或源码复制。
+  [实现](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/app-server/shared-servers/codex-shared-server-writer-stop.ts#L62-L128) ·
+  [测试](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/app-server/shared-servers/codex-shared-server-pool.test.ts#L485-L511) ·
+  [MIT](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/LICENSE)

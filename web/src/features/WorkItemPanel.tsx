@@ -5,6 +5,7 @@ import { duration, reasonLabel, roleLabel, Status, time } from '../components/ui
 import { DetailPanel } from '../components/material/DetailPanel';
 import { Glass } from '../components/material/Glass';
 import { blockRecords } from './management';
+import { taskDisplayState } from './taskState';
 
 export type WorkTarget = { page: Page; id: string };
 export function WorkItemPanel({ snapshot, target, onClose, open, back, navigate }: { snapshot: Snapshot; target: WorkTarget; onClose: () => void; open: (target: WorkTarget) => void; back?: () => void; navigate: (page: Page, id?: string) => void }) {
@@ -18,7 +19,7 @@ export function WorkItemPanel({ snapshot, target, onClose, open, back, navigate 
   const exists = !!(requirement || candidate || run || block || target.page === 'tasks' && task);
   const title = exists ? requirement?.title || task?.title || (block ? reasonLabel(block.reason) : '') || '未命名工作' : '记录不在当前快照中';
   const related: { page: Page; id: string; title: string; state?: string }[] = [];
-  const addTask = (id: string) => { const item = snapshot.tasks?.find((r) => r.id === id); if (item) related.push({ page: 'tasks', id, title: item.title, state: item.state }); };
+  const addTask = (id: string) => { const item = snapshot.tasks?.find((r) => r.id === id); if (item) related.push({ page: 'tasks', id, title: item.title, state: taskDisplayState(item, snapshot.runs ?? []) }); };
   if (requirement) {
     snapshot.tasks?.filter((t) => t.requirement_ids?.includes(requirement.id)).forEach((t) => addTask(t.id));
     snapshot.requirements?.filter((r) => r.id !== requirement.id && (requirement.related_ids?.includes(r.id) || r.related_ids?.includes(requirement.id))).forEach((r) => related.push({ page: 'requirements', id: r.id, title: r.title }));
@@ -31,7 +32,7 @@ export function WorkItemPanel({ snapshot, target, onClose, open, back, navigate 
   const objectIds = new Set([target.id, task?.id, run?.id, candidate?.id, block?.decision?.id]);
   const events = (snapshot.events ?? []).filter((e) => objectIds.has(e.object_id)).slice(-10).reverse();
   const label = ({ requirements: '需求池', tasks: '任务池', candidates: '审查池', blocks: '阻断池', runs: '运行记录' } as Partial<Record<Page, string>>)[target.page] ?? '工作详情';
-  const status = run?.state ?? candidate?.state ?? (target.page === 'tasks' ? task?.state : undefined);
+  const status = run?.state ?? candidate?.state ?? (target.page === 'tasks' && task ? taskDisplayState(task, snapshot.runs ?? []) : undefined);
   const source = block?.decision ? { page: 'blocks' as Page, id: block.decision.id } : block ? { page: block.page, id: block.target } : target;
   return <DetailPanel title={title} onClose={onClose} back={back}>
     <p className="inspection-pool">{label}</p>{status && <Status value={status}/>}<h2>{title}</h2>
