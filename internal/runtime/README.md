@@ -211,3 +211,38 @@ terminal result for each ordinal and leaves uncertain claims unrepeatable.
 The reference projects use MIT licenses at the commits linked above.
 No source or tests were copied from either project.
 [Orca ADE dispatch](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/structured/turns/codex-structured-turn-start.ts#L227-L264) · [SQLite recovery tests](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/native-chat/agent-session-journal/journal-domain-input-recovery.test.ts#L162-L240) · [Turn identity tests](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/structured/journal/codex-structured-journal-items.test.ts#L8-L40)
+
+## Local Run result readback
+
+For a new local ledger, add `--authorize-result-reader` to the existing
+`runtime-session` invocation and supply an independently generated
+32–512 byte token on stdin, with EOF immediately after the token. This
+creates a separate `local-results` grant with read authority for the local
+application and target. The receipt includes `run_generation` alongside the
+existing Task and Run IDs.
+
+```sh
+coordica runtime-session results --data /absolute/runtime-data \
+  --principal local-results --task TASK_ID --run RUN_ID --run-generation GENERATION \
+  < /absolute/private/result-token
+```
+
+The query opens an existing SQLite ledger in read-only mode and checks current
+read authority for the exact Task, Run and generation in one snapshot. It
+returns at most two ordinal/status entries and includes answer text only on
+completed turns. The query performs no native calls or schema setup.
+
+T3 Code scopes read requests before taking a bounded projection snapshot.
+Its tests exercise concurrent writes and denied reads. Coordica adopts
+the single scoped read transaction and uses the local grant instead of
+adding HTTP or pagination.
+[Read source](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/http.ts#L251-L317) · [Snapshot test](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/ProjectionStore.test.ts#L334-L389) · [Read authority test](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/http.test.ts#L345-L353) · [MIT license](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/LICENSE)
+
+Orca ADE selects a run with its automation ID and optional expected owner.
+Its journal verifies that a successful reply belongs to the completed turn
+and tests bounded output. Coordica uses exact logical identifiers and
+projects the complete stored answer for each completed local ordinal.
+Orca's host selection, pagination and history hydration serve its broader
+read surface. Both fixed sources were read as design references without
+copying source or tests.
+[Run source](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/runtime/rpc/methods/automations/automations.ts#L171-L205) · [Reply ownership source](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/native-chat/agent-session-wire/publication/history/agent-read-journal-page.ts#L89-L113) · [Output bounds test](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/native-chat/agent-session-wire/publication/history/testing/agent-session-history-byte-limits.test.ts#L29-L125) · [MIT license](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/LICENSE)
