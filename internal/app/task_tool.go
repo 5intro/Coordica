@@ -29,6 +29,9 @@ func ChangeTaskTool(ctx context.Context, s *Service, a Actor, key, id string, in
 		if err := version(task.Version, in.ExpectedVersion); err != nil {
 			return nil, err
 		}
+		if task.CodexPilotNodeID != "" {
+			return nil, domain.Fail("conflict", "Codex 内测任务的工具和执行节点已固定")
+		}
 		if (task.State != "draft" && task.State != "ready") || task.Generation != 0 ||
 			task.UsedSeconds != 0 || task.ReservedSeconds != 0 || task.CurrentRunID != "" || task.CurrentCandidateID != "" || task.Verification != nil {
 			return nil, domain.Fail("conflict", "execution tool can only change before the task's first Run")

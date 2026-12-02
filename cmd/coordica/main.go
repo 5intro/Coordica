@@ -91,6 +91,7 @@ func serve(ctx context.Context, args []string) error { return serveFixed(ctx, ar
 func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hostPath string) error {
 	f := flag.NewFlagSet("serve", flag.ContinueOnError)
 	dir := f.String("data", ".coordica-center", "Center directory")
+	pilotRouting := f.Bool("codex-pilot-routing", false, "Allow Owner-selected Codex Runner routing in an isolated project")
 	leaderExecutable := f.String("leader-executable", "", "Optional trusted native Codex executable override")
 	leaderTools := f.String("leader-tools-file", "", "Optional trusted local Leader tool registrations")
 	leaderExecutables := executableFlags{}
@@ -147,6 +148,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	}
 	defer db.Close()
 	s := app.New(db, absolute)
+	s.CodexPilotRouting = *pilotRouting
 	s.LeaderCatalog = leader
 	tokenPath, e := s.Bootstrap(ctx)
 	if e != nil {

@@ -100,6 +100,13 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	ctx, stop := context.WithCancel(parent)
 	defer stop()
 	progress := newProgressObserver(assignment.Run, record.StartedAt)
+	if assignment.Task.CodexPilotNodeID != "" {
+		lease, clock.Received, err = r.initialPilotPermission(ctx, assignment, progress.snapshot(time.Now()))
+		if err != nil {
+			finish(err)
+			return
+		}
+	}
 	stopHeartbeat, permissionUntil := r.watchPermission(ctx, stop, assignment, record.StartedAt, lease, deadline, clock.Received, progress)
 	defer stopHeartbeat()
 	base, err := gitops.ParseOID(assignment.Run.Base)

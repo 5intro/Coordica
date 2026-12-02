@@ -32,6 +32,29 @@ func (w *permissionWindow) renew(lease, success time.Time) {
 	w.lease, w.lastSuccess = lease, success
 }
 
+// A persisted claim response is delivery evidence. A pinned task requires a
+// fresh permission check before starting a process, including after restart.
+func (r *Runner) initialPilotPermission(ctx context.Context, assignment domain.Assignment, progress *domain.ProgressObservation) (lease, received time.Time, err error) {
+	if assignment.Run.Kind == "implement" && (assignment.Run.NodeID != assignment.Task.CodexPilotNodeID ||
+		assignment.Run.Generation != 1 || assignment.Run.Tool != "codex") {
+		return lease, received, errors.New("invalid pinned Codex assignment")
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	var response domain.HeartbeatResponse
+	clock, err := r.json(callCtx, "POST", "/api/v1/runs/"+assignment.Run.ID+"/heartbeat", "", domain.HeartbeatRequest{
+		Generation: assignment.Run.Generation, Detail: "initial pinned task permission", Progress: progress,
+	}, &response)
+	if err != nil {
+		return lease, received, err
+	}
+	if response.Cancel {
+		return lease, received, context.Canceled
+	}
+	lease, err = localDeadline(response.LeaseUntil, clock)
+	return lease, clock.Received, err
+}
+
 func (r *Runner) watchPermission(ctx context.Context, stop context.CancelFunc, assignment domain.Assignment, started, lease, deadline, lastSuccess time.Time,
 	progress ...*progressObserver) (func(), func() time.Time) {
 	var observer *progressObserver

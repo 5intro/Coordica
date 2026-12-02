@@ -61,7 +61,7 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 			return e
 		}
 		for _, t := range tasks {
-			if !assignmentContextCompatible(req, t) {
+			if !assignmentContextCompatible(req, t) || !codexPilotClaimEligible(w.Service.CodexPilotRouting, t, n.ID) {
 				continue
 			}
 			_, _, optionsValid := nodeExecution(n, t.Tool)

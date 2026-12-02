@@ -14,7 +14,7 @@ function node(id: string, capabilities: Capability[], revoked = false): Node {
 function capability(tool: string, overrides: Partial<Capability> = {}): Capability {
   return { tool, version: 'fixture', available: true, structured: true, resume: false, cancel: true, review: true, read_only: false, protocol: 'acp', detail: '', ...overrides };
 }
-function form(nodes: Node[], client = new ApiClient('token'), snapshot: Pick<Snapshot, 'planning_document' | 'automation'> = emptyPhaseB) {
+function form(nodes: Node[], client = new ApiClient('token'), snapshot: Pick<Snapshot, 'planning_document' | 'automation' | 'codex_pilot_routing'> = emptyPhaseB) {
   return render(<TaskForm snapshot={snapshot} nodes={nodes} requirements={[]} tasks={[]} client={client} refresh={() => undefined} onCreated={() => undefined} onCancel={() => undefined} />);
 }
 
@@ -124,4 +124,44 @@ it('creates a task without installing hidden default time allowances', async () 
   fillDraft(container);
   fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
   await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks', expect.objectContaining({ budget_seconds: 0, max_run_seconds: 0 })));
+});
+
+describe('opt-in Codex pilot routing', () => {
+  it('hides host selection for regular projects and never sends a hidden binding', async () => {
+    const client = new ApiClient('fixture');
+    const write = vi.spyOn(client, 'write').mockResolvedValue({ id: 'regular-task' });
+    const { container } = form(mixedNodes, client);
+    expect(screen.queryByLabelText(/^Codex 内测执行主机/)).toBeNull();
+    fillDraft(container);
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+    await waitFor(() => expect(write).toHaveBeenCalledOnce());
+    expect(write.mock.calls[0][1]).not.toHaveProperty('codex_pilot_node_id');
+  });
+
+  it('pins the selected Codex Runner and omits revoked or incapable nodes', async () => {
+    const client = new ApiClient('fixture');
+    const write = vi.spyOn(client, 'write').mockResolvedValue({ id: 'pinned-task' });
+    const nodes = [node('win', [capability('codex')]), node('mac', [capability('codex')]),
+      node('revoked', [capability('codex')], true), node('claude', [capability('claude')])];
+    const { container } = form(nodes, client, { ...emptyPhaseB, codex_pilot_routing: true });
+    const picker = screen.getByLabelText(/^Codex 内测执行主机/) as HTMLSelectElement;
+    expect([...picker.options].map((option) => option.value)).toEqual(['', 'win', 'mac']);
+    fireEvent.change(picker, { target: { value: 'mac' } });
+    expect((screen.getByLabelText(/^实现工具/) as HTMLInputElement).readOnly).toBe(true);
+    fillDraft(container);
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿' }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks', expect.objectContaining({
+      tool: 'codex', codex_pilot_node_id: 'mac', max_repairs: 0, max_retries: 0,
+    })));
+  });
+
+  it('keeps an unavailable choice explicit when capabilities change', () => {
+    const props = { nodes: mixedNodes, requirements: [], tasks: [], client: new ApiClient('fixture'),
+      refresh: () => undefined, onCreated: () => undefined, onCancel: () => undefined };
+    const view = render(<TaskForm {...props} snapshot={{ ...emptyPhaseB, codex_pilot_routing: true }} />);
+    fireEvent.change(screen.getByLabelText(/^Codex 内测执行主机/), { target: { value: 'mixed' } });
+    view.rerender(<TaskForm {...props} snapshot={emptyPhaseB} />);
+    expect((screen.getByRole('button', { name: '保存草稿' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText(/^Codex 内测执行主机/) as HTMLSelectElement).value).toBe('mixed');
+  });
 });

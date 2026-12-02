@@ -79,7 +79,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			return nil, e
 		}
 		for _, t := range tasks {
-			if !assignmentContextCompatible(req, t) {
+			if !assignmentContextCompatible(req, t) || !codexPilotClaimEligible(s.CodexPilotRouting, t, n.ID) {
 				continue
 			}
 			if t.Verification != nil {
@@ -274,7 +274,11 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			if e = tx.Put("project", p.ID, p); e != nil {
 				return nil, e
 			}
-			if e = s.audit(tx, a, "run.claimed", r.ID, kind+":"+tool); e != nil {
+			claimDetail := kind + ":" + tool
+			if kind == "implement" && t.CodexPilotNodeID != "" {
+				claimDetail += "; reason=owner_selected_runner"
+			}
+			if e = s.audit(tx, a, "run.claimed", r.ID, claimDetail); e != nil {
 				return nil, e
 			}
 			assignment.Task, assignment.Run, assignment.Project = t, r, p
@@ -323,7 +327,7 @@ func (s *Service) Heartbeat(ctx context.Context, a Actor, id string, req domain.
 		reason := ""
 		if !active(r) || !s.Now().Before(r.LeaseUntil) || !owns {
 			reason = "stale_run"
-		} else if p.Paused || t.HoldReason != "" || t.State == "cancelled" || r.State == "cancel_requested" {
+		} else if p.Paused || t.HoldReason != "" || t.State == "cancelled" || r.State == "cancel_requested" || t.CodexPilotNodeID != "" && !s.CodexPilotRouting {
 			reason = "paused"
 		} else if baselineRun(tx, r) != nil || t.AuthorizationVersion != r.AuthorizationVersion || p.PolicyVersion != r.PolicyVersion || failureTaskAuthority(tx, t) != nil {
 			reason = "authorization_changed"
@@ -431,6 +435,9 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 			return r, s.audit(tx, a, "run.completed", id, fmt.Sprintf("%s; accepted=false; historical=true", r.State))
 		}
 		valid := grantedGoalAuthority(tx, &t, r) && active(r) && r.State != "cancel_requested" && s.Now().Before(r.LeaseUntil) && runElapsedAllowed(r, req.ElapsedSeconds, s.Now()) && t.AuthorizationVersion == r.AuthorizationVersion && p.PolicyVersion == r.PolicyVersion && !p.Paused && t.HoldReason == "" && t.State != "cancelled"
+		if t.CodexPilotNodeID != "" && !s.CodexPilotRouting {
+			valid = false
+		}
 		if r.State != "lost" {
 			elapsed := req.ElapsedSeconds
 			if !s.Now().Before(r.LeaseUntil) || !req.Quiescent {

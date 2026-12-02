@@ -5797,6 +5797,9 @@
             "null"
           ]
         },
+        "codex_pilot_routing": {
+          "type": "boolean"
+        },
         "consultation_account": {
           "anyOf": [
             {
@@ -6004,6 +6007,9 @@
           "maximum": 31536000,
           "minimum": 0,
           "type": "integer"
+        },
+        "codex_pilot_node_id": {
+          "type": "string"
         },
         "created_at": {
           "format": "date-time",
