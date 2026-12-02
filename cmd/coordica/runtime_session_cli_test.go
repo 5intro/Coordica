@@ -277,7 +277,7 @@ func assertRuntimeSessionExitError(t *testing.T, err error, stderr []byte, want 
 	}
 }
 
-func runRuntimeSessionFixture(t *testing.T, scenario string) (string, []byte, []byte, error) {
+func runRuntimeSessionFixture(t *testing.T, scenario string, resultToken ...string) (string, []byte, []byte, error) {
 	t.Helper()
 	executable, err := os.Executable()
 	if err != nil {
@@ -306,6 +306,10 @@ func runRuntimeSessionFixture(t *testing.T, scenario string) (string, []byte, []
 		}
 	}
 	cmd := runtimeSessionFixtureCommand(ctx, executable, root, scenario)
+	if len(resultToken) > 0 {
+		cmd.Args = append(cmd.Args, "--authorize-result-reader")
+		cmd.Stdin = strings.NewReader(resultToken[0])
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	commandErr := cmd.Run()

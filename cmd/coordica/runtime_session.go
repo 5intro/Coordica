@@ -25,11 +25,13 @@ type runtimeSessionOptions struct {
 	data, workspace, executable, model, title string
 	effort                                    string
 	turns                                     []string
+	resultToken                               string
 }
 
 type runtimeSessionReceipt struct {
 	TaskID            string                   `json:"task_id"`
 	RunID             string                   `json:"run_id"`
+	RunGeneration     int64                    `json:"run_generation,omitempty"`
 	BindingID         string                   `json:"binding_id"`
 	BindingState      string                   `json:"binding_state"`
 	NativeDisposition string                   `json:"native_disposition"`
@@ -41,6 +43,9 @@ type runtimeSessionReceipt struct {
 // runtimeSession is an opt-in, local foreground entry point. It owns a fresh
 // task ledger and one native session through startup and release.
 func runtimeSession(ctx context.Context, args []string) (err error) {
+	if len(args) > 0 && args[0] == "results" {
+		return runtimeSessionResults(ctx, args[1:])
+	}
 	f := flag.NewFlagSet("runtime-session", flag.ContinueOnError)
 	var opts runtimeSessionOptions
 	f.StringVar(&opts.data, "data", "", "New directory for the experimental task ledger and isolated Codex home")
@@ -50,6 +55,7 @@ func runtimeSession(ctx context.Context, args []string) (err error) {
 	f.StringVar(&opts.title, "title", "", "Task title to record locally")
 	turnsFile := f.String("turns-file", "", "Optional JSON array of exactly two text turns")
 	f.StringVar(&opts.effort, "effort", "", "Exact native reasoning effort for the two text turns")
+	resultReader := f.Bool("authorize-result-reader", false, "Add the local-results read grant using a token from stdin")
 	if err = f.Parse(args); err != nil {
 		return err
 	}
@@ -79,6 +85,11 @@ func runtimeSession(ctx context.Context, args []string) (err error) {
 	if opts.turns, err = readRuntimeTurnInputs(*turnsFile, opts.effort); err != nil {
 		return err
 	}
+	if *resultReader {
+		if opts.resultToken, err = readRuntimeResultToken(os.Stdin); err != nil {
+			return err
+		}
+	}
 	if err = os.Mkdir(opts.data, 0700); err != nil {
 		return fmt.Errorf("create new runtime-session data directory: %w", err)
 	}
@@ -97,6 +108,9 @@ func runtimeSession(ctx context.Context, args []string) (err error) {
 	receipt, runErr := executeRuntimeSession(ctx, db, opts, credential, config)
 	if closeErr := db.Close(); closeErr != nil || receipt == nil {
 		return errors.Join(runErr, closeErr)
+	}
+	if !*resultReader {
+		receipt.RunGeneration = 0
 	}
 	if len(opts.turns) != 0 {
 		read, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -136,6 +150,14 @@ func localRuntimeSessionTarget(ctx context.Context, db *store.Store, opts runtim
 			Targets: []runtime.TargetScope{{InstanceID: instance, NodeID: node}}},
 		Token: credential.Token,
 	}, 0)
+	if err == nil && opts.resultToken != "" {
+		_, err = manager.ConfigureGrant(ctx, runtime.GrantConfig{
+			Grant: runtime.Grant{ID: localResultReader, ApplicationID: application, Enabled: true,
+				Actions: []runtime.Action{runtime.Read},
+				Targets: []runtime.TargetScope{{InstanceID: instance, NodeID: node}}},
+			Token: opts.resultToken,
+		}, 0)
+	}
 	fingerprint := fmt.Sprintf("%x", sha256.Sum256([]byte(opts.workspace)))
 	config := runtime.BindingConfig{
 		Target: runtime.Target{InstanceID: instance, InstanceVersion: target.Version, NodeID: node, Harness: "codex",
@@ -239,7 +261,7 @@ func observeAndReleaseRuntimeSession(ctx context.Context, ledger *runtime.Ledger
 	if err != nil {
 		return nil, errors.Join(eventErr, turnErr, err)
 	}
-	result := runtimeSessionReceipt{TaskID: binding.TaskID, RunID: binding.RunID, BindingID: binding.ID,
+	result := runtimeSessionReceipt{TaskID: binding.TaskID, RunID: binding.RunID, RunGeneration: binding.RunGeneration, BindingID: binding.ID,
 		BindingState: released.State, NativeDisposition: run.Run.NativeDisposition, TreeStopped: released.CleanupStopped}
 	if eventErr == nil {
 		result.Startup = &started

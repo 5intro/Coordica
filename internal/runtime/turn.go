@@ -250,7 +250,7 @@ func (l *Ledger) ReadTurnResults(ctx context.Context, credential Credential, bin
 	if l == nil || l.db == nil || !identifier(bindingID, 128) {
 		return nil, ErrInvalid
 	}
-	results := make([]TurnResult, 0, 2)
+	var results []TurnResult
 	err := l.db.View(ctx, func(tx *store.Tx) error {
 		grant, err := authorize(tx, credential, Read)
 		if err != nil {
@@ -260,23 +260,29 @@ func (l *Ledger) ReadTurnResults(ctx context.Context, credential Credential, bin
 		if err != nil {
 			return err
 		}
-		for ordinal := 1; ordinal <= 2; ordinal++ {
-			var result TurnResult
-			if err := tx.Get(kindTurnResult, turnResultKey(bindingID, ordinal), &result); err != nil {
-				if errors.Is(err, domain.ErrNotFound) {
-					break
-				}
-				return err
-			}
-			if !sameTurnScope(result, binding, ordinal) {
-				return ErrConflict
-			}
-			results = append(results, result)
-		}
-		return nil
+		results, err = readTurnResults(tx, binding)
+		return err
 	})
 	if err != nil {
 		return nil, err
+	}
+	return results, nil
+}
+
+func readTurnResults(tx *store.Tx, binding Binding) ([]TurnResult, error) {
+	results := make([]TurnResult, 0, 2)
+	for ordinal := 1; ordinal <= 2; ordinal++ {
+		var result TurnResult
+		if err := tx.Get(kindTurnResult, turnResultKey(binding.ID, ordinal), &result); err != nil {
+			if errors.Is(err, domain.ErrNotFound) {
+				break
+			}
+			return nil, err
+		}
+		if !sameTurnScope(result, binding, ordinal) {
+			return nil, ErrConflict
+		}
+		results = append(results, result)
 	}
 	return results, nil
 }
