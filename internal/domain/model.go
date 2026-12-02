@@ -68,6 +68,7 @@ type RequirementProposal struct {
 	Body  string `json:"body"`
 }
 type Task struct {
+	CodexPilotNodeID         string            `json:"codex_pilot_node_id,omitempty"`
 	FailureRecheckID         string            `json:"failure_recheck_id,omitempty"`
 	FailureSourceTaskID      string            `json:"failure_source_task_id,omitempty"`
 	FailureAssessmentID      string            `json:"failure_assessment_id,omitempty"`
@@ -232,6 +233,7 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
+	CodexPilotRouting   bool                  `json:"codex_pilot_routing,omitempty"`
 	TestSuites          []TestSuite           `json:"test_suites,omitempty"`
 	Initialization      *Initialization       `json:"initialization,omitempty"`
 	Conversations       []ConversationRequest `json:"conversations"`

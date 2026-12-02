@@ -28,3 +28,35 @@ Center 在固定候选上运行两个样例检查，脚本停止两进程，再�
 该目录包含一次性测试凭据，结果摘要足以作为共享证据。
 
 本基准覆盖旧开发任务的本机执行路径，模型响应来自合成夹具。真实模型、认证和双机部署需另行验收。
+
+## 默认关闭的 Codex 内测主机选择
+
+仅在独立样例中用新数据目录运行 `serve --data <隔离目录> --codex-pilot-routing`。
+保持工作台在本机。远端 Runner 走独立 Runner HTTPS 监听器，用现有私网路径与配对流程。
+保留现有基线确认、Owner 批准、项目暂停和节点能力检查。每台 Runner 使用自己的数据目录并设置容量 1。
+
+在任务工作台新建样例任务时，可以给首次 Codex 实现选择固定 Runner。建议两个任务使用互不重叠的允许路径。
+失联后先查看运行记录与停止证据。每项绑定任务只有一次实现领取。独立评审继续使用既有评审规则。
+工作台「运行与节点」显示节点、Run 代次、停止和结果；审计记录 `task.approve` 与 `run.claimed` 可计算排队时间。
+绑定领取的原因记为 `owner_selected_runner`，失联和人工确认仍记在现有状态与审计中。
+
+回退前在工作台暂停项目，等待各 Run 停止或保留失联待核实状态。关闭 Center 并移除启动参数后，绑定任务不再获得新领取或续约。保留实验数据目录供读回。若使用旧二进制，改用新的隔离目录，旧版本无法识别绑定字段。
+
+```sh
+python3 examples/acceptance/tools/local-center-runner.py --coordica /absolute/path/coordica --codex-pilot
+```
+
+这条同机验收走编译后的 Center、Runner 和 HTTP 入口，并重启 Center 读回结果。工作台有独立的表单回归。
+执行仍使用现有 Codex `exec` 路径和合成对端。原生 app-server、真实模型与 Windows/macOS 双机并发均需单独验收。
+
+实现前固定参考版本。T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的
+[EffectOutbox.ts](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/EffectOutbox.ts)
+和
+[Orchestrator.receipt-race.test.ts](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/server/src/orchestration-v2/Orchestrator.receipt-race.test.ts)
+展示事务内唯一领取和并发重放归属。在 Coordica 的既有领取事务中增加范围检查，继续复用原有 Runner 组。
+Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的
+[agent-session-restart-reconciliation.ts](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/runtime/agent-session/ownership/agent-session-restart-reconciliation.ts)
+和
+[agent-session-record-store.test.ts](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/runtime/agent-session/records/agent-session-record-store.test.ts)
+展示在确认现有代次后处理重启，以及超时不足以分配新归属。Codex 内测 Runner 在启动前重新取得 Center 的当次许可。
+两个参考项目的调度实现与代码都未引入。

@@ -230,6 +230,9 @@ func (s *Service) TaskBudget(ctx context.Context, a Actor, key, id string, req d
 		if t.State == "cancelled" || t.State == "integrated" || t.CurrentRunID != "" || req.BudgetSeconds < t.UsedSeconds+t.ReservedSeconds || req.BudgetSeconds <= 0 || req.BudgetSeconds > domain.MaxTaskBudgetSeconds || req.MaxRepairs < t.Repairs || req.MaxRetries < t.Retries || req.MaxRepairs > 100 || req.MaxRetries > 100 || strings.TrimSpace(req.Reason) == "" {
 			return nil, domain.Fail("invalid_input", "停止执行后才能批准新的有限预算，已使用额度不得减少")
 		}
+		if t.CodexPilotNodeID != "" && (req.MaxRepairs != 0 || req.MaxRetries != 0) {
+			return nil, domain.Fail("invalid_input", "Codex 内测任务仅允许一次实现领取")
+		}
 		t.BudgetSeconds = req.BudgetSeconds
 		t.MaxRepairs = req.MaxRepairs
 		t.MaxRetries = req.MaxRetries

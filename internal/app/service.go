@@ -23,14 +23,15 @@ import (
 
 type Actor struct{ ID, Role, NodeID, ChatScope string }
 type Service struct {
-	LeaderCatalog LeaderCatalog
-	Source        AnalysisSource
-	initMu        sync.Mutex
-	initCancels   map[string]context.CancelFunc
-	DB            *store.Store
-	Dir           string
-	Now           func() time.Time
-	Lease         time.Duration
+	CodexPilotRouting bool
+	LeaderCatalog     LeaderCatalog
+	Source            AnalysisSource
+	initMu            sync.Mutex
+	initCancels       map[string]context.CancelFunc
+	DB                *store.Store
+	Dir               string
+	Now               func() time.Time
+	Lease             time.Duration
 }
 
 func New(db *store.Store, dir string) *Service {
@@ -175,7 +176,7 @@ func (s *Service) Export(ctx context.Context, a Actor) (domain.Snapshot, error) 
 	return s.snapshot(ctx, a, -1)
 }
 func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain.Snapshot, error) {
-	v := domain.Snapshot{APIVersion: domain.APIVersion}
+	v := domain.Snapshot{APIVersion: domain.APIVersion, CodexPilotRouting: s.CodexPilotRouting}
 	if err := owner(a); err != nil {
 		return v, err
 	}
@@ -302,6 +303,9 @@ func (s *Service) CreateTask(ctx context.Context, a Actor, key string, t domain.
 	if t.Verification != nil {
 		return nil, domain.Fail("invalid_input", "use the versioned test-suite operation to create verification tasks")
 	}
+	if err := validateCodexPilotTask(s.CodexPilotRouting, t); err != nil {
+		return nil, err
+	}
 	if err := domain.ValidateTask(t); err != nil {
 		return nil, err
 	}
@@ -328,7 +332,12 @@ func (s *Service) CreateTask(ctx context.Context, a Actor, key string, t domain.
 		if e := validateTestRunLink(tx, t.TestRunID); e != nil {
 			return nil, e
 		}
-		clean := domain.Task{ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
+		if t.CodexPilotNodeID != "" {
+			if err := validateCodexPilotNode(tx, t.CodexPilotNodeID); err != nil {
+				return nil, err
+			}
+		}
+		clean := domain.Task{CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
 		var bindingErr error
 		clean.RequirementRevisions, bindingErr = requirementBindings(tx, clean.RequirementIDs)
 		if bindingErr != nil {
@@ -380,6 +389,9 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 				return nil, err
 			}
 		case "resume":
+			if t.CodexPilotNodeID != "" && t.Generation != 0 && t.CurrentCandidateID == "" {
+				return nil, domain.Fail("conflict", "Codex 内测任务已领取，请查看该次运行记录")
+			}
 			if domain.TaskFinished(t) || t.ApprovedVersion == 0 {
 				return nil, domain.Fail("conflict", "任务不可恢复")
 			}

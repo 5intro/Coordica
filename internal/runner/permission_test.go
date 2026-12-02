@@ -2,6 +2,8 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -79,5 +81,50 @@ func TestWatchdogExposesActualRenewedPermission(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal("permission cancelled before successful renewal")
 		}
+	}
+}
+
+func TestPinnedTaskNeedsFreshPermissionBeforeLaunch(t *testing.T) {
+	for _, mode := range []string{"active", "paused", "not-confirmed", "wrong-owner", "wrong-generation"} {
+		t.Run(mode, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if mode == "wrong-owner" || mode == "wrong-generation" {
+					t.Error("invalid claims must fail before contacting Center")
+				}
+				var heartbeat domain.HeartbeatRequest
+				if req.Method != http.MethodPost || req.URL.Path != "/api/v1/runs/run_test/heartbeat" ||
+					json.NewDecoder(req.Body).Decode(&heartbeat) != nil || heartbeat.Generation != 1 {
+					t.Error("expected heartbeat for original generation")
+				}
+				switch mode {
+				case "not-confirmed":
+					http.Error(w, "unavailable", http.StatusServiceUnavailable)
+				case "paused":
+					respond(w, domain.HeartbeatResponse{Cancel: true, Reason: "paused"})
+				default:
+					respond(w, domain.HeartbeatResponse{LeaseUntil: time.Now().Add(10 * time.Second)})
+				}
+			}))
+			defer server.Close()
+			r := testRunner(t, server)
+			assignment := domain.Assignment{
+				Task: domain.Task{CodexPilotNodeID: "node_original"},
+				Run:  domain.Run{ID: "run_test", NodeID: "node_original", Generation: 1, Kind: "implement", Tool: "codex"},
+			}
+			if mode == "wrong-owner" {
+				assignment.Run.NodeID = "node_other"
+			}
+			if mode == "wrong-generation" {
+				assignment.Run.Generation++
+			}
+			lease, received, err := r.initialPilotPermission(context.Background(), assignment, nil)
+			if mode == "active" {
+				if err != nil || !lease.After(received) || received.IsZero() {
+					t.Fatalf("confirmed permission: %s %s %v", lease, received, err)
+				}
+			} else if err == nil || !lease.IsZero() || mode == "paused" && !errors.Is(err, context.Canceled) {
+				t.Fatalf("unconfirmed permission: %s %v", lease, err)
+			}
+		})
 	}
 }

@@ -818,3 +818,10 @@
   本文档候选相对mainc30仅ROADMAP/PROGRESS，所有其它tracked对象与605Go精确该main；quality固定实际mainc30、CI=true/官方Go PATH，另做diffcheck和本地链接核查，无额外单测。
   两处停止边界保持，不访问相关WIP/源码/日志；本地fullmcp仍blocked、真实harness未验，Sol/ultra工作要求与模型配置未改变，不以声明代替平台实测。
   无live/凭据迁移/部署/发包/赛车/dispatch/timer，中心暂停；本writer无push/PR/approve/main合并动作，checkpoint或正式文档发布由父会话协调。
+
+## Codex 内测节点路由切片 — 2026-12-02
+
+- 隔离 Center 显式启动参数开启节点选择，工作台给首次 Codex 实现固定配对节点。Ready 任务仍经过既有基线、批准、容量、租约和领取事务，原有无绑定任务沿用现行规则。
+- 绑定任务仅授予一次实现 Run。Runner 首次启动前核对原 Run 和代次的当前许可。现有暂停、结算和人工停止确认继续作为事实来源，断线或未知停止保留原执行记录。
+- 同机编译验收用合成 Codex `exec` 对端，读回同一次领取与通过两个检查的固定候选。并发归属、错节点回执和失联后不重派由 Go/SQLite 回归另验。工作台表单由 Web 测试覆盖。
+- [独立样例](../examples/acceptance/README.md)记录运行方法、停用和固定版参考。Windows/macOS 双机并发、原生 app-server 接线及真实模型仍待独立验收。

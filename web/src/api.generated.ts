@@ -875,6 +875,7 @@ export interface NodeSnapshot {
   requirements: (Requirement)[] | null;
 }
 export interface Task {
+  codex_pilot_node_id?: string;
   failure_recheck_id?: string;
   failure_source_task_id?: string;
   failure_assessment_id?: string;
@@ -1049,6 +1050,7 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  codex_pilot_routing?: boolean;
   test_suites?: (TestSuite)[] | null;
   initialization?: Initialization | null;
   conversations: (ConversationRequest)[] | null;

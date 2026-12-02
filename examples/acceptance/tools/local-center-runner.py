@@ -130,9 +130,11 @@ def initialize_sample(root, env):
 
 
 @contextlib.contextmanager
-def center(binary, root, env, fake, log_name):
+def center(binary, root, env, fake, log_name, pilot=False):
     args = [binary, "serve", "--data", str(root / "center"), "--listen", "127.0.0.1:0",
             "--console-listen", "127.0.0.1:0", "--local-runner-console", "off", "--leader-executable", str(fake)]
+    if pilot:
+        args.append("--codex-pilot-routing")
     for tool in OTHER_TOOLS:
         args.extend(["--leader-tool-executable", f"{tool}={root / 'missing-tool'}"])
     log = root / log_name
@@ -224,13 +226,17 @@ def admit_goal(api, child):
     return goal["version"], requirement["id"]
 
 
-def run_one_task(api, center_child, runner_child, node_id, goal_version, requirement_id, baseline):
+def run_one_task(api, center_child, runner_child, node_id, goal_version, requirement_id, baseline, pilot=False):
     task = json.loads((EXAMPLE / "task.json").read_text())
     state = api.state()
     require(state["automation"]["development_tool"] == TOOL and state["automation"]["development_model"] == MODEL,
             "Center development selection differs from the fixture")
     task.update(tool=state["automation"]["development_tool"], requirement_ids=[requirement_id], max_repairs=0, max_retries=0)
+    if pilot:
+        require(state.get("codex_pilot_routing") is True, "Center did not enable explicit pilot routing")
+        task["codex_pilot_node_id"] = node_id
     draft = api.call("tasks", task)
+    require(draft.get("codex_pilot_node_id") == (node_id if pilot else None), "draft routing differs")
     task_id = draft["id"]
     require(draft["state"] == "draft" and draft["approved_version"] == 0 and not draft["current_run_id"],
             "task creation did not yield an unapproved draft")
@@ -311,27 +317,34 @@ def verify_dispatch(root, evidence):
     return [item["stage"] for item in journal]
 
 
-def acceptance(binary, root):
+def acceptance(binary, root, pilot=False):
     env = isolated_env(root)
     source, bare, baseline = initialize_sample(root, env)
     fake = root / "codex-fixture"
     shutil.copyfile(EXAMPLE / "tools/codex-fixture.py", fake)
     fake.chmod(0o700)
-    with center(binary, root, env, fake, "center.log") as (api, center_child):
+    with center(binary, root, env, fake, "center.log", pilot) as (api, center_child):
         baseline_digest = confirm_baseline(api, center_child, source, bare, baseline)
         node_id = pair_runner(binary, root, env, api, fake)
         goal_version, requirement_id = admit_goal(api, center_child)
         with process([binary, "runner", "--data", str(root / "runner"), "--console-listen", "off"],
                      root, env, root / "runner.log") as runner_child:
-            evidence = run_one_task(api, center_child, runner_child, node_id, goal_version, requirement_id, baseline)
+            evidence = run_one_task(api, center_child, runner_child, node_id, goal_version, requirement_id, baseline, pilot)
         require(evidence["baseline_digest"] == baseline_digest, "Run used an unconfirmed baseline")
         stages = verify_dispatch(root, evidence)
-    with center(binary, root, env, fake, "center-reopened.log") as (api, _):
+    with center(binary, root, env, fake, "center-reopened.log", pilot) as (api, _):
         require(completed_task(api.state(), evidence["task_id"], node_id, baseline, evidence["generation"]) == evidence,
                 "Center could not read back the same persisted Task, Run and Candidate")
+        snapshot = api.state()
+        expected = "implement:codex; reason=owner_selected_runner" if pilot else "implement:codex"
+        claims = [event for event in snapshot["events"] if event["kind"] == "run.claimed" and
+                  event["object_id"] == evidence["run_id"]]
+        require(len(claims) == 1 and claims[0]["detail"] == expected, "missing persisted exact claim reason")
+        draft = by_id(snapshot, "tasks", evidence["task_id"])
+        require(draft.get("codex_pilot_node_id") == (node_id if pilot else None), "reopened draft routing differs")
     require(command(["git", "--git-dir", str(bare), "rev-parse", f"refs/heads/{BRANCH}"], root, env) == baseline,
             "acceptance changed the target branch")
-    return {**evidence, "path": "legacy-development", "reopened": True, "runner_claims": 1,
+    return {**evidence, "path": "codex-pilot-routing" if pilot else "legacy-development", "reopened": True, "runner_claims": 1,
             "fixture_stages": stages, "target_branch_unchanged": True}
 
 
@@ -339,12 +352,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--coordica", type=Path, required=True, help="compiled local Coordica executable")
     parser.add_argument("--keep", action="store_true", help="retain private temporary data and process logs")
+    parser.add_argument("--codex-pilot", action="store_true", help="explicitly pin the sample implementation to its Runner")
     args = parser.parse_args()
     require(sys.platform == "linux", "this local process fixture currently targets Linux")
     binary = str(args.coordica.resolve(strict=True))
     root = Path(tempfile.mkdtemp(prefix="coordica-acceptance-")).resolve()
     try:
-        print(json.dumps(acceptance(binary, root), indent=2))
+        print(json.dumps(acceptance(binary, root, args.codex_pilot), indent=2))
     finally:
         if args.keep:
             print(f"Private acceptance data: {root}", file=sys.stderr)
