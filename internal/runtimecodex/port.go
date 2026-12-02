@@ -27,8 +27,12 @@ type Port struct {
 type bindingSlot struct {
 	call        runtime.NativeCreate
 	peer        *appserver.Peer
+	thread      appserver.Thread
 	id          runtime.NativeSessionID
 	startup     *startupCapture
+	turns       turnCapture
+	drainFence  chan chan struct{}
+	drainDone   chan struct{}
 	ready       bool
 	stopping    bool
 	stopped     bool
@@ -36,6 +40,7 @@ type bindingSlot struct {
 }
 
 var _ runtime.BindingPort = (*Port)(nil)
+var _ runtime.TurnPort = (*Port)(nil)
 
 var (
 	errInitializationFailed = errors.New("Codex app-server initialization failed")
@@ -78,7 +83,9 @@ func (p *Port) Create(ctx context.Context, call runtime.NativeCreate) (runtime.N
 	}
 	slot.peer = peer
 	slot.startup = newStartupCapture()
-	go slot.startup.drain(peer.Events())
+	slot.drainFence = make(chan chan struct{})
+	slot.drainDone = make(chan struct{})
+	go slot.drain(peer.Events())
 	options := appserver.ThreadOptions{Model: call.Config.Target.Model, ApprovalPolicy: call.Config.ApprovalPolicy, Sandbox: call.Config.Sandbox}
 	thread, reported, err := appserver.StartThread(ctx, peer, options)
 	if reported.NativeThreadID != "" {
@@ -87,6 +94,7 @@ func (p *Port) Create(ctx context.Context, call runtime.NativeCreate) (runtime.N
 	slot.startup.bind(slot.id.Value)
 	observation := runtime.NativeCreation{Outcome: "unknown", ID: slot.id}
 	if err == nil && thread.ID() == slot.id.Value && slot.id.Value != "" && peer.Err() == nil {
+		slot.thread = thread
 		slot.ready = true
 		observation.Outcome, observation.Effective = "confirmed", call.Config
 		return observation, nil
@@ -139,7 +147,7 @@ func (s *bindingSlot) stop() error {
 	s.stopping = true
 	if !s.stopped && s.peer != nil {
 		result, _ := s.peer.Close()
-		<-s.startup.done
+		<-s.drainDone
 		s.stopped = result.TreeStopped
 	}
 	if !s.stopped {

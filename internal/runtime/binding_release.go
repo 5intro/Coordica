@@ -40,6 +40,9 @@ func (p *BindingProducer) Release(ctx context.Context, credential Credential, re
 				binding.Version == math.MaxInt64 || run.Version == math.MaxInt64 {
 				return Binding{}, "", false, ErrConflict
 			}
+			if err := requireIdleTurns(tx, binding); err != nil {
+				return Binding{}, "", false, err
+			}
 			claim = BindingCommand{ID: commandID, BindingID: binding.ID, Generation: binding.Generation,
 				OwnerID: p.owner, Operation: "release", State: "inflight"}
 			binding.Version++

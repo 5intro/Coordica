@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	goruntime "runtime"
 	"strings"
 	"testing"
@@ -67,6 +68,119 @@ func TestRuntimeSessionCLI(t *testing.T) {
 				t.Fatalf("startup event was not attributed to the confirmed native thread and ledger identity: %+v", startup)
 			}
 		})
+	}
+}
+
+func TestRuntimeSessionTwoTurnCLI(t *testing.T) {
+	cases := []struct {
+		scenario string
+		statuses []string
+		answers  []string
+	}{
+		{"two-turns", []string{"completed", "completed"}, []string{runtimeSessionFirstAnswer, runtimeSessionSecondAnswer}},
+		{"second-failed", []string{"completed", "failed"}, []string{runtimeSessionFirstAnswer, ""}},
+		{"delta-only", []string{"unknown"}, []string{""}},
+		{"conflicting-before-ack", []string{"unknown"}, []string{""}},
+		{"disconnect-first", []string{"unknown"}, []string{""}},
+		{"disconnect-second", []string{"completed", "unknown"}, []string{runtimeSessionFirstAnswer, ""}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.scenario, func(t *testing.T) {
+			database, stdout, stderr, err := runRuntimeSessionFixture(t, tc.scenario)
+			if tc.scenario == "two-turns" {
+				if err != nil {
+					t.Fatalf("runtime-session failed: %v\n%s", err, stderr)
+				}
+			} else {
+				assertRuntimeSessionExitError(t, err, stderr, "")
+			}
+			var receipt runtimeSessionReceipt
+			if err := json.Unmarshal(stdout, &receipt); err != nil {
+				t.Fatalf("invalid receipt: %v\n%s", err, stdout)
+			}
+			ledger := reopenRuntimeSessionLedger(t, database)
+			if receipt.BindingState != "released" || receipt.NativeDisposition != "session_stopped" || !receipt.TreeStopped ||
+				len(ledger.commands) != 2 || ledger.commands[1].Operation != "release" ||
+				!recordedRuntimeSessionStop(ledger.binding, ledger.commands[1]) {
+				t.Fatalf("missing scoped shutdown evidence: receipt=%+v binding=%+v", receipt, ledger.binding)
+			}
+			if !reflect.DeepEqual(receipt.Turns, ledger.turns) || len(receipt.Turns) != len(tc.statuses) {
+				t.Fatalf("CLI results differ from reopened SQLite: CLI=%+v DB=%+v", receipt.Turns, ledger.turns)
+			}
+			for i, got := range receipt.Turns {
+				wantNative := runtime.NativeSessionID{Harness: "codex", Value: runtimeSessionNativeID}
+				if got.TaskID != receipt.TaskID || got.TaskID != ledger.task.ID || got.RunID != receipt.RunID || got.RunID != ledger.run.ID ||
+					got.BindingID != receipt.BindingID || got.BindingID != ledger.binding.ID || got.RunGeneration != ledger.run.Generation ||
+					got.BindingGeneration != ledger.binding.Generation || got.NativeID != wantNative ||
+					got.NativeTurnID != runtimeSessionFixtureTurnID(i+1) || got.Ordinal != i+1 ||
+					got.Status != tc.statuses[i] || got.Text != tc.answers[i] {
+					t.Fatalf("turn %d identity, status or final content differs: %+v", i+1, got)
+				}
+			}
+			if tc.scenario == "disconnect-second" {
+				assertRuntimeSessionRetryDoesNotReplay(t, database, ledger, tc.scenario)
+			}
+		})
+	}
+}
+
+func assertRuntimeSessionRetryDoesNotReplay(t *testing.T, database string, before runtimeSessionLedgerFixture, scenario string) {
+	t.Helper()
+	root := filepath.Dir(filepath.Dir(database))
+	journalPath := filepath.Join(root, "workspace", runtimeSessionJournalFile)
+	journal, err := os.ReadFile(journalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := runtimeSessionFixtureCommand(ctx, executable, root, scenario)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdout, err := cmd.Output()
+	assertRuntimeSessionExitError(t, err, stderr.Bytes(), "create new runtime-session data directory")
+	if len(stdout) != 0 {
+		t.Fatalf("retry emitted a new receipt: %s", stdout)
+	}
+	afterJournal, err := os.ReadFile(journalPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(afterJournal, journal) {
+		t.Fatalf("retry changed the native journal: before=%q after=%q", journal, afterJournal)
+	}
+	if after := reopenRuntimeSessionLedger(t, database); !reflect.DeepEqual(after, before) {
+		t.Fatalf("retry changed the durable task, run, binding, commands, or turns: before=%+v after=%+v", before, after)
+	}
+}
+
+func TestRuntimeSessionRejectsOversizeEncodedTurnBeforeState(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "ledger")
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal([]string{strings.Repeat("<", runtime.MaxTurnTextBytes), "small turn"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := filepath.Join(root, "turns.json")
+	if err := os.WriteFile(input, raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	err = run(t.Context(), []string{"runtime-session", "--data", data, "--workspace", root,
+		"--codex", executable, "--model", runtimeSessionModel, "--title", "bounded turn",
+		"--turns-file", input, "--effort", runtimeSessionTurnEffort})
+	if err == nil || !strings.Contains(err.Error(), "cannot fit the native protocol frame") {
+		t.Fatalf("oversized encoded turn did not fail preflight: %v", err)
+	}
+	if _, err := os.Stat(data); !os.IsNotExist(err) {
+		t.Fatalf("preflight created runtime state: %v", err)
 	}
 }
 
@@ -180,13 +294,18 @@ func runRuntimeSessionFixture(t *testing.T, scenario string) (string, []byte, []
 	data := filepath.Join(root, "ledger")
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, executable, "runtime-session", "--data", data, "--workspace", workspace,
-		"--codex", executable, "--model", runtimeSessionModel, "--title", "fixture task")
-	cmd.Dir = root
-	inheritedHome := filepath.Join(root, "inherited-home")
-	cmd.Env = []string{runtimeSessionCLIEnv + "=1", "OPENAI_API_KEY=" + runtimeSessionParentSecret,
-		"CODEX_API_KEY=" + runtimeSessionParentSecret, "CODEX_HOME=" + inheritedHome, "HOME=" + inheritedHome,
-		"SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "GORACE=atexit_sleep_ms=0"}
+	turnCount := runtimeSessionFixtureTurnCount(scenario)
+	if turnCount != 0 {
+		path := filepath.Join(root, "turns.json")
+		raw, err := json.Marshal([]string{runtimeSessionFirstInput, runtimeSessionSecondInput})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := runtimeSessionFixtureCommand(ctx, executable, root, scenario)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	commandErr := cmd.Run()
@@ -198,6 +317,7 @@ func runRuntimeSessionFixture(t *testing.T, scenario string) (string, []byte, []
 	if scenario == "bad-initialize" {
 		want = "initialize\n"
 	}
+	want += strings.Repeat("turn/start\n", turnCount)
 	if string(journal) != want {
 		t.Fatalf("native methods: got %q, want %q (CLI: %v)\n%s", journal, want, commandErr, stderr.Bytes())
 	}
@@ -209,11 +329,27 @@ func runRuntimeSessionFixture(t *testing.T, scenario string) (string, []byte, []
 	return filepath.Join(data, "runtime.db"), stdout.Bytes(), stderr.Bytes(), commandErr
 }
 
+func runtimeSessionFixtureCommand(ctx context.Context, executable, root, scenario string) *exec.Cmd {
+	args := []string{"runtime-session", "--data", filepath.Join(root, "ledger"), "--workspace", filepath.Join(root, "workspace"),
+		"--codex", executable, "--model", runtimeSessionModel, "--title", "fixture task"}
+	if runtimeSessionFixtureTurnCount(scenario) != 0 {
+		args = append(args, "--turns-file", filepath.Join(root, "turns.json"), "--effort", runtimeSessionTurnEffort)
+	}
+	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Dir = root
+	inheritedHome := filepath.Join(root, "inherited-home")
+	cmd.Env = []string{runtimeSessionCLIEnv + "=1", "OPENAI_API_KEY=" + runtimeSessionParentSecret,
+		"CODEX_API_KEY=" + runtimeSessionParentSecret, "CODEX_HOME=" + inheritedHome, "HOME=" + inheritedHome,
+		"SYSTEMROOT=" + os.Getenv("SYSTEMROOT"), "GORACE=atexit_sleep_ms=0"}
+	return cmd
+}
+
 type runtimeSessionLedgerFixture struct {
 	task     runtime.Task
 	run      runtime.Run
 	binding  runtime.Binding
 	commands []runtime.BindingCommand
+	turns    []runtime.TurnResult
 }
 
 func reopenRuntimeSessionLedger(t *testing.T, path string) runtimeSessionLedgerFixture {
@@ -229,13 +365,14 @@ func reopenRuntimeSessionLedger(t *testing.T, path string) runtimeSessionLedgerF
 		runs, runErr := store.List[runtime.Run](tx, "runtime.run")
 		bindings, bindingErr := store.List[runtime.Binding](tx, "runtime.binding")
 		commands, commandErr := store.List[runtime.BindingCommand](tx, "runtime.binding-command")
-		if err := errors.Join(taskErr, runErr, bindingErr, commandErr); err != nil {
+		turns, turnErr := store.List[runtime.TurnResult](tx, "runtime.turn-result")
+		if err := errors.Join(taskErr, runErr, bindingErr, commandErr, turnErr); err != nil {
 			return err
 		}
 		if len(tasks) != 1 || len(runs) != 1 || len(bindings) != 1 {
 			return errors.New("expected one persisted Task, Run and Binding")
 		}
-		ledger = runtimeSessionLedgerFixture{task: tasks[0], run: runs[0], binding: bindings[0], commands: commands}
+		ledger = runtimeSessionLedgerFixture{task: tasks[0], run: runs[0], binding: bindings[0], commands: commands, turns: turns}
 		return nil
 	})
 	if err != nil {
