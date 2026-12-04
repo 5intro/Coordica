@@ -72,6 +72,8 @@ Coordica 把需求、开发任务、代码审查和阻断事项放在同一个�
 
 想使用主干源码中的功能，可按[构建指南](#build-reference)自行构建。主干与发布包即使显示相同版本号，内容也可能不同。
 
+团队试用以指定的完整提交 SHA、目标平台和二进制 SHA-256 为准。在 Actions 中打开该提交的构建，查找对应平台的 `Verify build provenance and CLI` 步骤。主干 `push` 构建的 `commit` 是实际主干提交，PR 构建可能使用 GitHub 的测试合并提交。对收到的解包二进制，Windows 用 `Get-FileHash .\coordica.exe -Algorithm SHA256`，macOS 用 `shasum -a 256 ./coordica`，结果应与该次构建记录的 `sha256` 一致。内部试用的交接说明应指向指定制品与固定源码；通用开发版本号不足以确定下载对象。[CI 构建记录](https://github.com/5intro/Coordica/actions/workflows/ci.yml)
+
 ### 2. 快速启动本地控制台
 
 只想先了解控制台，可以在解压目录打开终端，用一个尚不存在、与源码和正式数据分开的目录启动。无需先配置模型、创建项目或接入 Runner。
