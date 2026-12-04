@@ -39,6 +39,7 @@ type bindingSlot struct {
 	peer            *acpclient.Peer
 	session         acpclient.Session
 	ready           bool
+	turnStarted     bool
 	treeStopped     bool
 	stopCommand     string
 	stopProof       runtime.BindingStop

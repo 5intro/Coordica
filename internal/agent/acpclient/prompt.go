@@ -102,6 +102,10 @@ func (s Session) promptText(ctx context.Context, text string, cancellation <-cha
 		p.mu.Unlock()
 		return PromptResult{}, ErrPromptBusy
 	}
+	if answer != nil && answer.releaseUpdates && (p.lastRequestID >= 3 || !p.updates.unused()) {
+		p.mu.Unlock()
+		return PromptResult{}, ErrOutcomeUnknown
+	}
 	id := p.lastRequestID + 1
 	if id < 3 {
 		id = 3

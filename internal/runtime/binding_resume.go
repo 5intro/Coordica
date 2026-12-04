@@ -6,7 +6,6 @@ import (
 	"math"
 	"time"
 
-	"coordica/internal/domain"
 	"coordica/internal/store"
 )
 
@@ -142,25 +141,18 @@ func canClaimResume(tx *store.Tx, binding Binding, run Run, request BindingReque
 		!scopedStop(release.Stop, nativeCall(binding, release), binding.NativeID) {
 		return ErrStopUnconfirmed
 	}
-	// Turn receipts are currently scoped to one binding generation. This
-	// lifecycle slice cannot move one to the resumed generation.
-	var hasTurn bool
-	for ordinal := 1; ordinal <= 2; ordinal++ {
-		var result TurnResult
-		err := tx.Get(kindTurnResult, turnResultKey(binding.ID, ordinal), &result)
-		if errors.Is(err, domain.ErrNotFound) {
-			continue
-		}
-		if err != nil {
-			return err
-		}
+	turns, err := readDshTurnResults(tx, binding)
+	if err != nil {
+		return err
+	}
+	for _, result := range turns {
 		if result.Status == "pending" || result.Status == "unknown" {
 			return ErrOutcomeUnknown
 		}
-		hasTurn = true
-	}
-	if hasTurn {
-		return ErrConflict
+		if result.Status != "completed" || result.ReleaseCommandID == "" ||
+			(result.BindingGeneration == binding.Generation && result.ReleaseCommandID != release.ID) {
+			return ErrConflict
+		}
 	}
 	return nil
 }

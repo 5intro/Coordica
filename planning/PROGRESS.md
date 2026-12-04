@@ -888,3 +888,25 @@
   `packages/acp/acp/tests/bridge.spec.ts` 提供跨进程、零回放与显式提示上下文的独立证据。
   Coordica 保留 DSH 自己的 JSONL 布局，用目录、存储标记和宿主指纹绑定同一存储。
   本机 CLI 验收只覆盖生命周期，工作台与持久轮次继续待接。
+
+## C03/C05 — DSH 本机实验的跨代际轮次（2026-12-04）
+
+- 跟进 `8ef663c6bda0ef7af451d66cde234ba969f628b8`，复用 #48 ACP 文本捕获、
+  #59 独占恢复领取和 #60 同工作区/存储的本机接线。显式输入按代次单次领取。
+  DSH 回执记录打开命令、原生会话、连接内请求 ID 和所属代次。只有当前回执已经完成，
+  且有同一代次的原生关闭及进程退出证明时，原会话才能带着轮次续接。
+  `runtime-session dsh results` 通过已有作用域授权只读持久回执。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`，MIT，T3 Tools Inc.
+  核对 `packages/provider-acp/src/server/adapter.ts` 的能力选择和显式激活，以及
+  `apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts` 约 5832–5879 行的
+  已知会话激活后独立发起下一轮测试。采用激活与发轮分开，保留 DSH 专用 resume 和禁止重发。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`，MIT，Lovecast Inc.
+  对照 `src/main/acp/session/start/acp-structured-handshake.ts`、
+  `acp-structured-handshake-session-open.test.ts` 与
+  `src/main/acp/process/testing/acp-relay-item-continuation.test.ts`。
+  借鉴启动通道与后续轮次分离。Orca 的 load 回放和中途附接以失序转录保护为目标，
+  这里的 DSH 路径只读已关闭会话及保留自有回执，因此不引入回放和重试。
+  两个参考项目的源码均未复制。
+- 官方 DSH `841f76d3c51966375ebed9b25512ebce4ac02079` 的
+  `packages/acp/acp/tests/bridge.spec.ts` 验证不回放及第二次请求保留首轮文本。
+  本地验收按独立进程和模型收到的消息验证，不用 native ID 相等代替上下文证据。

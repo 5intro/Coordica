@@ -63,7 +63,7 @@ func (p *Peer) receiveUpdate(fields map[string]json.RawMessage) error {
 		p.mu.Lock()
 		version := p.replaceConfigLocked(options, true).Version
 		p.mu.Unlock()
-		return p.updates.append(UpdateFact{Kind: kind, ConfigVersion: version})
+		return p.recordUpdate(pending, UpdateFact{Kind: kind, ConfigVersion: version}, "")
 	}
 	var text string
 	fact, err := updateFact(update, &text)
@@ -73,11 +73,7 @@ func (p *Peer) receiveUpdate(fields map[string]json.RawMessage) error {
 		}
 		return err
 	}
-	if err := p.updates.append(fact); err != nil {
-		return err
-	}
-	p.capturePromptAnswer(pending, text)
-	return nil
+	return p.recordUpdate(pending, fact, text)
 }
 
 func updateFact(update map[string]json.RawMessage, agentText *string) (UpdateFact, error) {

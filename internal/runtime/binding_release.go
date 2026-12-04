@@ -145,6 +145,11 @@ func (p *BindingProducer) finishRelease(ctx context.Context, credential Credenti
 		binding.State, binding.Outcome, binding.CleanupStopped = "released", "stopped", true
 		binding.Version++
 		command.State, command.Stop = "completed", stop
+		if resumableBindingConfig(binding.Config) && stop.SessionClosed {
+			if err := linkDshTurnRelease(tx, binding, command); err != nil {
+				return err
+			}
+		}
 		run.NativeDisposition, run.Version = "session_stopped", run.Version+1
 		if err = tx.Put(kindBindingCommand, command.ID, command); err == nil {
 			err = tx.Put(kindBinding, binding.ID, binding)

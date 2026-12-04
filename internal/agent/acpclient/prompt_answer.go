@@ -21,8 +21,9 @@ func PreflightTextPrompt(text string) error {
 }
 
 type promptAnswer struct {
-	text     []byte
-	overflow bool
+	text           []byte
+	overflow       bool
+	releaseUpdates bool
 }
 
 // PromptTextAnswer sends one explicit text prompt and collects the validated
@@ -30,7 +31,18 @@ type promptAnswer struct {
 // for the sole prompt in a fresh ACP launch: updates identify the session,
 // while ACP v1 does not identify the prompt that produced a chunk.
 func (s Session) PromptTextAnswer(ctx context.Context, text string) (PromptResult, string, error) {
-	var answer promptAnswer
+	return s.promptTextAnswer(ctx, text, promptAnswer{})
+}
+
+// PromptTextAnswerAndReleaseUpdates consumes validated metadata in the read
+// loop for the one explicit prompt of an otherwise unused session. The
+// bounded answer is returned at end_turn. Updates outside the prompt still
+// use the regular capture queue.
+func (s Session) PromptTextAnswerAndReleaseUpdates(ctx context.Context, text string) (PromptResult, string, error) {
+	return s.promptTextAnswer(ctx, text, promptAnswer{releaseUpdates: true})
+}
+
+func (s Session) promptTextAnswer(ctx context.Context, text string, answer promptAnswer) (PromptResult, string, error) {
 	result, err := s.promptText(ctx, text, nil, &answer)
 	if err != nil {
 		if result.Evidence == "rpc_terminal" && result.StopReason == "end_turn" && !errors.Is(err, ErrOutcomeUnknown) {
@@ -44,22 +56,28 @@ func (s Session) PromptTextAnswer(ctx context.Context, text string) (PromptResul
 	return result, string(answer.text), nil
 }
 
-func (p *Peer) capturePromptAnswer(pending *pendingPrompt, text string) {
-	if pending == nil || pending.answer == nil || text == "" {
-		return
-	}
+// recordUpdate keeps validation, capture and local acknowledgement ordered
+// on the read loop. The ordinary metadata queue retains its backpressure.
+func (p *Peer) recordUpdate(pending *pendingPrompt, fact UpdateFact, text string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.err != nil || p.prompt != pending || pending.received || pending.answer.overflow {
+	active := pending != nil && pending.answer != nil && p.err == nil && p.prompt == pending && !pending.received
+	if err := p.updates.append(fact, active && pending.answer.releaseUpdates); err != nil {
+		return err
+	}
+	if active {
+		pending.answer.capture(text)
+	}
+	return nil
+}
+
+func (answer *promptAnswer) capture(text string) {
+	if text == "" || answer.overflow {
 		return
 	}
-	answer := pending.answer
 	if len(text) > maxPromptAnswerBytes-len(answer.text) {
 		answer.text, answer.overflow = nil, true
 		return
-	}
-	if answer.text == nil {
-		answer.text = make([]byte, 0, maxPromptAnswerBytes)
 	}
 	answer.text = append(answer.text, text...)
 }
