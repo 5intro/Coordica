@@ -202,7 +202,9 @@ func goalAuthority(tx *store.Tx, t *domain.Task, bind bool) error {
 	}
 	for _, id := range t.RequirementIDs {
 		if !goalAllowsRequirement(tx, d, id) {
-			return domain.Fail("scope", "task requirement outside goal")
+			return domain.Fail("scope", "该任务关联的需求尚未纳入当前目标。"+
+				"请在「Leader 活动」展开「目标、咨询与规划操作」，通过「编辑目标 → 关联现有需求」选择原需求。"+
+				"保存后点击「Owner 一次授权」和「评估规划」，目标准入后再批准任务。")
 		}
 	}
 	if bind {
