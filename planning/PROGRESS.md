@@ -910,3 +910,21 @@
 - 官方 DSH `841f76d3c51966375ebed9b25512ebce4ac02079` 的
   `packages/acp/acp/tests/bridge.spec.ts` 验证不回放及第二次请求保留首轮文本。
   本地验收按独立进程和模型收到的消息验证，不用 native ID 相等代替上下文证据。
+
+
+## C03/C07 — 配对 Runner 的 DSH 只读回执（2026-12-04）
+
+- 基于 `3c33de883bf12b9e235df29d0b06d3e31b361f0f`。现有工作台恢复重新登记 Run 和工作树，
+  与本机 DSH 持久绑定尚无可信映射。新建隔离实验可显式验证并固定原配对身份。原配对 Runner
+  可经回环 console 读取保存的 Binding、代次、Run 及每轮回执，逐次用 Center 核对当前节点授权。
+  两代次可以共用连接内 request ID。读回依据账本中的 Binding、ordinal、代次及打开命令。
+  本片没有引入远程原生控制、Center 任务派发或工作台面板。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`，MIT，T3 Tools Inc.
+  `packages/provider-acp/src/server/adapter.ts` 的 `readThreadSnapshot` 以精确原生 thread 为目标，
+  可对照 `apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts` 的既有 ID 激活测试，
+  以及 `ThreadFind.test.ts` 的不同 thread 与删除后拒绝用例。采用按原身份查询及拒绝跨作用域，
+  本地回执读回不启动原生 load。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`，MIT，Lovecast Inc.
+  `src/main/native-chat/agent-session-wire/publication/history/agent-session-history-page.ts` 在单一日志快照
+  投影历史，相关 `testing/agent-session-history-byte-limits.test.ts` 验证有界返回。采用同快照投影与小范围元数据，
+  无远程回放、补读或接管。两边未复制源码。

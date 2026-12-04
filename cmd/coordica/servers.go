@@ -69,7 +69,7 @@ func centerAddresses(address, console, cert, key string) (runnerAddress, console
 // request authority or forwarding headers and exports certificate blocks only.
 func centerConnectionInfo(runnerAddress, consoleAddress, advertised, dataDir string, pair tls.Certificate) (domain.ConnectionInfo, error) {
 	info := domain.ConnectionInfo{
-		Platform: runtime.GOOS,
+		Platform:   runtime.GOOS,
 		APIVersion: domain.APIVersion, Version: version, ConsoleURL: "http://" + consoleAddress,
 		RunnerConsoleURL: "http://127.0.0.1:8081", RunnerListen: runnerAddress, ConsoleListen: consoleAddress, DataDir: dataDir,
 	}
@@ -143,6 +143,7 @@ func runRunner(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("runner", flag.ContinueOnError)
 	dir := f.String("data", ".coordica-runner", "Runner directory")
 	console := f.String("console-listen", "", "Machine-local HTTP console address (default 127.0.0.1:8081; off disables)")
+	dshData := f.String("dsh-results-data", "", "Absolute paired DSH experiment directory for the local results API")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
@@ -174,6 +175,9 @@ func runRunner(ctx context.Context, args []string) error {
 	if address == "" {
 		address = "127.0.0.1:8081"
 	}
+	if address == "off" && *dshData != "" {
+		return errors.New("DSH result readback requires the local Runner console")
+	}
 	if address != "off" {
 		address, err = localhttp.Address(address)
 		if err != nil {
@@ -189,13 +193,20 @@ func runRunner(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
+		view := &nodeconsole.Server{API: api, UI: web.FS(), CenterURL: cfg.CenterURL}
+		if *dshData != "" {
+			view.DshResults, err = pairedDshResults(*dshData, cfg.NodeID, api)
+			if err != nil {
+				return err
+			}
+		}
 		listener, err := net.Listen("tcp", address)
 		if err != nil {
 			// Visibility is optional. A busy viewer port must not stop execution.
 			slog.Warn("Runner console unavailable; execution continues", "error", err, "console", address)
 		} else {
 			defer listener.Close()
-			server := consoleHTTPServer((&nodeconsole.Server{API: api, UI: web.FS(), CenterURL: cfg.CenterURL}).Handler())
+			server := consoleHTTPServer(view.Handler())
 			go func() {
 				if err := server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 					slog.Warn("Runner console stopped; execution continues", "error", err)

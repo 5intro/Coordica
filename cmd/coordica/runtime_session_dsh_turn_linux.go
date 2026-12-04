@@ -48,31 +48,42 @@ func runDshRuntimeTurn(ctx context.Context, producer *runtime.BindingProducer, c
 }
 
 func runtimeDshResults(ctx context.Context, root string) error {
-	_, hostDigest, err := readDshRuntimeHost(root)
+	binding, turns, err := readDshResults(ctx, root)
 	if err != nil {
-		return err
-	}
-	state := filepath.Join(root, "dsh-runtime")
-	if err := checkDshRuntimeDB(state); err != nil {
-		return err
-	}
-	access, err := readDshRuntimeAccess(state, hostDigest)
-	if err != nil {
-		return err
-	}
-	read, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	db, err := store.OpenReadOnly(read, filepath.Join(state, "runtime.db"))
-	if err != nil {
-		return err
-	}
-	credential := runtime.Credential{PrincipalID: dshPrincipal, Token: access.Token}
-	turns, err := runtime.New(db).ReadTurnResults(read, credential, access.BindingID)
-	if err := errors.Join(err, db.Close()); err != nil {
 		return err
 	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
 		BindingID string               `json:"binding_id"`
 		Turns     []runtime.TurnResult `json:"turns"`
-	}{access.BindingID, turns})
+	}{binding.ID, turns})
+}
+
+func readDshResults(ctx context.Context, root string) (runtime.Binding, []runtime.TurnResult, error) {
+	_, hostDigest, err := readDshRuntimeHost(root)
+	if err != nil {
+		return runtime.Binding{}, nil, err
+	}
+	state := filepath.Join(root, "dsh-runtime")
+	if err := checkDshRuntimeDB(state); err != nil {
+		return runtime.Binding{}, nil, err
+	}
+	access, err := readDshRuntimeAccess(state, hostDigest)
+	if err != nil {
+		return runtime.Binding{}, nil, err
+	}
+	read, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	db, err := store.OpenReadOnly(read, filepath.Join(state, "runtime.db"))
+	if err != nil {
+		return runtime.Binding{}, nil, err
+	}
+	credential := runtime.Credential{PrincipalID: dshPrincipal, Token: access.Token}
+	binding, turns, err := runtime.New(db).ReadBindingResults(read, credential, access.BindingID)
+	if err := errors.Join(err, db.Close()); err != nil {
+		return runtime.Binding{}, nil, err
+	}
+	if binding.Config.InstanceConfigRef != "dsh-host:"+hostDigest || binding.Config.Target.WorkspaceRef != "dsh-host:"+hostDigest {
+		return runtime.Binding{}, nil, runtime.ErrConflict
+	}
+	return binding, turns, nil
 }

@@ -4,8 +4,10 @@ package apiclient
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,8 +37,8 @@ func (e *HTTPError) Error() string {
 }
 
 type Client struct {
-	base, token string
-	http        *http.Client
+	base, token, scope string
+	http               *http.Client
 }
 
 func New(center, token, ca string) (*Client, error) {
@@ -50,6 +52,9 @@ func New(center, token, ca string) (*Client, error) {
 		return nil, errors.New("LAN connections require HTTPS")
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	base := strings.TrimRight(center, "/")
+	authority := sha256.New()
+	_, _ = io.WriteString(authority, base+"\x00")
 	if ca != "" {
 		b, e := os.ReadFile(ca)
 		if e != nil {
@@ -63,10 +68,16 @@ func New(center, token, ca string) (*Client, error) {
 			return nil, errors.New("invalid CA certificate")
 		}
 		cfg.RootCAs = pool
+		_, _ = authority.Write(b)
 	}
 	h := &http.Client{Timeout: 90 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
-	return &Client{strings.TrimRight(center, "/"), strings.TrimSpace(token), h}, nil
+	return &Client{base: base, token: strings.TrimSpace(token), scope: hex.EncodeToString(authority.Sum(nil)), http: h}, nil
 }
+
+// TrustScope identifies this client's Center origin and configured CA bytes.
+// It contains no access token and does not attest a server's current identity.
+func (c *Client) TrustScope() string { return c.scope }
+
 func (c *Client) Do(ctx context.Context, method, path, key string, input any) (json.RawMessage, error) {
 	if !strings.HasPrefix(path, "/api/v1/") || strings.Contains(path, "..") || strings.ContainsAny(path, "?#") {
 		return nil, errors.New("invalid API path")

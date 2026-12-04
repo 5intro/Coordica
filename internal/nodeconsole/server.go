@@ -26,15 +26,19 @@ type Client interface {
 }
 
 type Server struct {
-	API       Client
-	UI        fs.FS
-	CenterURL string
+	API        Client
+	UI         fs.FS
+	CenterURL  string
+	DshResults DshResultsReader
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/local/info", s.localInfo)
 	mux.HandleFunc("GET /api/v1/local/state", s.state)
+	if s.DshResults != nil {
+		mux.HandleFunc("GET /api/v1/local/dsh-results", s.dshResults)
+	}
 	mux.HandleFunc("POST /api/v1/local/requirements", s.requirement)
 	mux.HandleFunc("/api/", http.NotFound)
 	var files http.Handler
