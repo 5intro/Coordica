@@ -865,3 +865,26 @@
 - V03 分层证据为真实 SQLite 的续接授权与并发测试，以及 ACP 双进程离线夹具。
   DSH 工作台续接、真实提供方和收费模型仍未验收。现有工作台的任务恢复会配置新 Run 和工作树。
   下一步需由专用 Runner 端口验证原工作区、实例、节点和存储，并把原生关闭及实际停机事实交给账本。
+
+## C03 — DSH 显式续接的本机 ACP 入口（2026-12-04）
+
+- 基于已合入的 `1d090c5a1b9c9de82f2bea5b61987400f9fd8da8`，从此前的
+  `11f48b5f3309323ea64df4f886af87db235f0309` 与
+  `3d1d64bf730eaa202a6b30691754a79cc99ed4df` 提取本机端口和 CLI。保留 #59 的零轮次范围。
+  新调用重用原配置，验证工作区物理身份、存储目录及标记、启动器和模型域。
+  恢复前拒绝缺失或同路径替换，原会话必须收到原生关闭确认且旧进程树自然退出。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`，MIT，T3 Tools Inc.
+  核对 `packages/provider-acp/src/server/adapter.ts` 能力门控，
+  以及 `packages/effect-acp/src/client.test.ts` 的原会话 ID、cwd 和方法交换测试。
+  采用精确目标，保留 DSH 专用 resume 及新代际领取。T3 的 load 优先策略留在其适配器。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`，MIT，Lovecast Inc.
+  核对 `src/main/acp/protocol/acp-session-setup.ts` 与
+  `src/main/acp/session/start/acp-structured-handshake-session-open.test.ts`。
+  采用首次打开与续接分开，保留本地显式授权与配置身份。Orca 的认证回退与 Cursor load 不进入此路径。
+  两边仅作源码对照，无代码复制。
+- DSH `841f76d3c51966375ebed9b25512ebce4ac02079` 的 ACP `src/index.ts`
+  对原生 ID 定点查已落盘会话并验证 cwd。上游
+  `apps/cli/tests/profiles/acp/tests/control-surface.e2e.ts` 与
+  `packages/acp/acp/tests/bridge.spec.ts` 提供跨进程、零回放与显式提示上下文的独立证据。
+  Coordica 保留 DSH 自己的 JSONL 布局，用目录、存储标记和宿主指纹绑定同一存储。
+  本机 CLI 验收只覆盖生命周期，工作台与持久轮次继续待接。

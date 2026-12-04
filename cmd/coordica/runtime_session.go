@@ -43,6 +43,9 @@ type runtimeSessionReceipt struct {
 // runtimeSession is an opt-in, local foreground entry point. It owns a fresh
 // task ledger and one native session through startup and release.
 func runtimeSession(ctx context.Context, args []string) (err error) {
+	if len(args) > 0 && args[0] == "dsh" {
+		return runtimeDshSession(ctx, args[1:])
+	}
 	if len(args) > 0 && args[0] == "results" {
 		return runtimeSessionResults(ctx, args[1:])
 	}
