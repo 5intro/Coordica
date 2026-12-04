@@ -40,6 +40,10 @@ func runName(id string) string {
 	digest := sha256.Sum256([]byte(id))
 	return hex.EncodeToString(digest[:16])
 }
+
+func AssignmentWorkspace(dataDir, runID string) string {
+	return filepath.Join(dataDir, "runs", runName(runID), "工作区")
+}
 func (r *Runner) spoolPath(id string) string {
 	return filepath.Join(r.config.DataDir, "spool", runName(id)+".json")
 }

@@ -38,28 +38,32 @@ func (p dshPair) matches(binding runtime.Binding) bool {
 }
 
 func readDshPair(ctx context.Context, root string) (dshPair, error) {
-	fd, err := openDshRuntimeDir(root)
+	pair, api, err := loadDshPair(root)
 	if err != nil {
 		return dshPair{}, err
+	}
+	return pair, pair.verify(ctx, api)
+}
+
+func loadDshPair(root string) (dshPair, *apiclient.Client, error) {
+	fd, err := openDshRuntimeDir(root)
+	if err != nil {
+		return dshPair{}, nil, err
 	}
 	raw, err := readDshRuntimePrivate(fd, "runner.json", 8<<20)
 	_ = unix.Close(fd)
 	if err != nil {
-		return dshPair{}, errors.New("dsh requires a private paired Runner configuration")
+		return dshPair{}, nil, errors.New("dsh requires a private paired Runner configuration")
 	}
 	var config runner.Config
 	if json.Unmarshal(raw, &config) != nil || config.NodeID == "" || config.Token == "" {
-		return dshPair{}, errors.New("Runner must be paired before starting or resuming a paired DSH binding")
+		return dshPair{}, nil, errors.New("Runner must be paired before starting or resuming a paired DSH binding")
 	}
 	api, err := apiclient.New(config.CenterURL, config.Token, config.TLSCA)
 	if err != nil {
-		return dshPair{}, err
+		return dshPair{}, nil, err
 	}
-	pair := dshPair{node: config.NodeID, authority: api.TrustScope()}
-	if err := pair.verify(ctx, api); err != nil {
-		return dshPair{}, err
-	}
-	return pair, nil
+	return dshPair{node: config.NodeID, authority: api.TrustScope()}, api, nil
 }
 
 // The Center authenticates the existing node credential and checks revocation

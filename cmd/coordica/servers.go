@@ -144,6 +144,7 @@ func runRunner(ctx context.Context, args []string) error {
 	dir := f.String("data", ".coordica-runner", "Runner directory")
 	console := f.String("console-listen", "", "Machine-local HTTP console address (default 127.0.0.1:8081; off disables)")
 	dshData := f.String("dsh-results-data", "", "Absolute paired DSH experiment directory for the local results API")
+	dshAssignment := f.Bool("dsh-assignment", false, "Use the trusted DSH loopback fixture for this Runner's DSH implementation assignments")
 	if err := f.Parse(args); err != nil {
 		return err
 	}
@@ -187,6 +188,11 @@ func runRunner(ctx context.Context, args []string) error {
 	r, err := runner.New(cfg)
 	if err != nil {
 		return err
+	}
+	if *dshAssignment {
+		if err := configureDSHAssignment(ctx, r); err != nil {
+			return err
+		}
 	}
 	if address != "off" {
 		api, err := apiclient.New(cfg.CenterURL, cfg.Token, cfg.TLSCA)
