@@ -25,23 +25,32 @@ func (s *Service) RequestDSHBindingLink(ctx context.Context, a Actor, key, taskI
 		scope.BindingVersion < 1 || scope.BindingGeneration < 1 {
 		return nil, domain.Fail("invalid_input", "需提供精确的任务、Run、节点与 DSH Binding 版本")
 	}
+	var old domain.DSHBindingLink
 	check := func(tx *store.Tx) error {
-		return checkDSHBindingLink(tx, taskID, scope)
+		if err := checkDSHBindingLink(tx, taskID, scope); err != nil {
+			return err
+		}
+		var err error
+		old, err = getDSHBindingLink(tx, scope.RunID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// Recheck before replay. An original request cannot return its old
+		// selector once the Owner has superseded that revision.
+		if old.Revision != 1 || old.TaskID != taskID || old.Scope != scope || old.Status != domain.DSHBindingLinkPending {
+			return domain.Fail("conflict", "此 Run 已记录另一个 DSH Binding 映射请求")
+		}
+		return nil
 	}
 	return s.mutateWithCheck(ctx, a, key, "task."+taskID+".dsh-binding-link", scope, check, func(tx *store.Tx) (any, error) {
-		var old domain.DSHBindingLink
-		err := tx.Get(dshBindingLinkKind, scope.RunID, &old)
-		if err == nil {
-			if old.TaskID == taskID && old.Scope == scope {
-				return old, nil
-			}
-			return nil, domain.Fail("conflict", "此 Run 已记录另一个 DSH Binding 映射请求")
+		if old.Revision != 0 {
+			return old, nil
 		}
-		if !errors.Is(err, domain.ErrNotFound) {
-			return nil, err
-		}
-		link := domain.DSHBindingLink{TaskID: taskID, Scope: scope, Status: "pending_runner_evidence"}
-		if err = tx.Put(dshBindingLinkKind, scope.RunID, link); err != nil {
+		link := domain.DSHBindingLink{TaskID: taskID, Scope: scope, Status: domain.DSHBindingLinkPending, Revision: 1}
+		if err := tx.Put(dshBindingLinkKind, scope.RunID, link); err != nil {
 			return nil, err
 		}
 		return link, s.audit(tx, a, "dsh.binding_link_requested", taskID, scope.RunID)
@@ -66,7 +75,8 @@ func (s *Service) DSHBindingLink(ctx context.Context, a Actor, runID string) (do
 		} else if err := owner(a); err != nil {
 			return err
 		}
-		if err := tx.Get(dshBindingLinkKind, runID, &link); err != nil {
+		var err error
+		if link, err = getDSHBindingLink(tx, runID); err != nil {
 			return err
 		}
 		return checkDSHBindingLink(tx, link.TaskID, link.Scope)
@@ -75,6 +85,16 @@ func (s *Service) DSHBindingLink(ctx context.Context, a Actor, runID string) (do
 		return domain.DSHBindingLink{}, err
 	}
 	return link, nil
+}
+
+func getDSHBindingLink(tx *store.Tx, runID string) (domain.DSHBindingLink, error) {
+	var link domain.DSHBindingLink
+	err := tx.Get(dshBindingLinkKind, runID, &link)
+	if err == nil && link.Revision == 0 {
+		// Older pending records predate revisions and represent the first one.
+		link.Revision = 1
+	}
+	return link, err
 }
 
 func checkDSHBindingLink(tx *store.Tx, taskID string, scope domain.DSHBindingLinkRequest) error {

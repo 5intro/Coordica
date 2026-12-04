@@ -2055,6 +2055,19 @@
     "DSHBindingLink": {
       "additionalProperties": false,
       "properties": {
+        "correction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DSHBindingLinkCorrection"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "type": "integer"
+        },
         "scope": {
           "$ref": "#/$defs/DSHBindingLinkRequest"
         },
@@ -2068,7 +2081,60 @@
       "required": [
         "task_id",
         "scope",
-        "status"
+        "status",
+        "revision"
+      ],
+      "type": "object"
+    },
+    "DSHBindingLinkCorrection": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/DSHBindingLinkRequest"
+        }
+      },
+      "required": [
+        "id",
+        "scope"
+      ],
+      "type": "object"
+    },
+    "DSHBindingLinkCorrectionConfirm": {
+      "additionalProperties": false,
+      "properties": {
+        "correction_id": {
+          "type": "string"
+        },
+        "expected_revision": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "correction_id"
+      ],
+      "type": "object"
+    },
+    "DSHBindingLinkCorrectionReport": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_revision": {
+          "type": "integer"
+        },
+        "native_session_digest": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/DSHBindingLinkRequest"
+        }
+      },
+      "required": [
+        "expected_revision",
+        "scope",
+        "native_session_digest"
       ],
       "type": "object"
     },

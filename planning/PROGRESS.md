@@ -977,3 +977,24 @@
   对照 `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.ts` 及
   同目录测试中已停止 Dispatch、同 pane 中错误会话和重复认领。借鉴先核实际分配和进程归属；
   Orca 的 pane 重开与继续提示不进入此切片。两边未复制源码。
+
+## C03/C07 — Owner 确认纠正待核验的 DSH 映射（2026-12-04）
+
+- 原节点的配对 Runner 可通过 `runtime-session dsh assignment-evidence --stage-correction` 提交纠正建议。
+  CLI 先完成本机账本、工作区、存储、原生关闭和轮次回执的已有核验，再以原分配推导 Binding。
+  Center 在事务内比对原分配、活动节点凭据、当前任务与 Run 版本、停止状态和原生会话摘要。
+  同一映射版本可重复读取同一建议，竞争的不同建议被拒绝。Center 依赖原 Runner 对本机事实的观测。
+- Owner 读取 `dsh-binding-links/<run>`，对该资源的 `confirm-correction` 提交
+  `expected_revision` 和 `correction_id`，无需再填写 Binding。仅可替换仍然有效的待核验映射；
+  单一事务保留旧版、落盘新版本及审计。撤销、重分配或已失效的映射拒绝旧确认。只有在替代版
+  及其分配仍然准确时才返回原幂等确认回执。替代版保持 `pending_runner_evidence`，
+  没有恢复权、派发或原生请求。未来执行需要重新核验本机资源，不能消费这里的历史快照来执行。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`，MIT，T3 Tools Inc.
+  阅读 `apps/server/src/orchestration-v2/ProviderSwitchService.ts` 和同目录测试中兼容与不兼容实例的
+  用例。借鉴使用已有 projection 推导具体目标并区分计划与处理。T3 的释放和新建交接属于执行路径，
+  本片只调整待核验选择器。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`，MIT，Lovecast Inc.
+  对照 `src/main/runtime/orchestration/db/worker-dispatch/worker-restart-resume.ts` 及
+  `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.test.ts`。
+  借鉴在事务内复核原 Dispatch、重复时沿用结果，以及先撤销后不能继续绑定。
+  Orca 的恢复认领会驱动终端，映射确认保留为独立的无执行权限操作。两边未复制源码。
