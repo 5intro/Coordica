@@ -2052,6 +2052,66 @@
       ],
       "type": "object"
     },
+    "DSHBindingLink": {
+      "additionalProperties": false,
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/DSHBindingLinkRequest"
+        },
+        "status": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "scope",
+        "status"
+      ],
+      "type": "object"
+    },
+    "DSHBindingLinkRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "binding_generation": {
+          "type": "integer"
+        },
+        "binding_id": {
+          "type": "string"
+        },
+        "binding_version": {
+          "type": "integer"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "run_generation": {
+          "type": "integer"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "run_version": {
+          "type": "integer"
+        },
+        "task_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "run_id",
+        "node_id",
+        "task_version",
+        "run_version",
+        "run_generation",
+        "binding_id",
+        "binding_version",
+        "binding_generation"
+      ],
+      "type": "object"
+    },
     "Decision": {
       "additionalProperties": false,
       "properties": {
