@@ -84,12 +84,20 @@ arbitrary executable, environment, cwd, RPC method or prompt through this API.
   identity, with no Task/context body or Turn. A second transaction revalidates
   current authority and owner/generation before publishing `ready`. Duplicate or
   unknown calls do not create again. Effective configuration must match exactly.
-- `ReadBinding` reads scoped ledger facts only. Native read/history and resume
-  are not implemented here, and reading never starts or resumes work.
+- `ReadBinding` reads scoped ledger facts. It performs no native reads or writes.
 - `Release` closes only this producer's known idle binding. It requires an exact
   binding/owner/native-ID `TreeStopped` proof before `released/session_stopped`.
   It retains Task/context and does not cancel them. A nil Stop error or completed
   Turn alone is not such proof.
+- `Resume` is an explicit host operation for DSH bindings with pinned storage
+  and authority identities. It requires the current `session.control` grant,
+  the original Run, an exact configuration match, and a persisted release
+  command that proves both native close acknowledgement and process-tree stop.
+  It claims a new binding generation before calling the host port with the
+  saved native ID. It sends no prompt. A lost response leaves the outcome
+  unknown and neither repeating the request nor reopening the database resends it.
+  This lifecycle slice accepts only bindings without turn receipts, which
+  remain scoped to their original generation.
 - `RecoverUnknown` explicitly advances the binding generation and fences the old
   owner. It performs no native I/O, recreation, resume or automatic takeover.
   A late result remains an observation of its original command and cannot make
@@ -103,11 +111,13 @@ saved in the same transaction. Otherwise the binding remains unknown even if
 cleanup stopped the owned process; observed native IDs/configuration and stop
 proof remain on the original command. This does not authorize a new create.
 
-This slice supplies no production C07 adapter, native read/resume, active-turn
-control, unknown-resource reconciliation or background recovery. Offline tests
-use real SQLite and counted ports; owned Go fixture children verify the
-DB-outside boundary and actual process-tree stop. Those tests do not establish
-real harness compatibility, native authentication or production integration.
+The DSH resume port is currently exercised through the runtime ledger tests.
+The existing ACP transport fixture uses two local peer processes and a shared
+fixture store. Connecting the two layers requires trusted Runner wiring that
+verifies the original workspace, instance, node and durable storage before
+launch. The Workbench's existing task resume allocates a new Run and worktree.
+Applying it to a native session would change those identities. Keep native
+resume separate when adding an explicit Workbench action.
 
 ### Private diagnostic disclosure after native I/O
 

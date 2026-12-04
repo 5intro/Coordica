@@ -30,7 +30,12 @@ func NewBindingProducer(db *store.Store, config BindingConfig, port BindingPort)
 func validBindingConfig(config BindingConfig) bool {
 	return validTarget(config.Target) && identifier(config.InstanceConfigRef, 512) && identifier(config.ProfileRef, 512) &&
 		identifier(config.WorkspaceFingerprint, 128) && identifier(config.ProtocolVersion, 128) &&
-		identifier(config.ApprovalPolicy, 128) && identifier(config.Sandbox, 128)
+		identifier(config.ApprovalPolicy, 128) && identifier(config.Sandbox, 128) &&
+		(config.ResumeScope == (BindingResumeScope{}) || resumableBindingConfig(config))
+}
+
+func resumableBindingConfig(config BindingConfig) bool {
+	return config.Target.Harness == "dsh" && identifier(config.ResumeScope.StorageID, 128) && identifier(config.ResumeScope.AuthorityID, 128)
 }
 
 func bindingFor(tx *store.Tx, grant Grant, id string, prepare bool) (Binding, Task, Run, error) {
