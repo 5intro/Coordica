@@ -13,6 +13,13 @@ import (
 const rpcCleanupTimeout = 5 * time.Second
 const kindBindingNative = "runtime.binding-native"
 
+func bindingNativeKey(config BindingConfig, id NativeSessionID) string {
+	if resumableBindingConfig(config) {
+		return compound("storage", config.Target.NodeID, id.Harness, config.ResumeScope.StorageID, id.Value)
+	}
+	return compound(config.Target.NodeID, id.Harness, config.ProfileRef, id.Value)
+}
+
 func sameClaim(binding Binding, command BindingCommand, expected BindingCommand) bool {
 	return binding.CommandID == expected.ID && binding.Generation == expected.Generation && binding.OwnerID == expected.OwnerID &&
 		command.ID == expected.ID && command.Generation == expected.Generation && command.OwnerID == expected.OwnerID && command.State == "inflight"
@@ -48,7 +55,7 @@ func (p *BindingProducer) finish(ctx context.Context, credential Credential, ori
 		binding.NativeID = observation.ID
 		command.State, command.Observed = "completed", observation
 		if confirmed {
-			key := compound(binding.Config.Target.NodeID, observation.ID.Harness, binding.Config.ProfileRef, observation.ID.Value)
+			key := bindingNativeKey(binding.Config, observation.ID)
 			if err = putNew(tx, kindBindingNative, key, binding.ID); err != nil {
 				return err
 			}
@@ -91,7 +98,7 @@ func (p *BindingProducer) quarantine(ctx context.Context, original Binding, clai
 		}
 		command.Observed, command.State, command.Stop = observation, "unknown", stop
 		if validNative(observation.ID, original.Config.Target.Harness) {
-			key := compound(original.Config.Target.NodeID, observation.ID.Harness, original.Config.ProfileRef, observation.ID.Value)
+			key := bindingNativeKey(original.Config, observation.ID)
 			var occupied string
 			err := tx.Get(kindBindingNative, key, &occupied)
 			if errors.Is(err, domain.ErrNotFound) {

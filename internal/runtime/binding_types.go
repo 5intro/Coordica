@@ -19,13 +19,21 @@ const (
 // BindingConfig is resolved by the trusted host, never from task/context text.
 // References and fingerprints do not attest login health or OS isolation.
 type BindingConfig struct {
-	Target               Target `json:"target"`
-	InstanceConfigRef    string `json:"instance_config_ref"`
-	ProfileRef           string `json:"profile_ref"`
-	WorkspaceFingerprint string `json:"workspace_fingerprint"`
-	ProtocolVersion      string `json:"protocol_version"`
-	ApprovalPolicy       string `json:"approval_policy"`
-	Sandbox              string `json:"sandbox"`
+	Target               Target             `json:"target"`
+	InstanceConfigRef    string             `json:"instance_config_ref"`
+	ProfileRef           string             `json:"profile_ref"`
+	WorkspaceFingerprint string             `json:"workspace_fingerprint"`
+	ProtocolVersion      string             `json:"protocol_version"`
+	ApprovalPolicy       string             `json:"approval_policy"`
+	Sandbox              string             `json:"sandbox"`
+	ResumeScope          BindingResumeScope `json:"resume_scope,omitzero"`
+}
+
+// BindingResumeScope contains host-verified identities, never caller-provided
+// paths or account tokens. The zero value identifies a non-resumable binding.
+type BindingResumeScope struct {
+	StorageID   string `json:"storage_id"`
+	AuthorityID string `json:"authority_id"`
 }
 
 type NativeSessionID struct {
@@ -55,14 +63,15 @@ type Binding struct {
 }
 
 type BindingCommand struct {
-	ID         string         `json:"id"`
-	BindingID  string         `json:"binding_id"`
-	Generation int64          `json:"binding_generation"`
-	OwnerID    string         `json:"owner_id"`
-	Operation  string         `json:"operation"`
-	State      string         `json:"state"`
-	Observed   NativeCreation `json:"observed"`
-	Stop       BindingStop    `json:"stop"`
+	ID             string         `json:"id"`
+	BindingID      string         `json:"binding_id"`
+	Generation     int64          `json:"binding_generation"`
+	OwnerID        string         `json:"owner_id"`
+	Operation      string         `json:"operation"`
+	State          string         `json:"state"`
+	Observed       NativeCreation `json:"observed"`
+	Stop           BindingStop    `json:"stop"`
+	PriorReleaseID string         `json:"prior_release_id,omitempty"`
 }
 
 type PrepareBindingRequest struct {
@@ -105,6 +114,9 @@ type BindingStop struct {
 	OwnerID     string          `json:"owner_id"`
 	NativeID    NativeSessionID `json:"native_id"`
 	TreeStopped bool            `json:"tree_stopped"`
+	// SessionClosed requires a native close acknowledgement and natural process
+	// tree exit. A cancellation or supervised cleanup cannot report it.
+	SessionClosed bool `json:"session_closed,omitempty"`
 }
 
 // BindingPort is trusted host wiring. Implementations must scope Stop to this
@@ -113,4 +125,11 @@ type BindingStop struct {
 type BindingPort interface {
 	Create(context.Context, NativeCreate) (NativeCreation, error)
 	Stop(context.Context, NativeCreate, NativeSessionID) (BindingStop, error)
+}
+
+// BindingResumePort may open the saved ID under a verified host scope. A
+// successful response must correlate to that exact ID and effective scope.
+// This operation does not issue a prompt or substitute an allocation.
+type BindingResumePort interface {
+	Resume(context.Context, NativeCreate, NativeSessionID) (NativeCreation, error)
 }

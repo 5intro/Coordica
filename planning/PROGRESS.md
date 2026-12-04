@@ -846,3 +846,22 @@
   [实现](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/app-server/shared-servers/codex-shared-server-writer-stop.ts#L62-L128) ·
   [测试](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/app-server/shared-servers/codex-shared-server-pool.test.ts#L485-L511) ·
   [MIT](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/LICENSE)
+
+## C03 — DSH 显式续接的持久账本切片（2026-12-04）
+
+- 从 `00f6773fe6dd8b8e5b67520c2afd272ead0b6739` 复用此前未合并的本地续接实现。
+  显式续接仍使用原 Task、Run、Binding 和 native ID。当前授权、同一节点、实例、工作区、
+  存储及权限域、已完成的原生关闭回执和进程树退出都要匹配，才提交新的 Binding 代际并调用端口一次。
+  响应未知时保留原身份和未知状态。账本目前只准入没有 Turn 事实的绑定，避免改变已有轮次读回契约。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`，MIT，T3 Tools Inc.
+  `packages/provider-acp/src/server/adapter.ts` 在激活时检查能力并使用原 ID。
+  `packages/effect-acp/src/client.test.ts` 对照了原 ID 和 cwd 的 load/resume 请求。
+  这里沿用能力门控与固定身份，保留 DSH 独立的 resume 方法及持久停止证据。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`，MIT，Lovecast Inc.
+  `src/main/acp/protocol/acp-session-setup.ts` 区分首次打开和既有 ID 的恢复。
+  `src/main/acp/session/start/acp-structured-handshake-session-open.test.ts` 验证 Cursor 测试替身的
+  `session/load` 与 `session/new` 区分。这里借鉴动作分离，保留明确拒绝且不换协议、不另建的语义。
+  两份参考均仅用于对照，未复制源码。
+- V03 分层证据为真实 SQLite 的续接授权与并发测试，以及 ACP 双进程离线夹具。
+  DSH 工作台续接、真实提供方和收费模型仍未验收。现有工作台的任务恢复会配置新 Run 和工作树。
+  下一步需由专用 Runner 端口验证原工作区、实例、节点和存储，并把原生关闭及实际停机事实交给账本。
