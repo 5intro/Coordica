@@ -315,3 +315,32 @@ ordinal, RPC request ID, outcome, and any retained answer or stop reference.
 An absent terminal response leaves an unknown result, which blocks a further
 resume. Paired Runner, Workbench, and cross-host continuation need separate
 integration and acceptance.
+
+
+### Read paired DSH receipts from the local Runner
+
+A new DSH experiment can pin the pairing of a Linux Runner. Pass the absolute
+path to the existing Runner data directory as `--paired-runner-data` on
+`runtime-session dsh start` and on each explicit resume of that experiment.
+Before native I/O, the CLI verifies the Runner credential against its Center.
+It binds the Node ID and Center origin and CA configuration at start. A
+different pairing cannot adopt a binding. The native operation continues to
+use the recorded instance, workspace and JSONL storage identity.
+
+To inspect that experiment from the paired Runner, start it with
+`coordica runner --data "$runner_data" --dsh-results-data "$dsh_data"` and
+open `/api/v1/local/dsh-results` on its loopback console. This opt-in endpoint
+uses the configured pairing and queries the local ledger read-only. It
+reports the exact binding and Run, its state and outcome, and each turn's
+ordinal, generation, opening and release commands, and connection-local
+request ID. The request ID can repeat in another generation. Answer text,
+host paths and native session identifiers are absent from this local
+console response. The scoped CLI results command remains available to the
+host operator for answers.
+
+The source is the selected experiment, with no browser-supplied path or
+binding selector. The endpoint requires the original, currently authorized
+node and validates the durable receipt. An `unknown` result is a persisted
+outcome. Connection failure and invalid or mismatched receipts return an
+HTTP error. Standalone experiments are outside the paired view. There is
+no Center Task mapping or Workbench resume action in this slice.

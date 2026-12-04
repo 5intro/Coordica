@@ -283,16 +283,24 @@ func requireIdleTurns(tx *store.Tx, binding Binding) error {
 // ReadTurnResults returns durable receipts in ordinal order. DSH receipts
 // retain their original generation across a confirmed resume.
 func (l *Ledger) ReadTurnResults(ctx context.Context, credential Credential, bindingID string) ([]TurnResult, error) {
+	_, results, err := l.ReadBindingResults(ctx, credential, bindingID)
+	return results, err
+}
+
+// ReadBindingResults reads the authorized binding and its turn receipts in one
+// snapshot. Host callers can verify the recorded target before projecting it.
+func (l *Ledger) ReadBindingResults(ctx context.Context, credential Credential, bindingID string) (Binding, []TurnResult, error) {
 	if l == nil || l.db == nil || !identifier(bindingID, 128) {
-		return nil, ErrInvalid
+		return Binding{}, nil, ErrInvalid
 	}
+	var binding Binding
 	var results []TurnResult
 	err := l.db.View(ctx, func(tx *store.Tx) error {
 		grant, err := authorize(tx, credential, Read)
 		if err != nil {
 			return err
 		}
-		binding, _, _, err := bindingFor(tx, grant, bindingID, false)
+		binding, _, _, err = bindingFor(tx, grant, bindingID, false)
 		if err != nil {
 			return err
 		}
@@ -300,9 +308,9 @@ func (l *Ledger) ReadTurnResults(ctx context.Context, credential Credential, bin
 		return err
 	})
 	if err != nil {
-		return nil, err
+		return Binding{}, nil, err
 	}
-	return results, nil
+	return binding, results, nil
 }
 
 func readTurnResults(tx *store.Tx, binding Binding) ([]TurnResult, error) {
