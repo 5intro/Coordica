@@ -97,12 +97,15 @@ func dshCLIFixturePeer(mode string) int {
 			return 3
 		}
 		if frame.Method == "session/prompt" && validDshCLIFixturePrompt(frame) {
-			answer := map[string]any{"sessionId": dshCLINativeID, "update": map[string]any{
-				"sessionUpdate": "agent_message_chunk", "content": map[string]string{
-					"type": "text", "text": "fixture-answer-to-" + frame.Params.Prompt[0].Text,
-				}}}
-			if err := emit.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": answer}); err != nil {
-				return 5
+			answer := "fixture-answer-to-" + frame.Params.Prompt[0].Text
+			for _, character := range answer {
+				update := map[string]any{"sessionId": dshCLINativeID, "update": map[string]any{
+					"sessionUpdate": "agent_message_chunk",
+					"content":       map[string]string{"type": "text", "text": string(character)},
+				}}
+				if err := emit.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": update}); err != nil {
+					return 5
+				}
 			}
 		}
 		result, action := dshCLIFixtureResult(frame, mode, cwd, saved, record, options)

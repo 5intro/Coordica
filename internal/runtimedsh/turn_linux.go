@@ -19,12 +19,8 @@ func (p *Port) RunText(ctx context.Context, binding runtime.Binding, text string
 		!slot.matchesTurn(binding) || p.native.verify() != nil {
 		return runtime.TerminalTurn{}, runtime.ErrConflict
 	}
-	updates, err := slot.session.Updates()
-	if err != nil || updates.Gap || len(updates.Facts) != 0 {
-		return runtime.TerminalTurn{}, runtime.ErrOutcomeUnknown
-	}
 	slot.turnStarted = true
-	result, answer, err := slot.session.PromptTextAnswer(ctx, text)
+	result, answer, err := slot.session.PromptTextAnswerAndReleaseUpdates(ctx, text)
 	if err != nil || result.Evidence != "rpc_terminal" || result.LocalRequestID == 0 || p.native.verify() != nil {
 		return runtime.TerminalTurn{}, runtime.ErrOutcomeUnknown
 	}

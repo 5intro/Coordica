@@ -95,10 +95,27 @@ func (c *updateCapture) finish(status process.Result) {
 	}
 }
 
-func (c *updateCapture) append(fact UpdateFact) error {
+func (c *updateCapture) unused() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.observed == 0 && !c.gap
+}
+
+func (c *updateCapture) append(fact UpdateFact, release bool) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.observed++
+	if release {
+		if c.gap || c.accepted != c.released {
+			c.gap = true
+			if c.reason == "" {
+				c.reason = "update_prefix_unconsumed"
+			}
+			return ErrOutcomeUnknown
+		}
+		c.accepted, c.released = c.observed, c.observed
+		return nil
+	}
 	weight := fact.weight()
 	if len(c.facts) >= updateLimit || c.bytes+weight > updateByteLimit {
 		c.gap = true
