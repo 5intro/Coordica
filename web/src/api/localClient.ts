@@ -1,5 +1,5 @@
 import type { LocalInfo as ProtocolLocalInfo, NodeSnapshot, Requirement, RequirementProposal } from '../api.generated';
-import { ApiClient, ApiError } from './client';
+import { ApiClient, ApiError, isWriteReceiptUnconfirmed } from './client';
 
 export interface LocalInfo extends Omit<ProtocolLocalInfo, 'mode'> {
   mode: 'center' | 'runner';
@@ -41,7 +41,15 @@ export class LocalClient {
     return snapshot;
   }
 
-  submitRequirement(proposal: RequirementProposal): Promise<Requirement> {
-    return this.transport.write('/local/requirements', proposal, undefined, { 'X-Coordica-Local': '1' });
+  async submitRequirement(proposal: RequirementProposal): Promise<Requirement> {
+    try {
+      return await this.transport.write('/local/requirements', proposal, undefined, { 'X-Coordica-Local': '1' });
+    } catch (error) {
+      if (!isWriteReceiptUnconfirmed(error)) throw error;
+      throw new ApiError(
+        'requirement_receipt_unconfirmed',
+        '未收到提交回执。请查看下方的本机提交记录，或留在此页，保持原文不变再提交一次。重新加载会清空表单。',
+      );
+    }
   }
 }
