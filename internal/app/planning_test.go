@@ -78,6 +78,48 @@ func TestPlanningMissingInputsFenceDirectApprovalsAndClaim(t *testing.T) {
 		})
 	}
 }
+func TestPlanningApprovalGuidanceIsSpecificToAnOutsideRequirement(t *testing.T) {
+	ctx := context.Background()
+	f, goal, result := planningFixture(t, true)
+	result.Tasks = []domain.TaskProposal{}
+	scheduleTest(t, f, goal, "guidance-claim")
+	worker := &PlanningWorker{Service: f.s, Executor: resultExecutor(result)}
+	if err := worker.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.snapshot(t).PlanningDocument.Status != "admitted" {
+		t.Fatal("expected admitted goal")
+	}
+	body, err := f.s.SubmitRequirement(ctx, f.node, "guidance-runner", domain.RequirementProposal{
+		Title: "Runner proposal", Body: "Keep the original requirement.",
+	})
+	outside := decodeTest[domain.Requirement](t, body, err)
+	for _, test := range []struct {
+		name, requirementID, path string
+		guidance                  bool
+	}{
+		{"outside-requirement", outside.ID, "src/**", true},
+		{"outside-path", goal.RequirementIDs[0], "docs/**", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			body, err := f.s.CreateTask(ctx, f.owner, test.name, domain.Task{
+				Title: test.name, Description: "Implement change", Acceptance: "Checks pass",
+				Tool: "codex", AllowedPaths: []string{test.path}, RequirementIDs: []string{test.requirementID},
+				BudgetSeconds: 30, MaxRunSeconds: 10,
+			})
+			draft := decodeTest[domain.Task](t, body, err)
+			_, err = f.s.TaskAction(ctx, f.owner, test.name+"-approve", draft.ID, "approve", domain.VersionRequest{ExpectedVersion: draft.Version})
+			var problem *domain.Error
+			if !errors.As(err, &problem) || problem.Code != "scope" {
+				t.Fatalf("expected scope rejection, got %v", err)
+			}
+			if got := strings.Contains(problem.Message, "编辑目标 → 关联现有需求"); got != test.guidance {
+				t.Fatalf("unexpected guidance: %s", problem.Message)
+			}
+		})
+	}
+}
+
 func TestPlanningAdmissionDerivationAndDuplicateReplay(t *testing.T) {
 	f, d, result := planningFixture(t, true)
 	r := scheduleTest(t, f, d, "evaluate")

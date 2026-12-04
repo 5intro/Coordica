@@ -11,6 +11,7 @@ import { Candidates } from './Candidates';
 import { TaskForm } from './TaskForm';
 import { PreparationRecovery } from './Recovery';
 import { Agents } from './Agents';
+import { emptyGoal } from './Planning';
 
 const requirement = { id: 'req_verify', version: 1, title: '验证需求', body: '保留原文', created_at: '' };
 const verified = { ...localTask, state: 'verified', requirement_ids: [requirement.id], current_run_id: '', hold_reason: '' };
@@ -175,6 +176,29 @@ it('translates known task blocks while preserving the raw reason and unknown val
   view.unmount();
   render(<Overview snapshot={{ ...centerSnapshot, tasks: [{ ...localTask, hold_reason: 'owner-custom-reason' }] }} navigate={vi.fn()} />);
   expect(within(screen.getByRole('region', { name: '任务池' })).getByText('阻断原因：owner-custom-reason')).toBeTruthy();
+});
+
+it('explains manual resume for a task approved under the current goal after an edit', () => {
+  const planning_document = { ...emptyGoal, version: 2, authorization_version: 4, status: 'admitted' };
+  const approved = { ...localTask, state: 'ready', hold_reason: 'goal_changed',
+    approved_version: 3, goal_version: 2, goal_authorization_version: 4 };
+  const snapshot = { ...centerSnapshot, planning_document, tasks: [approved] };
+  const write = vi.spyOn(client, 'write');
+  try {
+    const view = render(<Tasks snapshot={snapshot} client={client} refresh={refresh} />);
+    const hint = /任务已批准，请点击「恢复」/;
+    expect(screen.getByText(hint)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '恢复' })).toBeTruthy();
+    expect(screen.getByText('尚无运行。')).toBeTruthy();
+    expect(write).not.toHaveBeenCalled();
+
+    view.rerender(<Tasks snapshot={{ ...snapshot, tasks: [{ ...approved, goal_authorization_version: 3 }] }} client={client} refresh={refresh} />);
+    expect(screen.queryByText(hint)).toBeNull();
+    view.rerender(<Tasks snapshot={{ ...snapshot, tasks: [{ ...approved, hold_reason: 'paused' }] }} client={client} refresh={refresh} />);
+    expect(screen.queryByText(hint)).toBeNull();
+  } finally {
+    write.mockRestore();
+  }
 });
 
 
