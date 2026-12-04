@@ -7,10 +7,51 @@ import (
 	"testing"
 
 	"coordica/internal/store"
+	"golang.org/x/sys/unix"
 )
 
+// Some runners mount the system temp directory under a different UID.
+// Use a private directory in the checked-out workspace when the production
+// ancestry check rejects that mount. Keep the same check in both cases.
+func newDshRuntimeTestRoot(t *testing.T) string {
+	t.Helper()
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fd, err := openDshRuntimeDir(tmp)
+	if err == nil {
+		_ = unix.Close(fd)
+		return tmp
+	}
+
+	working, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	working, err = filepath.EvalSymlinks(working)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.MkdirTemp(working, ".dsh-runtime-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(root); err != nil {
+			t.Error(err)
+		}
+	})
+	fd, err = openDshRuntimeDir(root)
+	if err != nil {
+		t.Fatalf("test workspace cannot host private DSH state: %v", err)
+	}
+	_ = unix.Close(fd)
+	return root
+}
+
 func TestDshRuntimeHostManifest(t *testing.T) {
-	root := t.TempDir()
+	root := newDshRuntimeTestRoot(t)
 	file := filepath.Join(root, "dsh-host.json")
 	const manifest = `{
 		"version":1,"role":"local-dsh-loopback","model":"deepseek-test",
@@ -61,7 +102,7 @@ func TestDshRuntimeHostManifest(t *testing.T) {
 }
 
 func TestDshRuntimeRootLock(t *testing.T) {
-	root := t.TempDir()
+	root := newDshRuntimeTestRoot(t)
 	path := filepath.Join(root, "dsh-runtime.lock")
 	unlock, err := lockDshRuntimeRoot(root)
 	if err != nil {
@@ -78,7 +119,7 @@ func TestDshRuntimeRootLock(t *testing.T) {
 	} else {
 		second()
 	}
-	other := t.TempDir()
+	other := newDshRuntimeTestRoot(t)
 	alias := filepath.Join(other, "alias")
 	if err := os.Symlink(filepath.Dir(root), alias); err != nil {
 		t.Fatal(err)
@@ -127,7 +168,7 @@ func TestDshRuntimeRootLock(t *testing.T) {
 }
 
 func TestDshRuntimeDBLiteralDataPath(t *testing.T) {
-	root := filepath.Join(t.TempDir(), "data#fragment")
+	root := filepath.Join(newDshRuntimeTestRoot(t), "data#fragment")
 	state := filepath.Join(root, "dsh-runtime")
 	if err := os.MkdirAll(state, 0700); err != nil {
 		t.Fatal(err)
@@ -151,7 +192,7 @@ func TestDshRuntimeDBLiteralDataPath(t *testing.T) {
 }
 
 func TestDshRuntimeAccessAndDatabaseFiles(t *testing.T) {
-	state := t.TempDir()
+	state := newDshRuntimeTestRoot(t)
 	access := dshRuntimeAccess{
 		BindingID: "session_" + strings.Repeat("a", 32), HostDigest: strings.Repeat("b", 64), Token: strings.Repeat("c", 64),
 	}

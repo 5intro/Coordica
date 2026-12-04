@@ -185,10 +185,7 @@ type dshCLIFixture struct {
 
 func newDshCLIFixture(t *testing.T) dshCLIFixture {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	root := newDshRuntimeTestRoot(t)
 	executable, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
