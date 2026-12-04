@@ -29,9 +29,10 @@ type TurnRunRequest struct {
 }
 
 type TerminalTurn struct {
-	NativeTurnID string `json:"native_turn_id"`
-	Status       string `json:"status"`
-	Text         string `json:"text"`
+	NativeRequestID uint64 `json:"native_request_id,omitempty"`
+	NativeTurnID    string `json:"native_turn_id"`
+	Status          string `json:"status"`
+	Text            string `json:"text"`
 }
 
 type TurnResult struct {
@@ -40,6 +41,9 @@ type TurnResult struct {
 	BindingID         string          `json:"binding_id"`
 	RunGeneration     int64           `json:"run_generation"`
 	BindingGeneration int64           `json:"binding_generation"`
+	OpenCommandID     string          `json:"open_command_id,omitempty"`
+	ReleaseCommandID  string          `json:"release_command_id,omitempty"`
+	NativeRequestID   uint64          `json:"native_request_id,omitempty"`
 	NativeID          NativeSessionID `json:"native_id"`
 	NativeTurnID      string          `json:"native_turn_id"`
 	Ordinal           int             `json:"ordinal"`
@@ -95,7 +99,19 @@ func (p *BindingProducer) claimTurn(ctx context.Context, credential Credential, 
 		claim = TurnResult{TaskID: binding.TaskID, RunID: binding.RunID, BindingID: binding.ID,
 			RunGeneration: binding.RunGeneration, BindingGeneration: binding.Generation,
 			NativeID: binding.NativeID, Ordinal: request.Ordinal, Status: "pending"}
-		if request.Ordinal == 2 {
+		if resumableBindingConfig(binding.Config) {
+			ordinal, err := nextDshTurn(tx, binding, binding.Generation)
+			if err != nil {
+				return err
+			}
+			if request.Ordinal != ordinal {
+				return ErrConflict
+			}
+			claim.OpenCommandID = binding.CommandID
+			if err := checkDshTurnScope(tx, binding, request.Ordinal, claim); err != nil {
+				return err
+			}
+		} else if request.Ordinal == 2 {
 			var previous TurnResult
 			err = tx.Get(kindTurnResult, turnResultKey(binding.ID, 1), &previous)
 			if err != nil && !errors.Is(err, domain.ErrNotFound) {
@@ -143,17 +159,25 @@ func (p *BindingProducer) RunTextTurn(ctx context.Context, credential Credential
 
 func observeTurn(claim TurnResult, terminal TerminalTurn, err error) TurnResult {
 	claim.Status = "unknown"
-	if identifier(terminal.NativeTurnID, 512) {
-		claim.NativeTurnID = terminal.NativeTurnID
-	}
-	if err != nil {
-		return claim
+	dsh := claim.OpenCommandID != ""
+	if dsh {
+		if terminal.NativeTurnID != "" || err != nil || terminal.NativeRequestID < 3 {
+			return claim
+		}
+		claim.NativeRequestID = terminal.NativeRequestID
+	} else {
+		if identifier(terminal.NativeTurnID, 512) {
+			claim.NativeTurnID = terminal.NativeTurnID
+		}
+		if err != nil {
+			return claim
+		}
 	}
 	if terminal.Status == "rejected" && terminal.NativeTurnID == "" && terminal.Text == "" {
 		claim.Status = "rejected"
 		return claim
 	}
-	if claim.NativeTurnID == "" {
+	if !dsh && claim.NativeTurnID == "" {
 		return claim
 	}
 	switch terminal.Status {
@@ -228,6 +252,18 @@ func sameTurnScope(result TurnResult, binding Binding, ordinal int) bool {
 // Release checks the durable claims in the same transaction that changes the
 // binding state. A pending claim still owns the native operation.
 func requireIdleTurns(tx *store.Tx, binding Binding) error {
+	if resumableBindingConfig(binding.Config) {
+		turns, err := readDshTurnResults(tx, binding)
+		if err != nil {
+			return err
+		}
+		for _, result := range turns {
+			if result.Status == "pending" {
+				return ErrConflict
+			}
+		}
+		return nil
+	}
 	for ordinal := 1; ordinal <= 2; ordinal++ {
 		var result TurnResult
 		err := tx.Get(kindTurnResult, turnResultKey(binding.ID, ordinal), &result)
@@ -244,8 +280,8 @@ func requireIdleTurns(tx *store.Tx, binding Binding) error {
 	return nil
 }
 
-// ReadTurnResults reads only durable records for this binding generation in
-// ordinal order. A released binding retains its generation and native ID.
+// ReadTurnResults returns durable receipts in ordinal order. DSH receipts
+// retain their original generation across a confirmed resume.
 func (l *Ledger) ReadTurnResults(ctx context.Context, credential Credential, bindingID string) ([]TurnResult, error) {
 	if l == nil || l.db == nil || !identifier(bindingID, 128) {
 		return nil, ErrInvalid
@@ -270,6 +306,9 @@ func (l *Ledger) ReadTurnResults(ctx context.Context, credential Credential, bin
 }
 
 func readTurnResults(tx *store.Tx, binding Binding) ([]TurnResult, error) {
+	if resumableBindingConfig(binding.Config) {
+		return readDshTurnResults(tx, binding)
+	}
 	results := make([]TurnResult, 0, 2)
 	for ordinal := 1; ordinal <= 2; ordinal++ {
 		var result TurnResult

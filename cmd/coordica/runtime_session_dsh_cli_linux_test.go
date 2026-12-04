@@ -48,6 +48,7 @@ type dshCLIFixtureFrame struct {
 		CWD             string
 		SessionID       string
 		MCPServers      []json.RawMessage
+		Prompt          []struct{ Type, Text string }
 	}
 }
 
@@ -95,10 +96,19 @@ func dshCLIFixturePeer(mode string) int {
 		if _, err := fmt.Fprintln(journal, frame.Method); err != nil {
 			return 3
 		}
+		if frame.Method == "session/prompt" && validDshCLIFixturePrompt(frame) {
+			answer := map[string]any{"sessionId": dshCLINativeID, "update": map[string]any{
+				"sessionUpdate": "agent_message_chunk", "content": map[string]string{
+					"type": "text", "text": "fixture-answer-to-" + frame.Params.Prompt[0].Text,
+				}}}
+			if err := emit.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": answer}); err != nil {
+				return 5
+			}
+		}
 		result, action := dshCLIFixtureResult(frame, mode, cwd, saved, record, options)
 		switch action {
 		case "drop":
-			return 0 // A received resume has no response before this peer exits.
+			return 0 // The observed request loses its response.
 		case "close":
 			closed = true
 		case "reply":
@@ -141,14 +151,26 @@ func dshCLIFixtureResult(frame dshCLIFixtureFrame, mode, cwd, saved, record stri
 			}
 			return map[string]any{"configOptions": options}, "reply"
 		}
+	case "session/prompt":
+		if validDshCLIFixturePrompt(frame) {
+			if mode == "lost-prompt-ack" {
+				return nil, "drop"
+			}
+			return map[string]string{"stopReason": "end_turn"}, "reply"
+		}
 	case "session/close":
-		if frame.ID == 3 && frame.Params.SessionID == dshCLINativeID {
+		if (frame.ID == 3 || frame.ID == 4) && frame.Params.SessionID == dshCLINativeID {
 			if err := os.WriteFile(saved, []byte(record), 0600); err == nil {
 				return map[string]any{}, "close"
 			}
 		}
 	}
 	return nil, ""
+}
+
+func validDshCLIFixturePrompt(frame dshCLIFixtureFrame) bool {
+	return frame.ID == 3 && frame.Params.SessionID == dshCLINativeID && len(frame.Params.Prompt) == 1 &&
+		frame.Params.Prompt[0].Type == "text" && frame.Params.Prompt[0].Text != ""
 }
 
 type dshCLIHostFixture struct {

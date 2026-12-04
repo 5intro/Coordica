@@ -96,8 +96,9 @@ arbitrary executable, environment, cwd, RPC method or prompt through this API.
   It claims a new binding generation before calling the host port with the
   saved native ID. It sends no prompt. A lost response leaves the outcome
   unknown and neither repeating the request nor reopening the database resends it.
-  This lifecycle slice accepts only bindings without turn receipts, which
-  remain scoped to their original generation.
+  A DSH turn may carry forward only after its correlated completion and
+  release are recorded. Each receipt retains its original generation and
+  opening command, along with the matching release command after stop.
 - `RecoverUnknown` explicitly advances the binding generation and fences the old
   owner. It performs no native I/O, recreation, resume or automatic takeover.
   A late result remains an observation of its original command and cannot make
@@ -291,7 +292,26 @@ recording release. Keep the data, workspace, storage and launcher in place
 between commands. If acknowledgement is lost, the ledger retains the unknown
 outcome and a retry sends no request.
 
-The host provides the actual process and network isolation. The adapter accepts
-a literal IPv4 loopback URL and supplies a synthetic credential and a private
-per-launch home. The command exposes lifecycle only. Persisted turn continuation,
-paired Runner/Workbench integration and cross-host use are outside this experiment.
+The host provides process and network isolation. The adapter accepts a literal
+IPv4 loopback URL and supplies a synthetic credential and a private per-launch
+home.
+
+To test a first turn and a continuation, create two regular files with one
+nonempty UTF-8 prompt each. Supply `--input-file` on start to authorize explicit
+turns for this experiment. The second file is a separate input after the
+original session has been resumed.
+
+```sh
+coordica runtime-session dsh start --data /state/experiment --title "Two DSH turns" --input-file /state/first.txt
+coordica runtime-session dsh results --data /state/experiment
+coordica runtime-session dsh resume --data /state/experiment --release "$release_id" --input-file /state/second.txt
+coordica runtime-session dsh results --data /state/experiment
+```
+
+The first and second turns each run once, in distinct binding generations. Set
+`release_id` from the first invocation. A plain resume sends no prompt. The
+read-only results command uses the scoped local grant to return each generation's
+ordinal, RPC request ID, outcome, and any retained answer or stop reference.
+An absent terminal response leaves an unknown result, which blocks a further
+resume. Paired Runner, Workbench, and cross-host continuation need separate
+integration and acceptance.

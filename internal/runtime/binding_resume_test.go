@@ -358,9 +358,19 @@ func TestBindingResumePreservesExistingTurnReceipts(t *testing.T) {
 				Ordinal: 1, Status: status}
 			if status == "completed" {
 				previous.Text = "prior result"
+				previous.NativeRequestID = 3
 			}
 			key := turnResultKey(stopped.ID, previous.Ordinal)
 			if err := f.db.Update(t.Context(), func(tx *store.Tx) error {
+				commands, err := store.List[BindingCommand](tx, kindBindingCommand)
+				if err != nil {
+					return err
+				}
+				for _, command := range commands {
+					if command.BindingID == stopped.ID && command.Operation == "create" {
+						previous.OpenCommandID = command.ID
+					}
+				}
 				return putNew(tx, kindTurnResult, key, previous)
 			}); err != nil {
 				t.Fatal(err)

@@ -26,8 +26,8 @@ const (
 )
 
 type dshRuntimeOptions struct {
-	start                bool
-	root, title, release string
+	start, results              bool
+	root, title, release, input string
 }
 
 type dshRuntimeReceipt struct {
@@ -44,23 +44,36 @@ type dshRuntimeReceipt struct {
 
 func parseDshRuntimeOptions(args []string) (dshRuntimeOptions, error) {
 	var opts dshRuntimeOptions
-	if len(args) == 0 || (args[0] != "start" && args[0] != "resume") {
-		return opts, errors.New("usage: coordica runtime-session dsh start|resume --data <private host directory>")
+	if len(args) == 0 || (args[0] != "start" && args[0] != "resume" && args[0] != "results") {
+		return opts, errors.New("usage: coordica runtime-session dsh start|resume|results --data <private host directory>")
 	}
-	opts.start = args[0] == "start"
+	opts.start, opts.results = args[0] == "start", args[0] == "results"
 	f := flag.NewFlagSet("runtime-session dsh "+args[0], flag.ContinueOnError)
+	var inputFile string
 	f.StringVar(&opts.root, "data", "", "Absolute trusted local directory containing dsh-host.json")
-	if opts.start {
-		f.StringVar(&opts.title, "title", "", "Title for the new local Task")
-	} else {
-		f.StringVar(&opts.release, "release", "", "The current release ID printed by the preceding command")
+	if !opts.results {
+		f.StringVar(&inputFile, "input-file", "", "Absolute file containing one explicit UTF-8 turn")
+		if opts.start {
+			f.StringVar(&opts.title, "title", "", "Title for the new local Task")
+		} else {
+			f.StringVar(&opts.release, "release", "", "The current release ID printed by the preceding command")
+		}
 	}
 	if err := f.Parse(args[1:]); err != nil {
 		return opts, err
 	}
 	if f.NArg() != 0 || !filepath.IsAbs(opts.root) || opts.start && strings.TrimSpace(opts.title) == "" ||
-		!opts.start && (opts.release == "" || len(opts.release) > 128) {
-		return opts, errors.New("dsh runtime-session requires absolute --data and --title for start or --release for resume")
+		!opts.start && !opts.results && (opts.release == "" || len(opts.release) > 128) {
+		return opts, errors.New("dsh runtime-session requires absolute --data, with --title for start or --release for resume")
+	}
+	var inputErr error
+	f.Visit(func(chosen *flag.Flag) {
+		if chosen.Name == "input-file" {
+			opts.input, inputErr = readDshRuntimeInput(inputFile)
+		}
+	})
+	if inputErr != nil {
+		return opts, inputErr
 	}
 	return opts, nil
 }
@@ -69,6 +82,9 @@ func runtimeDshSession(ctx context.Context, args []string) error {
 	opts, err := parseDshRuntimeOptions(args)
 	if err != nil {
 		return err
+	}
+	if opts.results {
+		return runtimeDshResults(ctx, opts.root)
 	}
 	unlock, err := lockDshRuntimeRoot(opts.root)
 	if err != nil {
@@ -122,6 +138,7 @@ func executeDshRuntime(ctx context.Context, db *store.Store, opts dshRuntimeOpti
 	ledger := runtime.New(db)
 	credential := runtime.Credential{PrincipalID: dshPrincipal, Token: access.Token}
 	var binding runtime.Binding
+	ordinal := 1
 	if !opts.start {
 		binding, err = ledger.ReadBinding(ctx, credential, access.BindingID)
 		if err != nil {
@@ -134,6 +151,12 @@ func executeDshRuntime(ctx context.Context, db *store.Store, opts dshRuntimeOpti
 		}
 		if binding.CommandID != opts.release || binding.State != "released" {
 			return receipt, errors.New("dsh release receipt is stale or unavailable")
+		}
+		if opts.input != "" {
+			ordinal, err = ledger.NextDshTurn(ctx, credential, binding.ID)
+			if err != nil {
+				return receipt, err
+			}
 		}
 	}
 	lifetime, stop := context.WithCancel(context.WithoutCancel(ctx))
@@ -153,7 +176,7 @@ func executeDshRuntime(ctx context.Context, db *store.Store, opts dshRuntimeOpti
 		return receipt, err
 	}
 	if opts.start {
-		if err := provisionDshRuntimeGrant(ctx, db, port.Config(), credential); err != nil {
+		if err := provisionDshRuntimeGrant(ctx, db, port.Config(), credential, opts.input != ""); err != nil {
 			return receipt, err
 		}
 		binding, err = prepareRuntimeSession(ctx, ledger, producer, credential, config.Target, opts.title)
@@ -164,12 +187,20 @@ func executeDshRuntime(ctx context.Context, db *store.Store, opts dshRuntimeOpti
 	if err != nil {
 		return receipt, err
 	}
+	var turnErr error
+	if opts.start && opts.input != "" {
+		access.BindingID = binding.ID
+		turnErr = writeDshRuntimeAccess(state, access)
+	}
+	if turnErr == nil && opts.input != "" {
+		turnErr = runDshRuntimeTurn(ctx, producer, credential, binding, ordinal, opts.input)
+	}
 	receipt, err = releaseDshRuntime(ctx, ledger, producer, credential, binding)
-	if err == nil && opts.start {
+	if err == nil && opts.start && opts.input == "" {
 		access.BindingID = binding.ID
 		err = writeDshRuntimeAccess(state, access)
 	}
-	return receipt, err
+	return receipt, errors.Join(turnErr, err)
 }
 
 func dshRuntimeBindingConfig(host dshRuntimeHost, digest string) runtime.BindingConfig {
@@ -178,14 +209,18 @@ func dshRuntimeBindingConfig(host dshRuntimeHost, digest string) runtime.Binding
 		ProfileRef: "local-dsh-loopback-v1", ProtocolVersion: "acp-v1", ApprovalPolicy: "deny", Sandbox: "external"}
 }
 
-func provisionDshRuntimeGrant(ctx context.Context, db *store.Store, config runtime.BindingConfig, cred runtime.Credential) error {
+func provisionDshRuntimeGrant(ctx context.Context, db *store.Store, config runtime.BindingConfig, cred runtime.Credential, startTurn bool) error {
 	manager := runtime.NewManager(db)
 	if _, err := manager.ConfigureInstance(ctx, runtime.Instance{ID: dshInstance, ApplicationID: dshApplication,
 		NodeID: dshNode, Harness: "dsh", ConfigRef: config.InstanceConfigRef, Enabled: true, Support: "unknown"}, 0); err != nil {
 		return err
 	}
+	actions := []runtime.Action{runtime.Submit, runtime.Read, runtime.Register, runtime.SessionControl}
+	if startTurn {
+		actions = append(actions, runtime.StartTurn)
+	}
 	_, err := manager.ConfigureGrant(ctx, runtime.GrantConfig{Grant: runtime.Grant{ID: cred.PrincipalID, ApplicationID: dshApplication,
-		Enabled: true, Actions: []runtime.Action{runtime.Submit, runtime.Read, runtime.Register, runtime.SessionControl},
+		Enabled: true, Actions: actions,
 		Targets: []runtime.TargetScope{{InstanceID: dshInstance, NodeID: dshNode}}}, Token: cred.Token}, 0)
 	return err
 }
