@@ -44,6 +44,12 @@ jobs:
       - run: go run ./cmd/contractgen
       - run: git diff --exit-code -- api/v1.schema.json web/src/api.generated.ts
       - run: go vet ./...
+      - run: go build -buildvcs=true -trimpath -o bin/ ./cmd/coordica
+      - name: Verify build provenance and CLI
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+          EXPECTED_PLATFORM: ${{ runner.os == 'Windows' && 'windows-amd64' || runner.os == 'macOS' && 'darwin-arm64' || 'linux-amd64' }}
+        run: python scripts/verify_ci_build.py --commit "${{ env.EXPECTED_COMMIT }}" --platform "${{ env.EXPECTED_PLATFORM }}"
       # Real Git/process boundaries make a single package slow on Windows.
       # Complementary filters retain all tests, examples and fuzz seeds, with
       # independent bounded deadlines and supervised cleanup for each batch.
@@ -55,4 +61,3 @@ jobs:
         run: python scripts/test-go.py -- -race -timeout=15m -run '${{ env.GO_TEST_BATCH_NS }}' ./...
       - name: Go race tests (remaining tests, examples and fuzz seeds)
         run: python scripts/test-go.py -- -race -timeout=15m -skip '${{ env.GO_TEST_BATCH_OTHER }}' ./...
-      - run: go build -trimpath -o bin/coordica ./cmd/coordica
