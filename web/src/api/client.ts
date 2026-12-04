@@ -16,6 +16,10 @@ export class ApiError extends Error {
   }
 }
 
+export function isWriteReceiptUnconfirmed(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === 0 || error.status >= 500 || error.code === 'invalid_response';
+}
+
 export class ApiClient {
   readonly workNotes = new WorkNotes();
   readonly acceptanceSignoffs = new AcceptanceSignoffActions();
@@ -120,7 +124,7 @@ export class ApiClient {
     } catch (error) {
       // An absent/malformed receipt does not mean the operation failed. A manual
       // retry of the exact request reuses its key instead of creating a duplicate.
-      if (!(error instanceof ApiError) || error.status === 0 || error.status >= 500 || error.code === 'invalid_response') {
+      if (isWriteReceiptUnconfirmed(error)) {
         this.uncertainWrites.set(fingerprint, key);
       } else { this.uncertainWrites.delete(fingerprint); }
       throw error;

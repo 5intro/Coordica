@@ -151,3 +151,10 @@ C07/C08 才做取得授权的真实垂直验证。C01 本轮只读复核不代�
 - 工作台测试覆盖默认隐藏、选择兼容 Runner、拒绝过期选择。Center 回归在同一 SQLite 项目中并发请求两个绑定任务，核对一项一次、所属节点、外来回执拒绝、失联后历史读回和无再派发。Runner 对启动许可有独立回归。
 - 编译后的 Linux Center/Runner 以回环合成夹具跑同机固定领取、结果保存及 Center 重启读回。复验命令见[独立样例](../examples/acceptance/README.md)。
 - 双机验收另以真实 Windows 与 macOS、两个独立配对节点/数据目录、两个无重叠样例任务为前提。保留领取和完成时间证明运行重叠，断开一次后核对原 Run 与进程停止状态。重开独立工作台查相同结果，记录每项 Run 数量。夹具结果只证明协议与生命期。
+
+## Runner 本机需求回执
+
+- 2026-12-04，在主干 `b087f0dfcecc833d5f5f176e20512bb2cab8af22` 的编译版上，用云端 Chromium 打开配对 Runner 的本机工作台。正常提交、Center 落盘后丢弃回执再原页重试、Center 落盘后丢弃回执再重新加载三条路径都通过。Owner 在需求池看到同一需求 ID 与节点 ID。审批前 Task、Run、候选均为零。
+- 在同一入口阻断请求后，旧版提示刷新，重新加载清空了尚未提交的输入。修复版提示先查本机记录或留在原页按原文手动重试。复验覆盖上述三条路径及请求未到达时的原页重试。原页重试保留原请求体与幂等键，未增加自动发送或浏览器正文存储。合成项目只验证需求入口，未调用真实模型。
+- T3 Code MIT（T3 Tools Inc.）固定在 `66cc44d75b95b76933443b6864054a5354d52c27`。阅读 `apps/web/src/composerDraftStore.ts` 和 `apps/web/src/composerDraftStore.test.ts` 中恢复失败草稿且保留另一草稿的用例。借鉴保留原输入的行为，本片继续使用现有表单内存与幂等逻辑，避免引入跨重载存储或恢复到另一会话。[实现](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/web/src/composerDraftStore.ts) · [测试](https://github.com/pingdotgg/t3code/blob/66cc44d75b95b76933443b6864054a5354d52c27/apps/web/src/composerDraftStore.test.ts)
+- Orca ADE MIT（Lovecast Inc.）固定在 `387ffc7012111f829e79d22b80f17fad5786cdc5`。阅读 `mobile/src/session/native-chat/composer/delivery/` 的 `use-mobile-native-chat-unconfirmed-sends.ts`、`mobile-native-chat-offline-sends.ts` 和 `use-mobile-native-chat-offline-sends.test.ts` 中未确认队列项交还给用户的用例。借鉴先检查记录再由用户行动的提示，需求提交沿用 Center 的正式回执与幂等键。未引入文本回声匹配、离线队列或参考项目源码。[实现与测试](https://github.com/stablyai/orca/tree/387ffc7012111f829e79d22b80f17fad5786cdc5/mobile/src/session/native-chat/composer/delivery)
