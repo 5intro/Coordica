@@ -111,13 +111,10 @@ saved in the same transaction. Otherwise the binding remains unknown even if
 cleanup stopped the owned process; observed native IDs/configuration and stop
 proof remain on the original command. This does not authorize a new create.
 
-The DSH resume port is currently exercised through the runtime ledger tests.
-The existing ACP transport fixture uses two local peer processes and a shared
-fixture store. Connecting the two layers requires trusted Runner wiring that
-verifies the original workspace, instance, node and durable storage before
-launch. The Workbench's existing task resume allocates a new Run and worktree.
-Applying it to a native session would change those identities. Keep native
-resume separate when adding an explicit Workbench action.
+The Linux experiment below composes the resume operation with a local ACP
+process port. The Workbench's existing task resume allocates a new Run and
+worktree. A future Workbench action needs separate authority and a verified
+mapping to the original paired Runner and workspace.
 
 ### Private diagnostic disclosure after native I/O
 
@@ -256,3 +253,45 @@ Orca's host selection, pagination and history hydration serve its broader
 read surface. Both fixed sources were read as design references without
 copying source or tests.
 [Run source](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/runtime/rpc/methods/automations/automations.ts#L171-L205) · [Reply ownership source](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/native-chat/agent-session-wire/publication/history/agent-read-journal-page.ts#L89-L113) · [Output bounds test](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/native-chat/agent-session-wire/publication/history/testing/agent-session-history-byte-limits.test.ts#L29-L125) · [MIT license](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/LICENSE)
+
+## Local DSH session startup and resume
+
+Use an isolated Linux test environment with only loopback network access and a
+synthetic endpoint. Provision a trusted, fixed DSH launcher and an existing
+workspace with no `.env`. The offline fixture uses the
+official DSH `0.2.3-alpha.3` ACP profile against a scripted local model endpoint.
+The local OS user is the operator. Protect the absolute data directory with
+mode `0700` and its `dsh-host.json` manifest with mode `0600`.
+
+```json
+{
+  "version": 1,
+  "role": "local-dsh-loopback",
+  "executable": "/opt/dsh-test/launcher",
+  "workspace": "/state/workspace",
+  "model": "deepseek-v4-flash",
+  "loopback_url": "http://127.0.0.1:4000/v1"
+}
+```
+
+```sh
+coordica runtime-session dsh start --data /state/experiment --title "Local DSH resume"
+coordica runtime-session dsh resume --data /state/experiment --release "$release_id"
+```
+
+Start reserves fresh local state. Each command closes its own process and
+prints a receipt on success. Set the shell variable `release_id` to the value
+printed by start before invoking resume. The command reuses
+the durable Task, Run, Binding and native session ID, and advances the binding
+generation. The port measures the executable, workspace device and inode, and
+the original JSONL storage root and identity marker. It verifies the measured
+identity at launch and before the session RPC. Missing storage is left absent.
+It requests native close and waits for clean natural process-tree exit before
+recording release. Keep the data, workspace, storage and launcher in place
+between commands. If acknowledgement is lost, the ledger retains the unknown
+outcome and a retry sends no request.
+
+The host provides the actual process and network isolation. The adapter accepts
+a literal IPv4 loopback URL and supplies a synthetic credential and a private
+per-launch home. The command exposes lifecycle only. Persisted turn continuation,
+paired Runner/Workbench integration and cross-host use are outside this experiment.
