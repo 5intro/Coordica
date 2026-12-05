@@ -109,6 +109,10 @@ func (s *Service) ClaimDSHResume(ctx context.Context, a Actor, key, runID string
 		return nil
 	}
 	return s.mutateWithCheck(ctx, a, key, "dsh.resume_claim."+runID, claim, check, func(tx *store.Tx) (any, error) {
+		if claim.Execute {
+			record.State = domain.DSHResumeDispatchPending
+			return s.saveDSHResume(tx, a, "dsh.resume_dispatch_pending", record)
+		}
 		record.State = domain.DSHResumeClaimed
 		return s.saveDSHResume(tx, a, "dsh.resume_claim_recorded", record)
 	})

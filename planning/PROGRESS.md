@@ -1023,3 +1023,26 @@
   `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.test.ts`。
   采用在事务内验证原分配及主机资源，并测试重复认领与撤销。Orca 会继续启动 terminal worker，当前片只持久化授权与领取。
   两边仅作行为参考，未复制源码。
+
+## C03/C07 — 原配对 Runner 显式执行 DSH 续接（2026-12-05）
+
+- 基于 `093e900b8ef454860ccaaaa60a219f0a2b1e7dfe`（#65）。在原节点以
+  `coordica runtime-session dsh assignment-resume --paired-runner-data <absolute> --run <run>`
+  执行一次未消费的 Owner 授权。之前只作记录的 `claim_recorded` 无法转换为执行权。
+  Center 原子记录 `resume_pending` 并阻止同一任务派出替代 Run。Runner 在原账本的一笔事务中复核
+  第一轮和关闭证据，写入关联 Center 授权的本机发送意图和命令，推进同一 Binding 的原生代次。
+  在原工作区和 JSONL 存储中启动新进程，并在 ACP initialize 后再次核对配对、任务和原资源，才向原原生 ID 发 `session/resume`。
+- 命令只续接和正常关闭原生会话，不接收 prompt，不载入/重放历史，不换节点，不创建替代 Task/Run。
+  `--status` 读取本机和 Center 回执及原轮次。受控的过早历史帧继续被拒绝，不污染原轮次。
+  续接确认且收到关闭与进程退出证明后写 `resume_confirmed`。确定未发会话请求且确认本机静止时写 `resume_not_sent`。
+  已发但未获可信响应写 `resume_unknown`。进程在报告前中断时可保留 `resume_pending`，冷读将未决本机命令显示为未知。
+  两种未决情况保持替代 Run 围栏，不自动补发、转移或解除。工作台和配对 Runner 第二问留待后续。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）。核对
+  `packages/provider-acp/src/server/adapter.ts` 的激活、能力和错误处理，以及
+  `apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts` 的持久 `persisted-session`、重复激活和后续显式轮次。
+  采用精确原生 ID 与独立轮次操作；不采用 `session/load` 的回放或激活失败后另开进程继续。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）。核对
+  `src/main/runtime/orchestration/db/worker-dispatch/worker-restart-resume.ts` 的事务领取、宿主资源检查与重新绑定，
+  以及 `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.test.ts`
+  的重复领取只启动一次、拒绝后不绑定和等待 agent 就绪。采用先落盘并再次核对原归属；不采用启动后代发继续提示或重送邮件。
+  两边只作行为参考，未复制源码。

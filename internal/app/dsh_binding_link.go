@@ -136,11 +136,15 @@ func checkDSHBindingLink(tx *store.Tx, taskID string, scope domain.DSHBindingLin
 		run.PolicyVersion != project.PolicyVersion || !grantedGoalAuthority(tx, &task, run) {
 		return domain.Fail("authorization_changed", "原任务、目标或项目策略授权已变化")
 	}
-	return requireQuiescence(tx, task.ID)
+	return requireQuiescenceExceptDSHResume(tx, task.ID, scope.RunID)
 }
 
 func dshBindingSelector(id string) bool {
-	value, found := strings.CutPrefix(id, "session_")
+	return dshScopedSelector(id, "session_")
+}
+
+func dshScopedSelector(id, prefix string) bool {
+	value, found := strings.CutPrefix(id, prefix)
 	if !found || len(value) != 32 || strings.ToLower(value) != value {
 		return false
 	}

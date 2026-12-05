@@ -146,7 +146,7 @@ func runnerRoute(r *http.Request) bool {
 	if r.Method == http.MethodPost && len(parts) == 3 {
 		switch parts[2] {
 		case "heartbeat", "complete", "artifacts", "block", "request_scope", "dsh-binding-link-correction",
-			"dsh-resume-evidence", "dsh-resume-claim":
+			"dsh-resume-evidence", "dsh-resume-claim", "dsh-resume-result":
 			return true
 		}
 	}
@@ -486,6 +486,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.DSHResumeClaim
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.ClaimDSHResume(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-resume-result":
+		var in domain.DSHResumeSettlement
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.RecordDSHResumeResult(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "retry-review-input":
 		var in domain.ReviewInputRetryRequest

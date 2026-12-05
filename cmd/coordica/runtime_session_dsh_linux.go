@@ -82,8 +82,13 @@ func parseDshRuntimeOptions(args []string) (dshRuntimeOptions, error) {
 }
 
 func runtimeDshSession(ctx context.Context, args []string) error {
-	if len(args) != 0 && args[0] == "assignment-evidence" {
-		return dshAssignmentEvidenceCommand(ctx, args[1:])
+	if len(args) != 0 {
+		switch args[0] {
+		case "assignment-evidence":
+			return dshAssignmentEvidenceCommand(ctx, args[1:])
+		case "assignment-resume":
+			return dshAssignedResumeCommand(ctx, args[1:])
+		}
 	}
 	opts, err := parseDshRuntimeOptions(args)
 	if err != nil {
