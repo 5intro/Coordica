@@ -49,7 +49,7 @@ func dshAssignedResumeCommand(ctx context.Context, args []string) error {
 	if *status {
 		return host.readStatus(op)
 	}
-	return host.execute(op)
+	return host.execute(op, assignedDSHResumeAttempt{showReceipt: true})
 }
 
 func loadAssignedDSHResumeHost(ctx context.Context, data, runID string) (assignedDSHResumeHost, error) {
@@ -114,7 +114,13 @@ func (h assignedDSHResumeHost) readStatus(ctx context.Context) error {
 	return writeAssignedDSHResumeStatus(record, view)
 }
 
-func (h assignedDSHResumeHost) execute(ctx context.Context) (err error) {
+type assignedDSHResumeAttempt struct {
+	request      *domain.DSHResumeAuthorization
+	beforeLaunch func(domain.DSHResumeAuthorization) error
+	showReceipt  bool
+}
+
+func (h assignedDSHResumeHost) execute(ctx context.Context, attempt assignedDSHResumeAttempt) (err error) {
 	unlock, err := lockDshRuntimeRoot(h.state)
 	if err != nil {
 		return err
@@ -141,11 +147,11 @@ func (h assignedDSHResumeHost) execute(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	return h.resume(ctx, db, ledger, proof, view.TaskID, evidence)
+	return h.resume(ctx, db, ledger, proof, view.TaskID, evidence, attempt)
 }
 
 func (h assignedDSHResumeHost) resume(ctx context.Context, db *store.Store, ledger *runtime.Ledger,
-	proof runtime.DSHAssignmentProof, taskID string, evidence domain.DSHResumeEvidence,
+	proof runtime.DSHAssignmentProof, taskID string, evidence domain.DSHResumeEvidence, attempt assignedDSHResumeAttempt,
 ) (err error) {
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
@@ -163,7 +169,7 @@ func (h assignedDSHResumeHost) resume(ctx context.Context, db *store.Store, ledg
 	if err != nil {
 		return err
 	}
-	claimed, err = claimDSHResumeAuthorization(ctx, h.api, taskID, evidence, true)
+	claimed, err = claimDSHResumeAuthorization(ctx, h.api, taskID, evidence, true, attempt.request)
 	if err != nil {
 		return fmt.Errorf("DSH execution claim unavailable; native resume not started: %w", err)
 	}
@@ -171,7 +177,13 @@ func (h assignedDSHResumeHost) resume(ctx context.Context, db *store.Store, ledg
 		_, resultErr := h.sendResumeResult(ctx, claimed, domain.DSHResumeResult{State: domain.DSHResumeNotSent})
 		return errors.Join(fmt.Errorf("DSH resume not sent after claim recheck: %w", err), resultErr)
 	}
-	return h.resumeAndReport(ctx, producer, ledger, proof, claimed)
+	if attempt.beforeLaunch != nil {
+		if err := attempt.beforeLaunch(claimed); err != nil {
+			_, resultErr := h.sendResumeResult(ctx, claimed, domain.DSHResumeResult{State: domain.DSHResumeNotSent})
+			return errors.Join(err, resultErr)
+		}
+	}
+	return h.resumeAndReport(ctx, producer, ledger, proof, claimed, attempt.showReceipt)
 }
 
 func (h assignedDSHResumeHost) recheckResumeBeforeWire(ctx context.Context, ledger *runtime.Ledger,
@@ -210,7 +222,7 @@ func (h assignedDSHResumeHost) recheckResumeBeforeWire(ctx context.Context, ledg
 }
 
 func (h assignedDSHResumeHost) resumeAndReport(ctx context.Context, producer *runtime.BindingProducer, ledger *runtime.Ledger,
-	proof runtime.DSHAssignmentProof, claimed domain.DSHResumeAuthorization,
+	proof runtime.DSHAssignmentProof, claimed domain.DSHResumeAuthorization, showReceipt bool,
 ) error {
 	binding, runErr := producer.ResumeAssignedDSH(ctx, h.credential(), runtime.BindingRequest{Key: "dsh-assigned-resume-" + claimed.ID,
 		BindingID: proof.Binding.ID, ExpectedVersion: proof.Binding.Version, Generation: proof.Binding.Generation},
@@ -234,7 +246,7 @@ func (h assignedDSHResumeHost) resumeAndReport(ctx context.Context, producer *ru
 	} else if result.State == domain.DSHResumeUnknown {
 		runErr = errors.Join(runtime.ErrOutcomeUnknown, runErr)
 	}
-	if err != nil {
+	if err != nil || !showReceipt {
 		return errors.Join(runErr, err)
 	}
 	return errors.Join(runErr, writeAssignedDSHResumeStatus(updated, view))

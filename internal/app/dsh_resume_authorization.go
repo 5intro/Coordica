@@ -101,9 +101,22 @@ func (s *Service) ClaimDSHResume(ctx context.Context, a Actor, key, runID string
 		if err != nil {
 			return err
 		}
+		expected := domain.DSHResumeAuthorized
+		if claim.Workbench {
+			if !claim.Execute {
+				return domain.Fail("invalid_input", "工作台请求只接受执行领取")
+			}
+			if err := requireDSHWorkbenchRunner(tx, a.NodeID); err != nil {
+				return err
+			}
+			if err := requireDSHWorkbenchIdle(tx, a.NodeID); err != nil {
+				return err
+			}
+			expected = domain.DSHResumeRequested
+		}
 		// Recheck before idempotency replay. A lost response is resolved by
 		// reading the claim record; it never makes the authorization reusable.
-		if record.ID != claim.AuthorizationID || record.Evidence != claim.Evidence || record.State != domain.DSHResumeAuthorized {
+		if record.ID != claim.AuthorizationID || record.Evidence != claim.Evidence || record.State != expected || record.Workbench != claim.Workbench {
 			return domain.Fail("conflict", "需要原版本的未领取续接授权及同一份本机证据")
 		}
 		return nil
@@ -139,6 +152,14 @@ func scopedDSHResume(tx *store.Tx, a Actor, runID string) (domain.DSHResumeAutho
 	}
 	if record.TaskID != link.TaskID || !dshResumeEvidenceMatches(record.Evidence, link, nativeDigest) {
 		return domain.DSHResumeAuthorization{}, domain.Fail("version_conflict", "Runner 证据或原映射已失效")
+	}
+	if a.Role == "node" && record.Workbench && record.State == domain.DSHResumeDispatchPending {
+		if err := requireDSHWorkbenchRunner(tx, a.NodeID); err != nil {
+			return domain.DSHResumeAuthorization{}, err
+		}
+		if err := requireDSHWorkbenchIdle(tx, a.NodeID); err != nil {
+			return domain.DSHResumeAuthorization{}, err
+		}
 	}
 	return record, nil
 }

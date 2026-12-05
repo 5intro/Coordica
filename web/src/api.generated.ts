@@ -916,6 +916,7 @@ export interface Task {
   created_at: string;
 }
 export interface Capability {
+  dsh_workbench_resume?: boolean;
   models?: (ModelOption)[] | null;
   model_discovery?: string;
   tool: string;
@@ -1031,12 +1032,14 @@ export interface DSHResumeAuthorization {
   task_id: string;
   evidence: DSHResumeEvidence;
   state: string;
+  workbench?: boolean;
   result?: DSHResumeResult;
 }
 export interface DSHResumeClaim {
   authorization_id: string;
   evidence: DSHResumeEvidence;
   execute?: boolean;
+  workbench?: boolean;
 }
 export interface DSHResumeResult {
   state: string;
