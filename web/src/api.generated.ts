@@ -1000,6 +1000,8 @@ export interface DSHBindingLink {
   task_id: string;
   scope: DSHBindingLinkRequest;
   status: string;
+  revision: number;
+  correction?: DSHBindingLinkCorrection | null;
 }
 export interface DSHBindingLinkRequest {
   run_id: string;
@@ -1010,6 +1012,19 @@ export interface DSHBindingLinkRequest {
   binding_id: string;
   binding_version: number;
   binding_generation: number;
+}
+export interface DSHBindingLinkCorrection {
+  id: string;
+  scope: DSHBindingLinkRequest;
+}
+export interface DSHBindingLinkCorrectionReport {
+  expected_revision: number;
+  scope: DSHBindingLinkRequest;
+  native_session_digest: string;
+}
+export interface DSHBindingLinkCorrectionConfirm {
+  expected_revision: number;
+  correction_id: string;
 }
 export interface Review {
   rules_digest?: string;

@@ -40,7 +40,10 @@ type Config struct {
 type Runner struct {
 	// OnEvent may be set before Run to connect diagnostics to a local UI.
 	// The default emits concise local stderr logs; callbacks must return promptly.
-	OnEvent         func(Event)
+	OnEvent func(Event)
+	// DSHAssignment runs only an explicitly configured DSH implementation
+	// after this Runner has claimed it and prepared its original workspace.
+	DSHAssignment   func(context.Context, domain.Assignment, agent.Request) (agent.Result, error)
 	config          Config
 	http            *http.Client
 	base            *url.URL
@@ -221,7 +224,7 @@ func (r *Runner) Run(ctx context.Context) error {
 				} else if !errors.Is(e, os.ErrNotExist) {
 					return e
 				}
-				record := spool{Assignment: *assignment, Key: randomKey(), StartedAt: time.Now(), WorkDir: filepath.Join(r.config.DataDir, "runs", runName(assignment.Run.ID), "工作区")}
+				record := spool{Assignment: *assignment, Key: randomKey(), StartedAt: time.Now(), WorkDir: AssignmentWorkspace(r.config.DataDir, assignment.Run.ID)}
 				if err = writePrivateJSON(r.spoolPath(assignment.Run.ID), record); err != nil {
 					return err
 				}

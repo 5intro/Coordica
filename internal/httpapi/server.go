@@ -139,7 +139,7 @@ func runnerRoute(r *http.Request) bool {
 	}
 	if r.Method == http.MethodPost && len(parts) == 3 {
 		switch parts[2] {
-		case "heartbeat", "complete", "artifacts", "block", "request_scope":
+		case "heartbeat", "complete", "artifacts", "block", "request_scope", "dsh-binding-link-correction":
 			return true
 		}
 	}
@@ -451,6 +451,16 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.DSHBindingLinkRequest
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.RequestDSHBindingLink(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-binding-link-correction":
+		var in domain.DSHBindingLinkCorrectionReport
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.StageDSHBindingLinkCorrection(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "dsh-binding-links" && parts[2] == "confirm-correction":
+		var in domain.DSHBindingLinkCorrectionConfirm
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.ConfirmDSHBindingLinkCorrection(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "retry-review-input":
 		var in domain.ReviewInputRetryRequest

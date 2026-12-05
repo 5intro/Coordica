@@ -953,3 +953,48 @@
   `restart-resumed-caller.test.ts`。Orca 在已确认 Dispatch、pane、阶段和会话均匹配时才重映射，
   测试排除同 pane 的另一个 agent 和从未恢复的 worker。采用分配和会话分别核对的原则；
   Orca 的 pane 身份回填依赖其本地进程宿主，Center 路由不把配对身份等同于该进程证据。两边未复制源码。
+
+## C03/C07 — 配对 Runner 从原分配推导本机 DSH 证据（2026-12-04）
+
+- 依赖 `0357b5a6401aed3e7ede931f3aeb9062a6644018`（#63）。Linux 实验 Runner 显式传
+  `--dsh-assignment` 时，使用 Runner 私有目录内现有格式的 `dsh-host.json`，其中
+  `workspace` 须指向该 Runner 目录。仅运行选定回环模型、零重试及零修复的 DSH 实现分配。
+  原工作区由现有 Runner 从 Center 快照创建，编译版 Runner 在同一执行入口和租约控制下使用
+  本机 DSH 账本。其他分配及常规 Runner 保留原有路径。
+- 新建原生会话前，账本记录实际领取的 Center Task/Run、原节点与配对范围、代次、提交、授权、
+  策略和模型。记录来自 Runner 的 claim，禁止给已打开或已停止的本机 Binding 事后归属。
+  原分配对应的状态目录只创建一次；重启可查旧证据，无法确认时仍保留未知。
+- `coordica runtime-session dsh assignment-evidence --paired-runner-data <absolute> --run <center-run>`
+  从原分配推导 Binding，通过本机账本核对实际关闭、进程退出和第一轮持久终态，再测量原工作区、
+  存储、可执行文件和模型范围，复核 Center 当前分配和原会话。若同节点的合法 Binding 被错填，
+  显示 `binding_link_mismatch` 并保留原请求；未匹配、已换代、已撤销或回执未知都不能形成
+  执行授权。匹配也只是只读证据。本片不修改 Center 的 pending 记录，也不提供纠错写入、恢复派发或原生重放。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`，MIT，T3 Tools Inc.
+  核对 `packages/provider-acp/src/server/adapter.ts` 的指定会话激活，以及
+  `apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts` 的持久会话 ID、只激活一次及独立发轮。
+  借鉴固定原生身份并单独保留开启/轮次依据。T3 部分激活错误时允许另起连接，本片无回退创建。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`，MIT，Lovecast Inc.
+  对照 `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.ts` 及
+  同目录测试中已停止 Dispatch、同 pane 中错误会话和重复认领。借鉴先核实际分配和进程归属；
+  Orca 的 pane 重开与继续提示不进入此切片。两边未复制源码。
+
+## C03/C07 — Owner 确认纠正待核验的 DSH 映射（2026-12-04）
+
+- 原节点的配对 Runner 可通过 `runtime-session dsh assignment-evidence --stage-correction` 提交纠正建议。
+  CLI 先完成本机账本、工作区、存储、原生关闭和轮次回执的已有核验，再以原分配推导 Binding。
+  Center 在事务内比对原分配、活动节点凭据、当前任务与 Run 版本、停止状态和原生会话摘要。
+  同一映射版本可重复读取同一建议，竞争的不同建议被拒绝。Center 依赖原 Runner 对本机事实的观测。
+- Owner 读取 `dsh-binding-links/<run>`，对该资源的 `confirm-correction` 提交
+  `expected_revision` 和 `correction_id`，无需再填写 Binding。仅可替换仍然有效的待核验映射；
+  单一事务保留旧版、落盘新版本及审计。撤销、重分配或已失效的映射拒绝旧确认。只有在替代版
+  及其分配仍然准确时才返回原幂等确认回执。替代版保持 `pending_runner_evidence`，
+  没有恢复权、派发或原生请求。未来执行需要重新核验本机资源，不能消费这里的历史快照来执行。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`，MIT，T3 Tools Inc.
+  阅读 `apps/server/src/orchestration-v2/ProviderSwitchService.ts` 和同目录测试中兼容与不兼容实例的
+  用例。借鉴使用已有 projection 推导具体目标并区分计划与处理。T3 的释放和新建交接属于执行路径，
+  本片只调整待核验选择器。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`，MIT，Lovecast Inc.
+  对照 `src/main/runtime/orchestration/db/worker-dispatch/worker-restart-resume.ts` 及
+  `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.test.ts`。
+  借鉴在事务内复核原 Dispatch、重复时沿用结果，以及先撤销后不能继续绑定。
+  Orca 的恢复认领会驱动终端，映射确认保留为独立的无执行权限操作。两边未复制源码。

@@ -211,7 +211,13 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	}
 	started := false
 	var persistErr error
-	result, err := r.execute(ctx, request, func(event agent.Event) {
+	execute := r.execute
+	if assignment.Run.Tool == "dsh" && assignment.Run.Kind == "implement" && r.DSHAssignment != nil {
+		execute = func(ctx context.Context, request agent.Request, _ func(agent.Event)) (agent.Result, error) {
+			return r.DSHAssignment(ctx, assignment, request)
+		}
+	}
+	result, err := execute(ctx, request, func(event agent.Event) {
 		progress.record(event)
 		evidenceLog.append(event, false)
 		if evidenceLog.err != nil {
