@@ -260,7 +260,7 @@ func launchArgs(def Definition, req Request) []string {
 		}
 		args = append(args, "--ignore-user-config", "--disable", "multi_agent", "--model", model)
 		if req.ReasoningEffort != "" {
-			args = append(args, "--config", "model_reasoning_effort="+strconv.Quote(req.ReasoningEffort))
+			args = append(args, "--config", "model_reasoning_effort="+codexEffortValue(req.Executable, req.ReasoningEffort))
 		}
 		if req.OutputSchemaPath != "" {
 			args = append(args, "--output-schema", req.OutputSchemaPath)
@@ -302,6 +302,18 @@ func launchArgs(def Definition, req Request) []string {
 		}
 	}
 	return args
+}
+
+func codexEffortValue(executable, effort string) string {
+	if runtime.GOOS == "windows" && effortID.MatchString(effort) {
+		switch strings.ToLower(filepath.Ext(executable)) {
+		case ".cmd", ".bat":
+			// The validated catalog ID needs no TOML escape sequences. A literal
+			// string preserves its value through the restricted cmd argv boundary.
+			return "'" + effort + "'"
+		}
+	}
+	return strconv.Quote(effort)
 }
 
 func isReview(req Request) bool {
