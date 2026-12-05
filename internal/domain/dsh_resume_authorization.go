@@ -11,17 +11,19 @@ type DSHResumeEvidence struct {
 
 // DSHResumeAuthorization is scoped to one original Center Run and one local Binding.
 type DSHResumeAuthorization struct {
-	ID       string            `json:"id"`
-	TaskID   string            `json:"task_id"`
-	Evidence DSHResumeEvidence `json:"evidence"`
-	State    string            `json:"state"`
-	Result   DSHResumeResult   `json:"result,omitzero"`
+	ID        string            `json:"id"`
+	TaskID    string            `json:"task_id"`
+	Evidence  DSHResumeEvidence `json:"evidence"`
+	State     string            `json:"state"`
+	Workbench bool              `json:"workbench,omitempty"`
+	Result    DSHResumeResult   `json:"result,omitzero"`
 }
 
 const (
 	DSHResumeEvidenceVerified = "evidence_verified"
 	DSHResumeAuthorized       = "authorized"
 	DSHResumeClaimed          = "claim_recorded"
+	DSHResumeRequested        = "resume_requested"
 	DSHResumeDispatchPending  = "resume_pending"
 	DSHResumeConfirmed        = "resume_confirmed"
 	DSHResumeNotSent          = "resume_not_sent"
@@ -37,6 +39,7 @@ type DSHResumeClaim struct {
 	AuthorizationID string            `json:"authorization_id"`
 	Evidence        DSHResumeEvidence `json:"evidence"`
 	Execute         bool              `json:"execute,omitempty"`
+	Workbench       bool              `json:"workbench,omitempty"`
 }
 
 // DSHResumeResult describes the original paired Runner's durable observation.

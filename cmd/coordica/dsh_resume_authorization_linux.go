@@ -30,7 +30,7 @@ func dshResumeAuthorizationCommand(ctx context.Context, api *apiclient.Client, d
 		return record, err
 	}
 
-	claimed, err := claimDSHResumeAuthorization(ctx, api, view.TaskID, evidence, false)
+	claimed, err := claimDSHResumeAuthorization(ctx, api, view.TaskID, evidence, false, nil)
 	if err != nil {
 		return domain.DSHResumeAuthorization{}, err
 	}
@@ -41,18 +41,25 @@ func dshResumeAuthorizationCommand(ctx context.Context, api *apiclient.Client, d
 }
 
 func claimDSHResumeAuthorization(ctx context.Context, api *apiclient.Client, taskID string,
-	evidence domain.DSHResumeEvidence, execute bool,
+	evidence domain.DSHResumeEvidence, execute bool, request *domain.DSHResumeAuthorization,
 ) (domain.DSHResumeAuthorization, error) {
 	path := "/api/v1/runs/" + evidence.Scope.RunID + "/dsh-resume-"
 	record, err := requestDSHResumeAuthorization(ctx, api, "GET", path+"authorization", "", nil)
 	if err != nil {
 		return domain.DSHResumeAuthorization{}, err
 	}
-	if !matchesDSHResumeAuthorization(record, taskID, evidence, domain.DSHResumeAuthorized) {
+	expected := domain.DSHResumeAuthorized
+	if request != nil {
+		expected = domain.DSHResumeRequested
+		if record != *request || !execute {
+			return domain.DSHResumeAuthorization{}, runtime.ErrConflict
+		}
+	}
+	if !matchesDSHResumeAuthorization(record, taskID, evidence, expected) {
 		return domain.DSHResumeAuthorization{}, errors.New("DSH resume requires unused Owner authorization for this local proof")
 	}
-	request := domain.DSHResumeClaim{AuthorizationID: record.ID, Evidence: evidence, Execute: execute}
-	claimed, err := requestDSHResumeAuthorization(ctx, api, "POST", path+"claim", app.ID("dsh_resume_claim_"), request)
+	claim := domain.DSHResumeClaim{AuthorizationID: record.ID, Evidence: evidence, Execute: execute, Workbench: request != nil}
+	claimed, err := requestDSHResumeAuthorization(ctx, api, "POST", path+"claim", app.ID("dsh_resume_claim_"), claim)
 	if err != nil {
 		return domain.DSHResumeAuthorization{}, err
 	}
@@ -60,7 +67,7 @@ func claimDSHResumeAuthorization(ctx context.Context, api *apiclient.Client, tas
 	if execute {
 		state = domain.DSHResumeDispatchPending
 	}
-	if claimed.ID != record.ID || !matchesDSHResumeAuthorization(claimed, taskID, evidence, state) {
+	if claimed.ID != record.ID || claimed.Workbench != (request != nil) || !matchesDSHResumeAuthorization(claimed, taskID, evidence, state) {
 		return domain.DSHResumeAuthorization{}, runtime.ErrConflict
 	}
 	return claimed, nil

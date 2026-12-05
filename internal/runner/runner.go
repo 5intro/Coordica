@@ -43,18 +43,21 @@ type Runner struct {
 	OnEvent func(Event)
 	// DSHAssignment runs only an explicitly configured DSH implementation
 	// after this Runner has claimed it and prepared its original workspace.
-	DSHAssignment   func(context.Context, domain.Assignment, agent.Request) (agent.Result, error)
-	config          Config
-	http            *http.Client
-	base            *url.URL
-	git             *gitops.Client
-	registry        *agent.Registry
-	execute         func(context.Context, agent.Request, func(agent.Event)) (agent.Result, error)
-	readReviewInput func(context.Context, domain.Assignment, string) (string, error)
-	mu              sync.Mutex
-	active          map[string]bool
-	logMu           sync.Mutex
-	lastLog         map[string]string
+	DSHAssignment func(context.Context, domain.Assignment, agent.Request) (agent.Result, error)
+	// DSHWorkbenchResume runs one explicitly requested pilot action before
+	// ordinary admission. The idle flag includes unresolved spool records.
+	DSHWorkbenchResume func(context.Context, bool) (bool, error)
+	config             Config
+	http               *http.Client
+	base               *url.URL
+	git                *gitops.Client
+	registry           *agent.Registry
+	execute            func(context.Context, agent.Request, func(agent.Event)) (agent.Result, error)
+	readReviewInput    func(context.Context, domain.Assignment, string) (string, error)
+	mu                 sync.Mutex
+	active             map[string]bool
+	logMu              sync.Mutex
+	lastLog            map[string]string
 }
 
 type Event struct {
@@ -141,6 +144,7 @@ func (r *Runner) capabilities(ctx context.Context) []domain.Capability {
 		r.report("capability", tool, fmt.Sprintf("available=%t version=%s verified=%t %s; %s", cap.Available, cap.Version, cap.Verified, cap.Detail, cap.Approvals))
 		result = append(result, domain.Capability{Tool: cap.Tool, Version: cap.Version, Installed: cap.Installed, Available: cap.Available, Structured: cap.Structured, Protocol: cap.Protocol, Review: cap.Review, ReadOnly: cap.ReadOnly, Resume: cap.Resume, Cancel: cap.Cancel, Detail: cap.Detail + "; " + cap.Approvals})
 		result[len(result)-1].ModelDiscovery = cap.ModelDiscovery
+		result[len(result)-1].DSHWorkbenchResume = cap.Tool == "dsh" && r.DSHWorkbenchResume != nil
 		for _, model := range cap.Models {
 			result[len(result)-1].Models = append(result[len(result)-1].Models, domain.ModelOption{ID: model.ID, Name: model.Name, ReasoningEfforts: append([]string{}, model.ReasoningEfforts...), DefaultReasoningEffort: model.DefaultReasoningEffort})
 		}
@@ -202,7 +206,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			if errors.As(err, &remote) && (remote.Status == 401 || remote.Status == 403) {
 				return err
 			}
-		} else if count < r.config.Capacity {
+		} else if count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
 			assignment, clock, err := r.claim(ctx, capabilities)
 			if err != nil {
 				r.report("claim.failed", "", shortDetail(err))

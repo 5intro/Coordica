@@ -1067,3 +1067,24 @@
   `offers/native-chat-restart-occurrence.test.ts`，关注忙时不重发、拒绝及已确认与未确认的呈现。
   采用由稳定回执驱动状态，保留在原任务详情；不采用启动时自动展示、跨会话批量重试或续接后提示。
   两边均只作行为参考。
+
+## C03/C07 — 原配对 Runner 执行工作台 DSH 续接请求（2026-12-05）
+
+- 基于 `5cad88198a5b47aa61cc1f0d2b058caf280d8fff`（#67）。Linux Runner 可显式启用
+  `--dsh-assignment --dsh-workbench-resume`，默认关闭。Owner 授权后须另行点击「在原 Runner 续接」。
+  Center 以原 Task、Run、节点、授权 ID 和映射版本记录 `resume_requested`。只有原配对 Runner、原权限和原本机证据仍有效时，
+  才能执行原有的一次性领取；浏览器请求只登记，不启动进程。已有 CLI 只消费未经工作台排队的授权。
+- 试点在已无普通执行或待确认普通领取的空闲 Runner 上独占执行，不经旧的「恢复执行（新 Run）」入口。
+  同一 Runner 目录在 #66 的发送意图之前持久化占用记录，进程或回执未知时不自动重发。
+  只有原账本证明该进程未启动或进程树已停止，才解除本机容量围栏。重启关闭试点也不能跳过未解决的本机占用。
+  任务的续接结果仍以原 Run 的 Center 回执为准，`resume_pending` 与 `resume_unknown` 保持同任务替换围栏。
+  此片不发送提示词、不复播历史、不换节点、不创建 Run。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）。核对
+  `apps/web/src/components/chat/useComposerResume.ts`、`ComposerPrimaryActions.browser.test.tsx` 和
+  `apps/server/src/orchestration-v2/ProviderTurnStartService.ts` / `.test.ts`。采用固定对象、显式激活和防止重复操作；
+  不采用在续接动作中启动下一轮或发送空消息。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）。核对
+  `src/main/runtime/orchestration/db/worker-dispatch/worker-restart-resume.ts`、
+  `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.ts` 及同目录测试。
+  采用只向原归属发放、先持久化、重复点击只观察原结果的原则；不采用启动时自动开启续接或重送邮件、继续提示。
+  两边仅作行为参考，未复制源码。

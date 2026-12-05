@@ -74,3 +74,21 @@ it('blocks authorization before any read when the original process did not stop'
   expect(screen.queryByRole('button')).toBeNull();
   expect(read).not.toHaveBeenCalled();
 });
+
+it('requests a queued resume only from explicit activation on the opted-in original Runner', async () => {
+  const client = new ApiClient('owner');
+  const authorized = { ...verified, state: 'authorized' };
+  const requested = { ...verified, state: 'resume_requested', workbench: true };
+  vi.spyOn(client, 'read').mockResolvedValueOnce(authorized).mockResolvedValueOnce(requested);
+  const write = vi.spyOn(client, 'write').mockResolvedValue(requested);
+  const node = { ...nodeSnapshot.node, capabilities: nodeSnapshot.node.capabilities?.map((cap) => ({ ...cap, dsh_workbench_resume: true })) ?? [] };
+  render(<Tasks client={client} refresh={vi.fn()} initialId={task.id} snapshot={{ ...centerSnapshot, tasks: [task], runs: [run], nodes: [node] }} />);
+  const active = await screen.findByRole('button', { name: '在原 Runner 续接' });
+  expect(write).not.toHaveBeenCalled();
+  expect(screen.queryByText('原 Runner 终端命令')).toBeNull();
+  fireEvent.click(active);
+  fireEvent.click(active);
+  await screen.findByText('已请求，等待原 Runner 领取');
+  expect(write).toHaveBeenCalledExactlyOnceWith(`${path}/request-execution`, { evidence_id: verified.id, expected_link_revision: 2 });
+  expect(screen.queryByRole('button', { name: '在原 Runner 续接' })).toBeNull();
+});

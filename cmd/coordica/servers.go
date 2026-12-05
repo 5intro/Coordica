@@ -145,8 +145,12 @@ func runRunner(ctx context.Context, args []string) error {
 	console := f.String("console-listen", "", "Machine-local HTTP console address (default 127.0.0.1:8081; off disables)")
 	dshData := f.String("dsh-results-data", "", "Absolute paired DSH experiment directory for the local results API")
 	dshAssignment := f.Bool("dsh-assignment", false, "Use the trusted DSH loopback fixture for this Runner's DSH implementation assignments")
+	dshWorkbench := f.Bool("dsh-workbench-resume", false, "Accept explicit DSH workbench requests on this loopback test Runner")
 	if err := f.Parse(args); err != nil {
 		return err
+	}
+	if *dshWorkbench && !*dshAssignment {
+		return errors.New("DSH workbench resume requires --dsh-assignment")
 	}
 	cfg, err := runner.Load(*dir)
 	if err != nil {
@@ -191,6 +195,11 @@ func runRunner(ctx context.Context, args []string) error {
 	}
 	if *dshAssignment {
 		if err := configureDSHAssignment(ctx, r); err != nil {
+			return err
+		}
+	}
+	if *dshWorkbench {
+		if err := configureDSHWorkbenchResume(r); err != nil {
 			return err
 		}
 	}

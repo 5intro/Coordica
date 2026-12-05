@@ -765,6 +765,9 @@
         "detail": {
           "type": "string"
         },
+        "dsh_workbench_resume": {
+          "type": "boolean"
+        },
         "installed": {
           "type": "boolean"
         },
@@ -2195,6 +2198,9 @@
         },
         "task_id": {
           "type": "string"
+        },
+        "workbench": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -2215,6 +2221,9 @@
           "$ref": "#/$defs/DSHResumeEvidence"
         },
         "execute": {
+          "type": "boolean"
+        },
+        "workbench": {
           "type": "boolean"
         }
       },

@@ -121,7 +121,7 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 // paths never fall through to owner dispatch when new admin operations appear.
 func runnerRoute(r *http.Request) bool {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
-	if r.Method == http.MethodGet && (path == "runner/state" || path == "runner/local-entry") {
+	if r.Method == http.MethodGet && (path == "runner/state" || path == "runner/local-entry" || path == "runner/dsh-resume-request") {
 		return true
 	}
 	if r.Method == http.MethodPost && (path == "runner/register" || path == "runner/claim" || path == "runner/presence" || path == "runner/requirements" || path == "runner/chat-credentials") {
@@ -225,6 +225,8 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			result, err = s.Service.Export(ctx, a)
 		case path == "system/connection":
 			result = s.ConnectionInfo
+		case path == "runner/dsh-resume-request":
+			result, err = s.Service.NextDSHResumeRequest(ctx, a)
 		case path == "runner/state":
 			result, err = s.Service.NodeSnapshot(ctx, a)
 		case path == "runner/local-entry":
@@ -476,6 +478,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.DSHResumeEvidence
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.ReportDSHResumeEvidence(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "dsh-resume-authorizations" && parts[2] == "request-execution":
+		var in domain.DSHResumeDecision
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.RequestDSHResumeExecution(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "dsh-resume-authorizations" && parts[2] == "authorize":
 		var in domain.DSHResumeDecision
