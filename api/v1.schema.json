@@ -2178,6 +2178,86 @@
       ],
       "type": "object"
     },
+    "DSHResumeAuthorization": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/DSHResumeEvidence"
+        },
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "task_id",
+        "evidence",
+        "state"
+      ],
+      "type": "object"
+    },
+    "DSHResumeClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_id": {
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/DSHResumeEvidence"
+        }
+      },
+      "required": [
+        "authorization_id",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "DSHResumeDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_id": {
+          "type": "string"
+        },
+        "expected_link_revision": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "evidence_id",
+        "expected_link_revision"
+      ],
+      "type": "object"
+    },
+    "DSHResumeEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "link_revision": {
+          "type": "integer"
+        },
+        "local_proof_digest": {
+          "type": "string"
+        },
+        "native_session_digest": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/DSHBindingLinkRequest"
+        }
+      },
+      "required": [
+        "link_revision",
+        "scope",
+        "native_session_digest",
+        "local_proof_digest"
+      ],
+      "type": "object"
+    },
     "Decision": {
       "additionalProperties": false,
       "properties": {

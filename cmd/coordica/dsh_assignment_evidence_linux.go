@@ -35,39 +35,33 @@ func dshAssignmentEvidenceCommand(ctx context.Context, args []string) error {
 	data := flags.String("paired-runner-data", "", "Absolute Runner directory used by --dsh-assignment")
 	runID := flags.String("run", "", "Original Center Run ID")
 	stage := flags.Bool("stage-correction", false, "Propose the verified Binding for the Owner to confirm")
+	report := flags.Bool("report-resume-evidence", false, "Report the verified original identity for Owner authorization")
+	claim := flags.Bool("claim-resume-authorization", false, "Record a one-time claim without opening the native session")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || !filepath.IsAbs(*data) {
+	if flags.NArg() != 0 || !filepath.IsAbs(*data) || *stage && (*report || *claim) || *report && *claim {
 		return runtime.ErrInvalid
 	}
-	state, err := assignedDSHState(*data, *runID)
-	if err != nil {
-		return err
-	}
-	pair, api, err := loadDshPair(*data)
-	if err != nil {
-		return err
-	}
-	if err := pair.verify(ctx, api); err != nil {
-		return err
-	}
-	host, digest, err := readAssignedDSHHost(*data)
-	if err != nil {
-		return err
-	}
-	read, stop := context.WithTimeout(ctx, 5*time.Second)
+	read, stop := context.WithTimeout(ctx, 10*time.Second)
 	defer stop()
-	origin, binding, count, err := readAssignedDSHProof(read, *data, state, *runID, host, digest, pair)
+	api, proof, err := loadDSHAssignmentProof(read, *data, *runID)
 	if err != nil {
 		return err
 	}
-	view, err := assignmentEvidenceFromCenter(read, api, origin, binding, count)
+	view, err := assignmentEvidenceFromCenter(read, api, proof)
 	if err != nil {
 		return err
+	}
+	if *report || *claim {
+		record, err := dshResumeAuthorizationCommand(read, api, *data, view, proof, *claim)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(record)
 	}
 	if *stage {
-		view, err = stageDSHAssignmentCorrection(read, api, view, binding.NativeID.Value)
+		view, err = stageDSHAssignmentCorrection(read, api, view, proof.Binding.NativeID.Value)
 		if err != nil {
 			return err
 		}
@@ -101,57 +95,79 @@ func stageDSHAssignmentCorrection(ctx context.Context, api *apiclient.Client, vi
 	return view, nil
 }
 
+func loadDSHAssignmentProof(ctx context.Context, data, runID string) (*apiclient.Client, runtime.DSHAssignmentProof, error) {
+	state, err := assignedDSHState(data, runID)
+	if err != nil {
+		return nil, runtime.DSHAssignmentProof{}, err
+	}
+	pair, api, err := loadDshPair(data)
+	if err != nil {
+		return nil, runtime.DSHAssignmentProof{}, err
+	}
+	if err := pair.verify(ctx, api); err != nil {
+		return nil, runtime.DSHAssignmentProof{}, err
+	}
+	host, digest, err := readAssignedDSHHost(data)
+	if err != nil {
+		return nil, runtime.DSHAssignmentProof{}, err
+	}
+	proof, err := readAssignedDSHProof(ctx, data, state, runID, host, digest, pair)
+	return api, proof, err
+}
+
 func readAssignedDSHProof(ctx context.Context, data, state, runID string, host dshRuntimeHost, digest string, pair dshPair,
-) (runtime.DSHAssignmentOrigin, runtime.Binding, int, error) {
-	var absent runtime.DSHAssignmentOrigin
+) (runtime.DSHAssignmentProof, error) {
 	if err := checkDshRuntimeDB(state); err != nil {
-		return absent, runtime.Binding{}, 0, err
+		return runtime.DSHAssignmentProof{}, err
 	}
 	access, err := readDshRuntimeAccess(state, digest)
 	if err != nil {
-		return absent, runtime.Binding{}, 0, err
+		return runtime.DSHAssignmentProof{}, err
 	}
 	db, err := store.OpenReadOnly(ctx, filepath.Join(state, "runtime.db"))
 	if err != nil {
-		return absent, runtime.Binding{}, 0, err
+		return runtime.DSHAssignmentProof{}, err
 	}
 	credential := runtime.Credential{PrincipalID: dshPrincipal, Token: access.Token}
-	origin, binding, turns, err := runtime.New(db).ReadDSHAssignmentEvidence(ctx, credential, access.BindingID)
+	proof, err := runtime.New(db).ReadDSHAssignmentEvidence(ctx, credential, access.BindingID)
 	if err := errors.Join(err, db.Close()); err != nil {
-		return absent, runtime.Binding{}, 0, err
+		return runtime.DSHAssignmentProof{}, err
 	}
+	origin, binding := proof.Origin, proof.Binding
 	if origin.RunID != runID || origin.NodeID != pair.node || origin.TrustScope != pair.authority ||
 		binding.Config.InstanceConfigRef != "dsh-host:"+digest || binding.Config.Target.WorkspaceRef != "dsh-host:"+digest {
-		return absent, runtime.Binding{}, 0, runtime.ErrConflict
+		return runtime.DSHAssignmentProof{}, runtime.ErrConflict
 	}
 	// Reuses the exact physical workspace, state, executable and authority
 	// checks from the native port. With an existing ResumeScope it opens
 	// no process and creates no replacement files or storage.
 	port, err := runtimedsh.New(ctx, binding.Config, assignedDSHNative(host, runner.AssignmentWorkspace(data, runID), state))
 	if err != nil {
-		return absent, runtime.Binding{}, 0, err
+		return runtime.DSHAssignmentProof{}, err
 	}
 	if err := port.Close(); err != nil {
-		return absent, runtime.Binding{}, 0, err
+		return runtime.DSHAssignmentProof{}, err
 	}
-	return origin, binding, turns, nil
+	return proof, nil
 }
 
-func assignmentEvidenceFromCenter(ctx context.Context, api *apiclient.Client, origin runtime.DSHAssignmentOrigin,
-	binding runtime.Binding, count int,
-) (dshAssignmentEvidenceView, error) {
+func assignmentEvidenceFromCenter(ctx context.Context, api *apiclient.Client, proof runtime.DSHAssignmentProof) (dshAssignmentEvidenceView, error) {
+	origin, binding := proof.Origin, proof.Binding
 	current, err := readDSHCenterAssignment(ctx, api, origin.RunID)
 	if err != nil {
 		return dshAssignmentEvidenceView{}, err
 	}
 	task, run := current.Task, current.Run
+	if run.SessionID == "" {
+		return dshAssignmentEvidenceView{}, errors.New("Center lacks the original native session receipt")
+	}
 	if !matchesDSHCenterAssignment(current, origin) || task.HoldReason != "human_decision" || task.CurrentCandidateID != "" ||
 		run.Version <= origin.RunVersion || run.State != "stopped" || !run.Quiescent || run.FinishedAt == nil ||
 		run.SessionID != binding.NativeID.Value {
 		return dshAssignmentEvidenceView{}, runtime.ErrConflict
 	}
 	view := dshAssignmentEvidenceView{
-		TaskID: task.ID, Turns: count, Status: "awaiting_owner_link",
+		TaskID: task.ID, Turns: proof.CompletedTurns, Status: "awaiting_owner_link",
 		Scope: domain.DSHBindingLinkRequest{RunID: run.ID, NodeID: run.NodeID, RunGeneration: run.Generation,
 			TaskVersion: task.Version, RunVersion: run.Version, BindingID: binding.ID,
 			BindingVersion: binding.Version, BindingGeneration: binding.Generation},

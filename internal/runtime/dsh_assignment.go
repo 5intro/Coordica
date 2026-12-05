@@ -72,15 +72,20 @@ func assignmentBindingScope(origin DSHAssignmentOrigin, binding Binding) bool {
 		resumableBindingConfig(binding.Config)
 }
 
-// ReadDSHAssignmentEvidence derives a local candidate from the recorded
-// claim and verified ledger receipts. This is not a native continuation grant.
-func (l *Ledger) ReadDSHAssignmentEvidence(ctx context.Context, credential Credential, bindingID string) (DSHAssignmentOrigin, Binding, int, error) {
+// DSHAssignmentProof pins the original assignment and verified local ledger facts.
+type DSHAssignmentProof struct {
+	Origin         DSHAssignmentOrigin
+	Binding        Binding
+	CompletedTurns int
+	Digest         string
+}
+
+// ReadDSHAssignmentEvidence reads stop and turn evidence in one ledger snapshot.
+func (l *Ledger) ReadDSHAssignmentEvidence(ctx context.Context, credential Credential, bindingID string) (DSHAssignmentProof, error) {
 	if l == nil || l.db == nil || !identifier(bindingID, 128) {
-		return DSHAssignmentOrigin{}, Binding{}, 0, ErrInvalid
+		return DSHAssignmentProof{}, ErrInvalid
 	}
-	var evidence dshAssignmentEvidence
-	var verified Binding
-	var count int
+	var proof DSHAssignmentProof
 	err := l.db.View(ctx, func(tx *store.Tx) error {
 		grant, err := authorize(tx, credential, Read)
 		if err != nil {
@@ -93,6 +98,7 @@ func (l *Ledger) ReadDSHAssignmentEvidence(ctx context.Context, credential Crede
 		if err := liveBinding(grant, task, run); err != nil {
 			return err
 		}
+		var evidence dshAssignmentEvidence
 		if err := tx.Get(kindDSHAssignment, bindingID, &evidence); err != nil {
 			return err
 		}
@@ -116,12 +122,21 @@ func (l *Ledger) ReadDSHAssignmentEvidence(ctx context.Context, credential Crede
 		if err != nil || len(turns) != 1 {
 			return errors.Join(ErrConflict, err)
 		}
-		count = len(turns)
-		verified = binding
+		var release BindingCommand
+		if err := tx.Get(kindBindingCommand, binding.CommandID, &release); err != nil {
+			return err
+		}
+		material := struct {
+			Origin  DSHAssignmentOrigin
+			Binding Binding
+			Release BindingCommand
+			Turn    TurnResult
+		}{evidence.Origin, binding, release, turns[0]}
+		proof = DSHAssignmentProof{Origin: evidence.Origin, Binding: binding, CompletedTurns: len(turns), Digest: digest(material)}
 		return nil
 	})
 	if err != nil {
-		return DSHAssignmentOrigin{}, Binding{}, 0, err
+		return DSHAssignmentProof{}, err
 	}
-	return evidence.Origin, verified, count, nil
+	return proof, nil
 }

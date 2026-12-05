@@ -1,0 +1,99 @@
+//go:build linux
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"coordica/internal/apiclient"
+	"coordica/internal/app"
+	"coordica/internal/domain"
+	"coordica/internal/runtime"
+)
+
+func dshResumeAuthorizationCommand(ctx context.Context, api *apiclient.Client, data string, view dshAssignmentEvidenceView,
+	proof runtime.DSHAssignmentProof, claim bool,
+) (domain.DSHResumeAuthorization, error) {
+	evidence, err := dshResumeEvidence(view, proof)
+	if err != nil {
+		return domain.DSHResumeAuthorization{}, err
+	}
+	path := "/api/v1/runs/" + view.Scope.RunID + "/dsh-resume-"
+	if !claim {
+		record, err := requestDSHResumeAuthorization(ctx, api, "POST", path+"evidence", app.ID("dsh_resume_report_"), evidence)
+		if err == nil && !matchesDSHResumeAuthorization(record, view.TaskID, evidence, domain.DSHResumeEvidenceVerified) {
+			err = runtime.ErrConflict
+		}
+		return record, err
+	}
+
+	record, err := requestDSHResumeAuthorization(ctx, api, "GET", path+"authorization", "", nil)
+	if err != nil {
+		return domain.DSHResumeAuthorization{}, err
+	}
+	if !matchesDSHResumeAuthorization(record, view.TaskID, evidence, domain.DSHResumeAuthorized) {
+		return domain.DSHResumeAuthorization{}, errors.New("DSH resume requires unused Owner authorization for this local proof")
+	}
+	request := domain.DSHResumeClaim{AuthorizationID: record.ID, Evidence: evidence}
+	claimed, err := requestDSHResumeAuthorization(ctx, api, "POST", path+"claim", app.ID("dsh_resume_claim_"), request)
+	if err != nil {
+		return domain.DSHResumeAuthorization{}, err
+	}
+	if claimed.ID != record.ID || !matchesDSHResumeAuthorization(claimed, view.TaskID, evidence, domain.DSHResumeClaimed) {
+		return domain.DSHResumeAuthorization{}, runtime.ErrConflict
+	}
+	if err := recheckDSHResumeClaim(ctx, data, claimed); err != nil {
+		return domain.DSHResumeAuthorization{}, fmt.Errorf("DSH claim recorded but assignment or local proof could not be revalidated: %w", err)
+	}
+	return claimed, nil
+}
+
+func dshResumeEvidence(view dshAssignmentEvidenceView, proof runtime.DSHAssignmentProof) (domain.DSHResumeEvidence, error) {
+	if view.Status != "evidence_matches_link" || view.LinkRevision < 1 || view.CorrectionID != "" {
+		return domain.DSHResumeEvidence{}, errors.New("DSH resume requires the original Runner proof to match the current link")
+	}
+	return domain.DSHResumeEvidence{LinkRevision: view.LinkRevision, Scope: view.Scope,
+		NativeSessionDigest: app.Hash(proof.Binding.NativeID.Value), LocalProofDigest: proof.Digest}, nil
+}
+
+func recheckDSHResumeClaim(ctx context.Context, data string, claimed domain.DSHResumeAuthorization) error {
+	runID := claimed.Evidence.Scope.RunID
+	api, proof, err := loadDSHAssignmentProof(ctx, data, runID)
+	if err != nil {
+		return err
+	}
+	view, err := assignmentEvidenceFromCenter(ctx, api, proof)
+	if err != nil {
+		return err
+	}
+	evidence, err := dshResumeEvidence(view, proof)
+	if err != nil {
+		return err
+	}
+	if !matchesDSHResumeAuthorization(claimed, view.TaskID, evidence, domain.DSHResumeClaimed) {
+		return runtime.ErrConflict
+	}
+	current, err := requestDSHResumeAuthorization(ctx, api, "GET", "/api/v1/runs/"+runID+"/dsh-resume-authorization", "", nil)
+	if err == nil && current != claimed {
+		err = runtime.ErrConflict
+	}
+	return err
+}
+
+func matchesDSHResumeAuthorization(record domain.DSHResumeAuthorization, taskID string, evidence domain.DSHResumeEvidence, state string) bool {
+	return record.ID != "" && record.TaskID == taskID && record.Evidence == evidence && record.State == state
+}
+
+func requestDSHResumeAuthorization(ctx context.Context, api *apiclient.Client, method, path, key string,
+	input any,
+) (domain.DSHResumeAuthorization, error) {
+	var record domain.DSHResumeAuthorization
+	raw, err := api.Do(ctx, method, path, key, input)
+	if err == nil {
+		err = json.Unmarshal(raw, &record)
+	}
+	return record, err
+}
