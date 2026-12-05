@@ -90,9 +90,11 @@ git diff --exit-code
 go build -buildvcs=true -trimpath -o bin/ ./cmd/coordica
 ```
 
-在 macOS arm64 运行 `python3 scripts/verify_ci_build.py --commit 54206fc5eca08aa1d4c7f24768f3c855592c8b8d --platform darwin-arm64`，在 Linux x64 将平台改为 `linux-amd64`。Windows x64 使用 `py -3 scripts/verify_ci_build.py --commit 54206fc5eca08aa1d4c7f24768f3c855592c8b8d --platform windows-amd64`。该检查读取刚构建的二进制，核对平台、源码提交和 CLI 入口，并输出该文件的 SHA-256。若有获准的本地归档，另核对归档的 SHA-256。团队转交自行构建的二进制时，使用该次构建的摘要。
+在 macOS arm64 运行 `python3 scripts/verify_ci_build.py --commit 54206fc5eca08aa1d4c7f24768f3c855592c8b8d --platform darwin-arm64`，在 Linux x64 将平台改为 `linux-amd64`。Windows x64 使用 `py -3 scripts/verify_ci_build.py --commit 54206fc5eca08aa1d4c7f24768f3c855592c8b8d --platform windows-amd64`。该检查读取刚构建的二进制，核对平台、源码提交和 CLI 入口，并输出该文件的 SHA-256。记录本次自建二进制的摘要；收到获准的交付归档时，分别与交接记录核对归档及其解包二进制的摘要。独立构建只需核对固定提交、平台和该次构建的记录，不要求与另一份制品逐字节相同。
 
 先进入构建后的 `bin` 目录，按下一节用新数据目录启动。退出首次预览后，按[固定提交的独立样例](https://github.com/5intro/Coordica/blob/54206fc5eca08aa1d4c7f24768f3c855592c8b8d/examples/acceptance/README.md)完成配对、首单、结果读回和暂停回退。Linux 的合成 Codex 样例可用 `python3 examples/acceptance/tools/local-center-runner.py --coordica <构建后二进制的绝对路径> --codex-pilot` 复验，无需模型账号。Win/macOS 队友需在各自机器另验安装、私网配对和结果回传。
+
+手工首单由队友在已配对 Runner 的本机页面 `http://127.0.0.1:8081` 提交需求，Owner 在 Center 需求池核对同一需求 ID 和来源节点。样例 `task.json` 的 `tool` 默认是 `dsh`，离线脚本会为合成验收选择 Codex。手工建草稿时在「实现工具」明确选 `codex`，在「Codex 内测执行主机」选这次授权的 Runner。批准前在「Agent 管理」核对该节点上生效的 Codex 模型和思考强度，确认它们和可用节点都符合本次试用授权后，再点「批准执行」。
 
 ### 2. 快速启动本地控制台
 
