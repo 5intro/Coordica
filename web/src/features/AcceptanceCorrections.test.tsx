@@ -22,6 +22,39 @@ const stoppedRun = { ...localRun, state: 'succeeded', base: 'base', head: 'head'
 const recoverTask = { ...localTask, version: 9, state: 'awaiting_integration', current_run_id: '', current_candidate_id: candidate.id, hold_reason: 'human_decision' };
 const recovery: Snapshot = { ...centerSnapshot, tasks: [recoverTask], runs: [stoppedRun], candidates: [{ ...candidate, preparation_stopped: true }] };
 
+it('puts the full draft contract and its assigned node before approval and submits the current version on click', async () => {
+  const node = nodeSnapshot.node;
+  const draft = { ...localTask, state: 'draft', tool: 'codex', current_run_id: '', approved_version: 0,
+    codex_pilot_node_id: node.id, version: 7 };
+  const write = vi.spyOn(client, 'write').mockResolvedValue({});
+  render(<Tasks snapshot={{ ...centerSnapshot, tasks: [draft], nodes: [node], runs: [] }} client={client} refresh={refresh} />);
+  const region = screen.getByRole('region', { name: '批准前核对' });
+  const evidence = within(region);
+  const approve = screen.getByRole('button', { name: '批准执行' });
+  expect(region.compareDocumentPosition(approve)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  for (const text of [draft.description, draft.acceptance, 'src/**', `指定 Runner · ${node.name}`]) {
+    expect(evidence.getByText(text)).toBeTruthy();
+  }
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.click(approve);
+  await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith('/tasks/task_local/approve', { expected_version: 7 }));
+});
+
+it('keeps the full long contract available before approval for an unassigned draft', () => {
+  const description = '保留完整目标和非目标。'.repeat(50);
+  const acceptance = '可逐项执行的验收条件。\n'.repeat(6).trimEnd();
+  const draft = { ...localTask, state: 'draft', current_run_id: '', approved_version: 0, description, acceptance };
+  render(<Tasks snapshot={{ ...centerSnapshot, tasks: [draft], runs: [] }} client={client} refresh={refresh} />);
+  const region = within(screen.getByRole('region', { name: '批准前核对' }));
+  expect(region.getByText('未指定 Runner，按现有规则分配')).toBeTruthy();
+  for (const [label, text] of [['查看完整目标与非目标', description], ['查看完整验收', acceptance]]) {
+    const disclosure = region.getByText(label).closest('details');
+    expect(disclosure?.open).toBe(false);
+    expect(disclosure?.querySelector('.preserve-lines')?.textContent).toBe(text);
+  }
+  expect(region.getByText('src/**')).toBeTruthy();
+});
+
 it('counts verified as completed, excludes cancellation from progress, and ends linked requirement activity', () => {
   const state = { ...centerSnapshot, tasks: [verified, { ...localTask, id: 'cancelled', state: 'cancelled' }], requirements: [requirement] };
   const view = render(<Overview snapshot={state} navigate={vi.fn()} />);
