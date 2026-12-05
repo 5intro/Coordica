@@ -98,45 +98,49 @@ func (l *Ledger) ReadDSHAssignmentEvidence(ctx context.Context, credential Crede
 		if err := liveBinding(grant, task, run); err != nil {
 			return err
 		}
-		var evidence dshAssignmentEvidence
-		if err := tx.Get(kindDSHAssignment, bindingID, &evidence); err != nil {
-			return err
-		}
-		if evidence.BindingID != binding.ID || !assignmentBindingScope(evidence.Origin, binding) || binding.Generation != 1 {
-			return ErrConflict
-		}
-		if binding.State == "unknown" || binding.State == "resuming" {
-			return ErrOutcomeUnknown
-		}
-		if !validNative(binding.NativeID, "dsh") {
-			return ErrConflict
-		}
-		var owner string
-		if err := tx.Get(kindBindingNative, bindingNativeKey(binding.Config, binding.NativeID), &owner); err != nil || owner != binding.ID {
-			return errors.Join(ErrConflict, err)
-		}
-		if err := canClaimResume(tx, binding, run, BindingRequest{ExpectedVersion: binding.Version, Generation: binding.Generation}); err != nil {
-			return err
-		}
-		turns, err := readDshTurnResults(tx, binding)
-		if err != nil || len(turns) != 1 {
-			return errors.Join(ErrConflict, err)
-		}
-		var release BindingCommand
-		if err := tx.Get(kindBindingCommand, binding.CommandID, &release); err != nil {
-			return err
-		}
-		material := struct {
-			Origin  DSHAssignmentOrigin
-			Binding Binding
-			Release BindingCommand
-			Turn    TurnResult
-		}{evidence.Origin, binding, release, turns[0]}
-		proof = DSHAssignmentProof{Origin: evidence.Origin, Binding: binding, CompletedTurns: len(turns), Digest: digest(material)}
-		return nil
+		proof, err = dshAssignmentProof(tx, binding, run)
+		return err
 	})
 	if err != nil {
 		return DSHAssignmentProof{}, err
 	}
 	return proof, nil
+}
+
+func dshAssignmentProof(tx *store.Tx, binding Binding, run Run) (DSHAssignmentProof, error) {
+	var evidence dshAssignmentEvidence
+	if err := tx.Get(kindDSHAssignment, binding.ID, &evidence); err != nil {
+		return DSHAssignmentProof{}, err
+	}
+	if evidence.BindingID != binding.ID || !assignmentBindingScope(evidence.Origin, binding) || binding.Generation != 1 {
+		return DSHAssignmentProof{}, ErrConflict
+	}
+	if binding.State == "unknown" || binding.State == "resuming" {
+		return DSHAssignmentProof{}, ErrOutcomeUnknown
+	}
+	if !validNative(binding.NativeID, "dsh") {
+		return DSHAssignmentProof{}, ErrConflict
+	}
+	var owner string
+	if err := tx.Get(kindBindingNative, bindingNativeKey(binding.Config, binding.NativeID), &owner); err != nil || owner != binding.ID {
+		return DSHAssignmentProof{}, errors.Join(ErrConflict, err)
+	}
+	if err := canClaimResume(tx, binding, run, BindingRequest{ExpectedVersion: binding.Version, Generation: binding.Generation}); err != nil {
+		return DSHAssignmentProof{}, err
+	}
+	turns, err := readDshTurnResults(tx, binding)
+	if err != nil || len(turns) != 1 {
+		return DSHAssignmentProof{}, errors.Join(ErrConflict, err)
+	}
+	var release BindingCommand
+	if err := tx.Get(kindBindingCommand, binding.CommandID, &release); err != nil {
+		return DSHAssignmentProof{}, err
+	}
+	material := struct {
+		Origin  DSHAssignmentOrigin
+		Binding Binding
+		Release BindingCommand
+		Turn    TurnResult
+	}{evidence.Origin, binding, release, turns[0]}
+	return DSHAssignmentProof{Origin: evidence.Origin, Binding: binding, CompletedTurns: len(turns), Digest: digest(material)}, nil
 }

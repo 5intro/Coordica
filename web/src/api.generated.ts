@@ -1031,10 +1031,21 @@ export interface DSHResumeAuthorization {
   task_id: string;
   evidence: DSHResumeEvidence;
   state: string;
+  result?: DSHResumeResult;
 }
 export interface DSHResumeClaim {
   authorization_id: string;
   evidence: DSHResumeEvidence;
+  execute?: boolean;
+}
+export interface DSHResumeResult {
+  state: string;
+  command_id?: string;
+  release_id?: string;
+}
+export interface DSHResumeSettlement {
+  authorization_id: string;
+  result: DSHResumeResult;
 }
 export interface DSHResumeDecision {
   evidence_id: string;

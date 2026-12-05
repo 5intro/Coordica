@@ -2,6 +2,7 @@ package runtimedsh
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -36,6 +37,7 @@ const (
 // external host is responsible for enforcing process and network isolation.
 type LocalConfig struct {
 	Executable, Workspace, StateRoot, LoopbackURL string
+	BeforeResume                                  func(context.Context) error
 }
 
 type pathIdentity struct {

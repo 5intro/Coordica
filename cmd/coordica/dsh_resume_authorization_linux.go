@@ -30,23 +30,38 @@ func dshResumeAuthorizationCommand(ctx context.Context, api *apiclient.Client, d
 		return record, err
 	}
 
+	claimed, err := claimDSHResumeAuthorization(ctx, api, view.TaskID, evidence, false)
+	if err != nil {
+		return domain.DSHResumeAuthorization{}, err
+	}
+	if err := recheckDSHResumeClaim(ctx, data, claimed); err != nil {
+		return domain.DSHResumeAuthorization{}, fmt.Errorf("DSH claim recorded but assignment or local proof could not be revalidated: %w", err)
+	}
+	return claimed, nil
+}
+
+func claimDSHResumeAuthorization(ctx context.Context, api *apiclient.Client, taskID string,
+	evidence domain.DSHResumeEvidence, execute bool,
+) (domain.DSHResumeAuthorization, error) {
+	path := "/api/v1/runs/" + evidence.Scope.RunID + "/dsh-resume-"
 	record, err := requestDSHResumeAuthorization(ctx, api, "GET", path+"authorization", "", nil)
 	if err != nil {
 		return domain.DSHResumeAuthorization{}, err
 	}
-	if !matchesDSHResumeAuthorization(record, view.TaskID, evidence, domain.DSHResumeAuthorized) {
+	if !matchesDSHResumeAuthorization(record, taskID, evidence, domain.DSHResumeAuthorized) {
 		return domain.DSHResumeAuthorization{}, errors.New("DSH resume requires unused Owner authorization for this local proof")
 	}
-	request := domain.DSHResumeClaim{AuthorizationID: record.ID, Evidence: evidence}
+	request := domain.DSHResumeClaim{AuthorizationID: record.ID, Evidence: evidence, Execute: execute}
 	claimed, err := requestDSHResumeAuthorization(ctx, api, "POST", path+"claim", app.ID("dsh_resume_claim_"), request)
 	if err != nil {
 		return domain.DSHResumeAuthorization{}, err
 	}
-	if claimed.ID != record.ID || !matchesDSHResumeAuthorization(claimed, view.TaskID, evidence, domain.DSHResumeClaimed) {
-		return domain.DSHResumeAuthorization{}, runtime.ErrConflict
+	state := domain.DSHResumeClaimed
+	if execute {
+		state = domain.DSHResumeDispatchPending
 	}
-	if err := recheckDSHResumeClaim(ctx, data, claimed); err != nil {
-		return domain.DSHResumeAuthorization{}, fmt.Errorf("DSH claim recorded but assignment or local proof could not be revalidated: %w", err)
+	if claimed.ID != record.ID || !matchesDSHResumeAuthorization(claimed, taskID, evidence, state) {
+		return domain.DSHResumeAuthorization{}, runtime.ErrConflict
 	}
 	return claimed, nil
 }
@@ -73,7 +88,7 @@ func recheckDSHResumeClaim(ctx context.Context, data string, claimed domain.DSHR
 	if err != nil {
 		return err
 	}
-	if !matchesDSHResumeAuthorization(claimed, view.TaskID, evidence, domain.DSHResumeClaimed) {
+	if !matchesDSHResumeAuthorization(claimed, view.TaskID, evidence, claimed.State) {
 		return runtime.ErrConflict
 	}
 	current, err := requestDSHResumeAuthorization(ctx, api, "GET", "/api/v1/runs/"+runID+"/dsh-resume-authorization", "", nil)

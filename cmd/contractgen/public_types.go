@@ -135,6 +135,8 @@ func publicRuntimeTypes() []any {
 		domain.DSHBindingLinkCorrectionConfirm{},
 		domain.DSHResumeAuthorization{},
 		domain.DSHResumeClaim{},
+		domain.DSHResumeResult{},
+		domain.DSHResumeSettlement{},
 		domain.DSHResumeDecision{},
 		domain.DSHResumeEvidence{},
 		domain.Review{},

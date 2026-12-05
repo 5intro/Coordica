@@ -26,9 +26,10 @@ type Port struct {
 	config   runtime.BindingConfig
 	native   launchConfig
 
-	mu     sync.Mutex
-	slot   *bindingSlot
-	closed bool
+	mu           sync.Mutex
+	slot         *bindingSlot
+	closed       bool
+	beforeResume func(context.Context) error
 }
 
 type bindingSlot struct {
@@ -65,7 +66,7 @@ func New(lifetime context.Context, config runtime.BindingConfig, native LocalCon
 	if err != nil {
 		return nil, err
 	}
-	return &Port{lifetime: lifetime, config: config, native: launch}, nil
+	return &Port{lifetime: lifetime, config: config, native: launch, beforeResume: native.BeforeResume}, nil
 }
 
 // Config returns the measured configuration to bind in the durable ledger.
@@ -126,6 +127,14 @@ func (p *Port) open(ctx context.Context, call runtime.NativeCreate, id runtime.N
 	// the native session request as well as before starting the child.
 	if err := p.native.verify(); err != nil {
 		return notSent, err
+	}
+	if slot.requested != (runtime.NativeSessionID{}) && p.beforeResume != nil {
+		if err := p.beforeResume(ctx); err != nil {
+			return notSent, err
+		}
+		if err := p.native.verify(); err != nil {
+			return notSent, err
+		}
 	}
 	return p.openSession(ctx, slot)
 }

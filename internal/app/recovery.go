@@ -252,6 +252,10 @@ func (s *Service) ProjectBudget(ctx context.Context, a Actor, key string, req do
 }
 
 func requireQuiescence(tx *store.Tx, taskID string) error {
+	return requireQuiescenceExceptDSHResume(tx, taskID, "")
+}
+
+func requireQuiescenceExceptDSHResume(tx *store.Tx, taskID, resumeRunID string) error {
 	runs, e := store.List[domain.Run](tx, "run")
 	if e != nil {
 		return e
@@ -261,7 +265,7 @@ func requireQuiescence(tx *store.Tx, taskID string) error {
 			return domain.Fail("conflict", "旧执行尚未确认停止")
 		}
 	}
-	return nil
+	return requireDSHResumeQuiescence(tx, taskID, resumeRunID)
 }
 
 // Old budget holds did not record which allowance caused them. Do not infer an

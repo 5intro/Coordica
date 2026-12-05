@@ -9,19 +9,23 @@ type DSHResumeEvidence struct {
 	LocalProofDigest    string                `json:"local_proof_digest"`
 }
 
-// DSHResumeAuthorization is a Center record. Its claim is not consumed by
-// scheduling or a native command in this slice.
+// DSHResumeAuthorization is scoped to one original Center Run and one local Binding.
 type DSHResumeAuthorization struct {
 	ID       string            `json:"id"`
 	TaskID   string            `json:"task_id"`
 	Evidence DSHResumeEvidence `json:"evidence"`
 	State    string            `json:"state"`
+	Result   DSHResumeResult   `json:"result,omitzero"`
 }
 
 const (
 	DSHResumeEvidenceVerified = "evidence_verified"
 	DSHResumeAuthorized       = "authorized"
 	DSHResumeClaimed          = "claim_recorded"
+	DSHResumeDispatchPending  = "resume_pending"
+	DSHResumeConfirmed        = "resume_confirmed"
+	DSHResumeNotSent          = "resume_not_sent"
+	DSHResumeUnknown          = "resume_unknown"
 )
 
 type DSHResumeDecision struct {
@@ -32,4 +36,18 @@ type DSHResumeDecision struct {
 type DSHResumeClaim struct {
 	AuthorizationID string            `json:"authorization_id"`
 	Evidence        DSHResumeEvidence `json:"evidence"`
+	Execute         bool              `json:"execute,omitempty"`
+}
+
+// DSHResumeResult describes the original paired Runner's durable observation.
+// A confirmed operation includes the release of the resumed process.
+type DSHResumeResult struct {
+	State     string `json:"state"`
+	CommandID string `json:"command_id,omitempty"`
+	ReleaseID string `json:"release_id,omitempty"`
+}
+
+type DSHResumeSettlement struct {
+	AuthorizationID string          `json:"authorization_id"`
+	Result          DSHResumeResult `json:"result"`
 }

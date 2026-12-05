@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"strings"
 	"time"
 
 	"coordica/internal/store"
@@ -13,6 +14,10 @@ import (
 // provider target comes from the durable binding. A retry can inspect the
 // ledger but cannot issue another request using the old release receipt.
 func (p *BindingProducer) Resume(ctx context.Context, credential Credential, request BindingRequest) (Binding, error) {
+	return p.resume(ctx, credential, request, nil)
+}
+
+func (p *BindingProducer) resume(ctx context.Context, credential Credential, request BindingRequest, assigned *DSHAssignedResume) (Binding, error) {
 	if p == nil || ctx == nil || !identifier(request.BindingID, 128) || request.ExpectedVersion <= 0 || request.Generation <= 0 {
 		return Binding{}, ErrInvalid
 	}
@@ -23,7 +28,7 @@ func (p *BindingProducer) Resume(ctx context.Context, credential Credential, req
 	if err := ctx.Err(); err != nil {
 		return Binding{}, err
 	}
-	binding, claim, runVersion, err := p.claimResume(ctx, credential, request)
+	binding, claim, runVersion, err := p.claimResume(ctx, credential, request, assigned)
 	if err != nil {
 		return Binding{}, err
 	}
@@ -79,7 +84,9 @@ func (p *BindingProducer) resumeBinding(tx *store.Tx, grant Grant, id string) (B
 	return binding, run, nil
 }
 
-func (p *BindingProducer) claimResume(ctx context.Context, credential Credential, request BindingRequest) (Binding, BindingCommand, int64, error) {
+func (p *BindingProducer) claimResume(ctx context.Context, credential Credential, request BindingRequest,
+	assigned *DSHAssignedResume,
+) (Binding, BindingCommand, int64, error) {
 	commandID, err := freshID("command")
 	if err != nil {
 		return Binding{}, BindingCommand{}, 0, err
@@ -92,7 +99,14 @@ func (p *BindingProducer) claimResume(ctx context.Context, credential Credential
 			binding, run, err = p.resumeBinding(tx, grant, request.BindingID)
 			return err
 		}, func(tx *store.Tx, _ Grant) (Binding, string, bool, error) {
-			if err := canClaimResume(tx, binding, run, request); err != nil {
+			if (assigned != nil) != strings.HasPrefix(binding.Config.ProfileRef, "assigned-dsh-loopback-v1:") {
+				return Binding{}, "", false, ErrForbidden
+			}
+			if assigned == nil {
+				if err := canClaimResume(tx, binding, run, request); err != nil {
+					return Binding{}, "", false, err
+				}
+			} else if err := claimDSHAssignedResume(tx, binding, run, request, *assigned, commandID); err != nil {
 				return Binding{}, "", false, err
 			}
 			if binding.OwnerID == p.owner {

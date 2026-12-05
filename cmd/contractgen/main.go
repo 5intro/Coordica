@@ -46,7 +46,7 @@ func main() {
 			if parts[0] == "-" {
 				continue
 			}
-			optional := len(parts) > 1 && parts[1] == "omitempty" || t == reflect.TypeOf(domain.Project{}) && parts[0] == "total_budget_seconds"
+			optional := len(parts) > 1 && (parts[1] == "omitempty" || parts[1] == "omitzero") || t == reflect.TypeOf(domain.Project{}) && parts[0] == "total_budget_seconds"
 			suffix := ""
 			if optional {
 				suffix = "?"

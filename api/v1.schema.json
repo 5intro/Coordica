@@ -2187,6 +2187,9 @@
         "id": {
           "type": "string"
         },
+        "result": {
+          "$ref": "#/$defs/DSHResumeResult"
+        },
         "state": {
           "type": "string"
         },
@@ -2210,6 +2213,9 @@
         },
         "evidence": {
           "$ref": "#/$defs/DSHResumeEvidence"
+        },
+        "execute": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -2255,6 +2261,40 @@
         "scope",
         "native_session_digest",
         "local_proof_digest"
+      ],
+      "type": "object"
+    },
+    "DSHResumeResult": {
+      "additionalProperties": false,
+      "properties": {
+        "command_id": {
+          "type": "string"
+        },
+        "release_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "DSHResumeSettlement": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_id": {
+          "type": "string"
+        },
+        "result": {
+          "$ref": "#/$defs/DSHResumeResult"
+        }
+      },
+      "required": [
+        "authorization_id",
+        "result"
       ],
       "type": "object"
     },
