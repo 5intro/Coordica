@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 
@@ -130,6 +131,13 @@ func checkPendingDSHCorrection(tx *store.Tx, link domain.DSHBindingLink, expecte
 	}
 	if link.Status != domain.DSHBindingLinkPending || link.Revision >= math.MaxInt64 {
 		return domain.Fail("conflict", "仅可纠正待核验的映射")
+	}
+	record, err := loadDSHResumeAuthorization(tx, link.Scope.RunID)
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return err
+	}
+	if err == nil && record.State != domain.DSHResumeEvidenceVerified {
+		return domain.Fail("conflict", "映射已有续接授权，不能变更")
 	}
 	return checkDSHBindingLink(tx, link.TaskID, link.Scope)
 }

@@ -25,11 +25,16 @@ type dshCorrectionFixture struct {
 
 func newDSHCorrectionFixture(t *testing.T) dshCorrectionFixture {
 	t.Helper()
+	return newDSHCorrectionFixtureWithSession(t, "synthetic-released-native-session")
+}
+
+func newDSHCorrectionFixtureWithSession(t *testing.T, sessionID string) dshCorrectionFixture {
+	t.Helper()
 	f := newBoundaryFixture(t)
 	owner, assignment := claimDSHLinkFixture(t, f)
 	s := f.server.Service
 	r := domain.CompleteRequest{Generation: assignment.Run.Generation, Status: "stopped", Quiescent: true,
-		IntentStatus: "blocked", SessionID: "synthetic-released-native-session"}
+		IntentStatus: "blocked", SessionID: sessionID}
 	checkDSHCorrectionHTTP(t, f.server.RunnerHandler(), "POST", "/api/v1/runs/"+assignment.Run.ID+"/complete",
 		f.node.Token, "stop", r, 200)
 	state, err := s.Snapshot(t.Context(), owner)

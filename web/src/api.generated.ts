@@ -1026,6 +1026,26 @@ export interface DSHBindingLinkCorrectionConfirm {
   expected_revision: number;
   correction_id: string;
 }
+export interface DSHResumeAuthorization {
+  id: string;
+  task_id: string;
+  evidence: DSHResumeEvidence;
+  state: string;
+}
+export interface DSHResumeClaim {
+  authorization_id: string;
+  evidence: DSHResumeEvidence;
+}
+export interface DSHResumeDecision {
+  evidence_id: string;
+  expected_link_revision: number;
+}
+export interface DSHResumeEvidence {
+  link_revision: number;
+  scope: DSHBindingLinkRequest;
+  native_session_digest: string;
+  local_proof_digest: string;
+}
 export interface Review {
   rules_digest?: string;
   issues?: (ReviewFinding)[] | null;

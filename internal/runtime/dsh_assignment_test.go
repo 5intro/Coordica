@@ -28,7 +28,7 @@ func TestDSHAssignmentEvidenceRequiresOriginAndOriginalReceipts(t *testing.T) {
 					t.Fatal("assignment origin overwritten")
 				}
 			}
-			if _, _, _, err := f.ledger.ReadDSHAssignmentEvidence(ctx, f.cred, prepared.ID); err == nil {
+			if _, err := f.ledger.ReadDSHAssignmentEvidence(ctx, f.cred, prepared.ID); err == nil {
 				t.Fatal("accepted evidence before native creation")
 			}
 			binding, err := producer.Produce(ctx, f.cred, prepared.ID)
@@ -53,14 +53,16 @@ func TestDSHAssignmentEvidenceRequiresOriginAndOriginalReceipts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			warm, _ := f.ledger.ReadDSHAssignmentEvidence(ctx, f.cred, prepared.ID)
 			reopenFixture(t, &f)
-			got, observed, turns, err := f.ledger.ReadDSHAssignmentEvidence(ctx, f.cred, prepared.ID)
+			got, err := f.ledger.ReadDSHAssignmentEvidence(ctx, f.cred, prepared.ID)
 			if status == "completed" {
-				if err != nil || got != origin || observed != stopped || turns != 1 {
-					t.Fatalf("readback: %+v %+v %d %v", got, observed, turns, err)
+				if err != nil || got.Origin != origin || got.Binding != stopped || got.CompletedTurns != 1 ||
+					len(got.Digest) != 64 || got != warm {
+					t.Fatalf("readback: %+v %v", got, err)
 				}
-			} else if err == nil || observed != (Binding{}) || turns != 0 {
-				t.Fatalf("%s became usable evidence: %+v %d %v", status, observed, turns, err)
+			} else if err == nil || got != (DSHAssignmentProof{}) {
+				t.Fatalf("%s became usable evidence: %+v %v", status, got, err)
 			}
 			if port.creates.Load() != 1 || port.stops.Load() != 1 || port.resumes.Load() != 0 {
 				t.Fatal("evidence operation issued native RPCs")

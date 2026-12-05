@@ -998,3 +998,28 @@
   `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.test.ts`。
   借鉴在事务内复核原 Dispatch、重复时沿用结果，以及先撤销后不能继续绑定。
   Orca 的恢复认领会驱动终端，映射确认保留为独立的无执行权限操作。两边未复制源码。
+
+## C03/C07 — 显式授权并一次性领取配对 Runner 的 DSH 续接（2026-12-05）
+
+- 基于 `5b14206ff1d5b7c58140bd3e0839b333847b6e34`（#64）。Linux 原配对 Runner 使用
+  `coordica runtime-session dsh assignment-evidence --paired-runner-data <absolute> --run <run> --report-resume-evidence`。
+  从同一账本快照读取原分配、原 Binding、关闭和持久轮次回执，重新测量本机工作区、存储与配置。
+  Center 依据配对身份、当前任务与 Run 版本、代次、有效授权、已确认停止的原分配及原生会话摘要验收报告。
+  Center 依赖原 Runner 对本机文件和进程事实的观测，属于项目已定义的可信主机边界。
+- Owner 经 `coordica ctl --path dsh-resume-authorizations/<run>` 读证据，用 `POST` 到该资源的
+  `authorize`，提交 `evidence_id` 和 `expected_link_revision`。映射纠正失效旧证据；授权后同一映射不再接受纠正。
+  原 Runner 显式传 `--claim-resume-authorization` 才能领取。Center 在事务内检查同一份证据并落盘 `claim_recorded`，
+  CLI 领取后重新检查配对、原工作区、存储、账本和 Center 记录。领取回执丢失可按原 Run 查询，不能重领。
+  本片止于领取记录和审计，无工作台触发、原生续接、自动 prompt 或额外分配。后续执行需要在实际发出第一个 RPC 前重新验证。
+- Center 若缺少原生会话交接回执，显式冲突并保留当前记录。单测覆盖已确认停止但 `SessionID` 为空。
+  Runner 崩溃在本机关闭落盘后、Center completion spool 写入前的实际时间窗口仍待单独复现。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）。核对
+  `packages/provider-acp/src/server/adapter.ts` 的精确原生 ID 激活和 `session/load`/`session/resume`，以及
+  `apps/server/src/orchestration-v2/Adapters/AcpAdapterV2.test.ts` 的原 ID、重复激活及另行开始轮次用例。
+  `apps/server/src/orchestration-v2/ProviderSwitchService.ts` 与 `ProviderSwitchService.test.ts` 对照兼容实例和不兼容交接。
+  采用原生身份与轮次分开核对；保留同一分配，排除切换实例与新会话回退。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）。核对
+  `src/main/runtime/orchestration/db/worker-dispatch/worker-restart-resume.ts` 和
+  `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.test.ts`。
+  采用在事务内验证原分配及主机资源，并测试重复认领与撤销。Orca 会继续启动 terminal worker，当前片只持久化授权与领取。
+  两边仅作行为参考，未复制源码。

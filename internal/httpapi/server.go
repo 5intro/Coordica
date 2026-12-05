@@ -135,11 +135,18 @@ func runnerRoute(r *http.Request) bool {
 		return false
 	}
 	if r.Method == http.MethodGet {
-		return len(parts) == 2 || len(parts) == 3 && (parts[2] == "context" || parts[2] == "input.bundle" || parts[2] == "dsh-binding-link")
+		if len(parts) == 3 {
+			switch parts[2] {
+			case "context", "input.bundle", "dsh-binding-link", "dsh-resume-authorization":
+				return true
+			}
+		}
+		return len(parts) == 2
 	}
 	if r.Method == http.MethodPost && len(parts) == 3 {
 		switch parts[2] {
-		case "heartbeat", "complete", "artifacts", "block", "request_scope", "dsh-binding-link-correction":
+		case "heartbeat", "complete", "artifacts", "block", "request_scope", "dsh-binding-link-correction",
+			"dsh-resume-evidence", "dsh-resume-claim":
 			return true
 		}
 	}
@@ -229,6 +236,9 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		case len(parts) == 2 && parts[0] == "dsh-binding-links",
 			len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-binding-link":
 			result, err = s.Service.DSHBindingLink(ctx, a, parts[1])
+		case len(parts) == 2 && parts[0] == "dsh-resume-authorizations",
+			len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-resume-authorization":
+			result, err = s.Service.DSHResumeAuthorization(ctx, a, parts[1])
 		case len(parts) == 3 && parts[0] == "runs" && parts[2] == "input.bundle":
 			var run domain.Run
 			run, err = s.Service.InputRun(ctx, a, parts[1])
@@ -461,6 +471,21 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.DSHBindingLinkCorrectionConfirm
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.ConfirmDSHBindingLinkCorrection(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-resume-evidence":
+		var in domain.DSHResumeEvidence
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.ReportDSHResumeEvidence(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "dsh-resume-authorizations" && parts[2] == "authorize":
+		var in domain.DSHResumeDecision
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.AuthorizeDSHResume(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-resume-claim":
+		var in domain.DSHResumeClaim
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.ClaimDSHResume(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "retry-review-input":
 		var in domain.ReviewInputRetryRequest
