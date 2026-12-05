@@ -36,11 +36,21 @@ main#main-content { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
 .workspace .agent-host { margin-top: 16px; }
 .workspace .agent-host details { margin-top: 12px; }
 .workspace .task-detail code, .workspace .candidate-detail code { overflow-wrap: anywhere; }
+.task-approval-evidence { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 10px; }
+.task-approval-evidence h3 { font-size: 15px; margin-bottom: 10px; }
+.task-approval-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
+.task-approval-facts h4 { font-size: 13px; margin: 0 0 4px; }
+.task-approval-facts p, .task-approval-facts summary { font-size: 13px; margin: 0; }
+.task-approval-facts summary { color: var(--accent); }
+.task-approval-facts details[open] p { margin-top: 6px; }
+.task-approval-facts .code-list { flex-flow: row wrap; }
+.task-approval-facts code { min-width: 0; max-width: 100%; padding: 2px 6px; color: var(--ink); }
 @media (max-width: 640px) {
   .workspace .task-toolbar { max-width: 100%; }
   .workspace .panel { padding: 18px; }
   .workspace .node-config { min-width: 0; width: 100%; }
   .workspace .task-actions { flex-wrap: wrap; }
+  .task-approval-facts { grid-template-columns: minmax(0, 1fr); }
 }
 /* Legacy mobile nav margins extended 20px beyond the new 16px page inset. */
 .workspace .pool-switch, .workspace .settings-switch, .workspace .overview-tools { margin-inline: 0; }
