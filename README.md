@@ -74,6 +74,26 @@ Coordica 把需求、开发任务、代码审查和阻断事项放在同一个�
 
 团队试用以指定的完整提交 SHA、目标平台和二进制 SHA-256 为准。在 Actions 中打开该提交的构建，查找对应平台的 `Verify build provenance and CLI` 步骤。主干 `push` 构建的 `commit` 是实际主干提交，PR 构建可能使用 GitHub 的测试合并提交。对收到的解包二进制，Windows 用 `Get-FileHash .\coordica.exe -Algorithm SHA256`，macOS 用 `shasum -a 256 ./coordica`，结果应与该次构建记录的 `sha256` 一致。内部试用的交接说明应指向指定制品与固定源码；通用开发版本号不足以确定下载对象。[CI 构建记录](https://github.com/5intro/Coordica/actions/workflows/ci.yml)
 
+#### Codex 团队试用的固定源码
+
+本轮试用使用 `54206fc5eca08aa1d4c7f24768f3c855592c8b8d`。这个提交的 Linux、macOS 和 Windows 检查已通过，Actions 运行没有提供下载制品。旧 `v0.2.5-dev` Release 指向 `8313d7b550d484785479e29a1f6566ebe2a0f02a`，请用下方的固定源码构建本轮试用版。[固定源码](https://github.com/5intro/Coordica/tree/54206fc5eca08aa1d4c7f24768f3c855592c8b8d) · [三平台 CI](https://github.com/5intro/Coordica/actions/runs/47345953920)
+
+准备 Go `1.27.2`、Node `24`、npm、Git 和 Python 3。在新目录依次运行以下命令。编译前 `git diff --exit-code` 应通过。
+
+```sh
+git clone --filter=blob:none --no-checkout https://github.com/5intro/Coordica.git Coordica-trial
+cd Coordica-trial
+git checkout --detach 54206fc5eca08aa1d4c7f24768f3c855592c8b8d
+npm --prefix web ci
+npm --prefix web run build
+git diff --exit-code
+go build -buildvcs=true -trimpath -o bin/ ./cmd/coordica
+```
+
+在 macOS arm64 运行 `python3 scripts/verify_ci_build.py --commit 54206fc5eca08aa1d4c7f24768f3c855592c8b8d --platform darwin-arm64`，在 Linux x64 将平台改为 `linux-amd64`。Windows x64 使用 `py -3 scripts/verify_ci_build.py --commit 54206fc5eca08aa1d4c7f24768f3c855592c8b8d --platform windows-amd64`。该检查读取刚构建的二进制，核对平台、源码提交和 CLI 入口，并输出该文件的 SHA-256。若有获准的本地归档，另核对归档的 SHA-256。团队转交自行构建的二进制时，使用该次构建的摘要。
+
+先进入构建后的 `bin` 目录，按下一节用新数据目录启动。退出首次预览后，按[固定提交的独立样例](https://github.com/5intro/Coordica/blob/54206fc5eca08aa1d4c7f24768f3c855592c8b8d/examples/acceptance/README.md)完成配对、首单、结果读回和暂停回退。Linux 的合成 Codex 样例可用 `python3 examples/acceptance/tools/local-center-runner.py --coordica <构建后二进制的绝对路径> --codex-pilot` 复验，无需模型账号。Win/macOS 队友需在各自机器另验安装、私网配对和结果回传。
+
 ### 2. 快速启动本地控制台
 
 只想先了解控制台，可以在解压目录打开终端，用一个尚不存在、与源码和正式数据分开的目录启动。无需先配置模型、创建项目或接入 Runner。
