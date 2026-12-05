@@ -36,6 +36,9 @@ main#main-content { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
 .workspace .agent-host { margin-top: 16px; }
 .workspace .agent-host details { margin-top: 12px; }
 .workspace .task-detail code, .workspace .candidate-detail code { overflow-wrap: anywhere; }
+.task-record-links { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 14px; font-size: 13px; }
+.run-stop-state { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.run-stop-state button { white-space: nowrap; }
 .task-approval-evidence { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 10px; }
 .task-approval-evidence h3 { font-size: 15px; margin-bottom: 10px; }
 .task-approval-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }

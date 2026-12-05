@@ -47,10 +47,24 @@ describe('explicit recovery actions', () => {
     const client = new ApiClient('token');
     const write = vi.spyOn(client, 'write').mockResolvedValue({ ...run, quiescent: true, state: 'stopped' });
     const view = render(<Runs snapshot={initial} client={client} refresh={() => undefined} />);
-    fireEvent.click(screen.getByRole('button', { name: '确认已停止' }));
+    expect(screen.getByText('未确认静止')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '填写停止证据' }));
+    expect(write).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(/实际检查证据/), { target: { value: '已在执行电脑检查进程树，全部退出' } });
     view.rerender(<Runs snapshot={{ ...initial, runs: [{ ...run, version: 4, quiescent: true }] }} client={client} refresh={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: '记录已停止证据' }));
     await waitFor(() => expect(write).toHaveBeenCalledWith('/runs/run-1/confirm-stopped', { expected_version: 3, evidence: '已在执行电脑检查进程树，全部退出' }));
+    expect(screen.getByText('已确认静止')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '填写停止证据' })).toBeNull();
+  });
+
+  it('leaves missing exact Run links unresolved and marks only the requested row when present', () => {
+    const client = new ApiClient('token');
+    const view = render(<Runs snapshot={initial} client={client} refresh={() => undefined} initialId="missing" />);
+    expect(screen.getByText('此 Run 未出现在当前记录中。')).toBeTruthy();
+    expect(view.container.querySelector('tr[aria-current]')).toBeNull();
+    view.rerender(<Runs snapshot={initial} client={client} refresh={() => undefined} initialId={run.id} />);
+    expect(screen.queryByText('此 Run 未出现在当前记录中。')).toBeNull();
+    expect(view.container.querySelector('tr[aria-current=true]')?.textContent).toContain(run.id);
   });
 });
