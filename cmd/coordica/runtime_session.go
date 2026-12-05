@@ -194,6 +194,16 @@ func isolatedCodexConfig(opts runtimeSessionOptions) (appserver.Config, error) {
 func prepareRuntimeSession(ctx context.Context, ledger *runtime.Ledger, producer *runtime.BindingProducer,
 	credential runtime.Credential, target runtime.Target, title string,
 ) (runtime.Binding, error) {
+	pending, err := prepareRuntimeBinding(ctx, ledger, producer, credential, target, title)
+	if err != nil {
+		return runtime.Binding{}, err
+	}
+	return producer.Produce(ctx, credential, pending.ID)
+}
+
+func prepareRuntimeBinding(ctx context.Context, ledger *runtime.Ledger, producer *runtime.BindingProducer,
+	credential runtime.Credential, target runtime.Target, title string,
+) (runtime.Binding, error) {
 	task, err := ledger.SubmitTask(ctx, credential, runtime.SubmitTaskRequest{Key: "submit", Title: title})
 	if err != nil {
 		return runtime.Binding{}, err
@@ -207,12 +217,8 @@ func prepareRuntimeSession(ctx context.Context, ledger *runtime.Ledger, producer
 	if err != nil {
 		return runtime.Binding{}, err
 	}
-	pending, err := producer.PrepareBinding(ctx, credential, runtime.PrepareBindingRequest{Key: "prepare", TaskID: task.Task.ID,
+	return producer.PrepareBinding(ctx, credential, runtime.PrepareBindingRequest{Key: "prepare", TaskID: task.Task.ID,
 		RunID: run.Run.ID, RunGeneration: run.Run.Generation, ExpectedVersion: task.Task.Version})
-	if err != nil {
-		return runtime.Binding{}, err
-	}
-	return producer.Produce(ctx, credential, pending.ID)
 }
 
 func executeRuntimeSession(ctx context.Context, db *store.Store, opts runtimeSessionOptions,
