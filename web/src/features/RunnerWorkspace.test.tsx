@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LocalClient } from '../api/localClient';
 import { nodeSnapshot, localRun } from '../test/nodeSnapshot';
 import { RunnerWorkspace } from './RunnerWorkspace';
+
+afterEach(() => vi.unstubAllGlobals());
 
 describe('local Runner workbench', () => {
   it('offers center navigation only for a safe same-machine link and does not fetch owner state', async () => {
@@ -171,5 +173,53 @@ describe('local Runner workbench', () => {
     expect(submit).toHaveBeenCalledTimes(2);
     expect(submit).toHaveBeenLastCalledWith({ title: '新增搜索', body: '按名称搜索' });
     expect(screen.getByRole('status').textContent).toContain('等待形成获批任务');
+    expect(within(screen.getByRole('region', { name: '本次提交回执' })).getByText('req_1')).toBeTruthy();
+  });
+
+  it('opens the latest node record from local activity and copies only its ID without a submit', async () => {
+    const writeText = vi.fn().mockRejectedValueOnce(new Error('clipboard denied')).mockResolvedValueOnce(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const client = new LocalClient();
+    const submit = vi.spyOn(client, 'submitRequirement');
+    const req = { id: 'req-latest', version: 1, title: '新需求', body: '仅在历史显示的正文',
+      source_node_id: 'node_local', created_at: '2026-12-05T00:00:00Z' };
+    vi.spyOn(client, 'snapshot').mockResolvedValueOnce({
+      ...nodeSnapshot, requirements: [req, { ...req, id: 'req-old', created_at: '2026-12-04T00:00:00Z' }],
+    }).mockRejectedValueOnce(new Error('中心离线'));
+    render(<RunnerWorkspace client={client} />);
+    const record = within(await screen.findByRole('region', { name: '最新本机提交记录' }));
+    expect(record.getByText(req.id)).toBeTruthy();
+    expect(record.queryByText(req.body)).toBeNull();
+    const copy = record.getByRole('button', { name: '复制需求 ID' });
+    fireEvent.click(copy);
+    await record.findByRole('alert');
+    expect(record.getByText(req.id)).toBeTruthy();
+    fireEvent.click(copy);
+    await record.findByText('需求 ID 已复制。');
+    expect(writeText.mock.calls).toEqual([[req.id], [req.id]]);
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
+    await record.findByText('暂时无法读取最新本机提交记录。');
+    expect(record.queryByRole('button', { name: '复制需求 ID' })).toBeNull();
+  });
+
+  it('keeps the draft and withholds a receipt that names another node', async () => {
+    const client = new LocalClient();
+    vi.spyOn(client, 'snapshot').mockResolvedValue(nodeSnapshot);
+    vi.spyOn(client, 'submitRequirement').mockResolvedValue({
+      id: 'req-other', version: 1, title: '其他节点的需求', body: '另一个节点的正文',
+      source_node_id: 'node_other', created_at: '',
+    });
+    render(<RunnerWorkspace client={client} />);
+    await screen.findByText('尚无本机提交记录。');
+    fireEvent.click(screen.getByRole('button', { name: '提交需求' }));
+    const title = screen.getByLabelText('需求标题') as HTMLInputElement;
+    fireEvent.change(title, { target: { value: '本机需求' } });
+    fireEvent.change(screen.getByLabelText('原始需求与成功条件'), { target: { value: '保留原输入' } });
+    fireEvent.click(screen.getByRole('button', { name: '提交到中心' }));
+    await screen.findByText('无法核对本机提交回执，请先查看本机提交记录。');
+    expect(title.value).toBe('本机需求');
+    expect(screen.queryByRole('region', { name: '本次提交回执' })).toBeNull();
+    expect(screen.queryByText('req-other')).toBeNull();
   });
 });

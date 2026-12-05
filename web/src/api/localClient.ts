@@ -48,7 +48,7 @@ export class LocalClient {
       if (!isWriteReceiptUnconfirmed(error)) throw error;
       throw new ApiError(
         'requirement_receipt_unconfirmed',
-        '未收到提交回执。请查看下方的本机提交记录，或留在此页，保持原文不变再提交一次。重新加载会清空表单。',
+        '未收到提交回执。请先核对本机提交记录，或留在此页，保持原文不变再提交一次。重新加载会清空表单。',
       );
     }
   }
