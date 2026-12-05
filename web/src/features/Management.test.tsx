@@ -111,7 +111,7 @@ describe('management records', () => {
     await waitFor(() => expect(write).toHaveBeenCalledWith('/nodes/node_local/revoke', {}));
     view.unmount();
     render(<Runs snapshot={snapshot} client={client} refresh={refresh} />);
-    fireEvent.click(screen.getByRole('button', { name: '确认已停止' }));
+    fireEvent.click(screen.getByRole('button', { name: '填写停止证据' }));
     fireEvent.change(screen.getByLabelText(/实际检查证据/), { target: { value: '进程树已退出' } });
     fireEvent.click(screen.getByRole('button', { name: '记录已停止证据' }));
     await screen.findByText('已记录停止证据，恢复结果以中心状态为准。');

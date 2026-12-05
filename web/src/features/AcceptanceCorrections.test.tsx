@@ -201,6 +201,27 @@ it('groups task title and status without repeating technical identifiers or empt
   expect(screen.getByText('candidate-raw').closest('details')?.open).toBe(false);
 });
 
+it('links task details to the owned current Run and candidate, then to the exact source and history', () => {
+  const original = { ...localRun, id: 'original+/run', state: 'succeeded', quiescent: true };
+  const newer = { ...localRun, id: 'newer/run', kind: 'verification', started_at: '2026-10-12T00:00:00Z' };
+  const fixed = { ...candidate, id: 'candidate+/id', source_run_id: original.id };
+  const task = { ...localTask, current_run_id: newer.id, current_candidate_id: fixed.id };
+  const state = { ...centerSnapshot, runs: [newer, original], candidates: [fixed] };
+  const view = render(<Tasks snapshot={{ ...state, tasks: [task] }} client={client} refresh={refresh} />);
+  let records = within(screen.getByRole('navigation', { name: '任务记录' }));
+  expect(records.getByRole('link', { name: '查看当前 Run' }).getAttribute('href')).toBe('#runs?id=newer%2Frun');
+  expect(records.getByRole('link', { name: '查看当前候选' }).getAttribute('href')).toBe('#candidates?id=candidate%2B%2Fid');
+  view.rerender(<Tasks snapshot={{ ...state, tasks: [{ ...task, current_run_id: '' }] }} client={client} refresh={refresh} />);
+  records = within(screen.getByRole('navigation', { name: '任务记录' }));
+  expect(records.getByRole('link', { name: '查看候选来源 Run' }).getAttribute('href')).toBe('#runs?id=original%2B%2Frun');
+  expect(screen.getByRole('link', { name: '查看开发 Run' }).getAttribute('href')).toBe('#runs?id=original%2B%2Frun');
+  view.rerender(<Tasks snapshot={{
+    ...state, tasks: [task], runs: [{ ...newer, task_id: 'another-task' }], candidates: [{ ...fixed, task_id: 'another-task' }],
+  }} client={client} refresh={refresh} />);
+  expect(screen.queryByRole('navigation', { name: '任务记录' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '查看开发 Run' })).toBeNull();
+});
+
 it('translates known task blocks while preserving the raw reason and unknown values', () => {
   const view = render(<Tasks snapshot={{ ...centerSnapshot, tasks: [{ ...verified, hold_reason: 'scope_requested' }] }} client={client} refresh={refresh} />);
   expect(within(screen.getByRole('region', { name: '任务列表' })).getByText('阻断原因：请求调整范围')).toBeTruthy();
