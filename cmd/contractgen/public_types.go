@@ -128,6 +128,8 @@ func publicRuntimeTypes() []any {
 		domain.ProgressObservation{},
 		domain.RunProgress{},
 		domain.Run{},
+		domain.DSHBindingLink{},
+		domain.DSHBindingLinkRequest{},
 		domain.Review{},
 		domain.CheckResult{},
 		domain.Candidate{},

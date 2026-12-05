@@ -135,7 +135,7 @@ func runnerRoute(r *http.Request) bool {
 		return false
 	}
 	if r.Method == http.MethodGet {
-		return len(parts) == 2 || len(parts) == 3 && (parts[2] == "context" || parts[2] == "input.bundle")
+		return len(parts) == 2 || len(parts) == 3 && (parts[2] == "context" || parts[2] == "input.bundle" || parts[2] == "dsh-binding-link")
 	}
 	if r.Method == http.MethodPost && len(parts) == 3 {
 		switch parts[2] {
@@ -226,6 +226,9 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			result, err = s.Service.RunContext(ctx, a, parts[1])
 		case len(parts) == 2 && parts[0] == "runs":
 			result, err = s.Service.AssignmentRun(ctx, a, parts[1])
+		case len(parts) == 2 && parts[0] == "dsh-binding-links",
+			len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-binding-link":
+			result, err = s.Service.DSHBindingLink(ctx, a, parts[1])
 		case len(parts) == 3 && parts[0] == "runs" && parts[2] == "input.bundle":
 			var run domain.Run
 			run, err = s.Service.InputRun(ctx, a, parts[1])
@@ -443,6 +446,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.StopConfirmation
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.ConfirmStopped(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "dsh-binding-link":
+		var in domain.DSHBindingLinkRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.RequestDSHBindingLink(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "retry-review-input":
 		var in domain.ReviewInputRetryRequest

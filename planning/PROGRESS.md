@@ -928,3 +928,28 @@
   `src/main/native-chat/agent-session-wire/publication/history/agent-session-history-page.ts` 在单一日志快照
   投影历史，相关 `testing/agent-session-history-byte-limits.test.ts` 验证有界返回。采用同快照投影与小范围元数据，
   无远程回放、补读或接管。两边未复制源码。
+
+## C03/C07 — Center 记录 DSH 原分配与待核验 Binding（2026-12-04）
+
+- 基于 `54206fc5eca08aa1d4c7f24768f3c855592c8b8d`。现有普通恢复会派发新 Run；
+  本机 DSH 账本的 Run ID 与 Center 分配各自生成。普通 Runner 的 complete 上报可确认 Center
+  进程已停止，但没有本机 Binding 的打开、关闭和持久轮次凭据。
+- Owner 经 `coordica ctl --method POST --path tasks/<task>/dsh-binding-link --body-file <json>`
+  提交明确的映射请求。请求固定 Task/Run 版本、最近分配代际、原节点和本机 Binding ID、版本及代次。
+  只接受停止已确认、等待人工处置且当前授权仍有效的 DSH 实现 Run。结算已停止的 Run 会清空
+  Task 的当前 Run 指针；仍要求保留的任务代际与指定 Run 一致。在同一事务复核授权、记录请求与审计，
+  并在幂等重放及读回前复核。换 Run/节点、撤销节点、未知执行或任务权限变化时拒绝。
+- Owner 从 `dsh-binding-links/<run>` 读回；原配对节点经其 Runner 监听面的
+  `runs/<run>/dsh-binding-link` 读回。该记录只表达 Owner 同意进行证据关联，保持
+  `pending_runner_evidence`。本机选择器由请求填写，不能佐证工作区、存储身份或停止/轮次。
+  后续须在同一分配开始时由可信 Runner 将 Center 身份固定到本机账本，再用该账本验证工作区、存储和
+  关闭/轮次回执。当前不产生恢复票据、派发、原生调用或工作台按钮。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`，MIT，T3 Tools Inc.
+  核对 `apps/server/src/orchestration-v2/ProviderSessionTransitionPolicy.ts` 及同目录
+  `ProviderSessionTransitionPolicy.test.ts`。借鉴继续会话前比较持久身份并区分缺少证明与可继续；
+  T3 对兼容实例允许重启后换工作区，对不同身份允许新建交接，这条映射保持原分配，也不提供回退。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`，MIT，Lovecast Inc.
+  核对 `src/main/runtime/rpc/methods/orchestration/access/restart-resumed-caller.ts` 及同目录
+  `restart-resumed-caller.test.ts`。Orca 在已确认 Dispatch、pane、阶段和会话均匹配时才重映射，
+  测试排除同 pane 的另一个 agent 和从未恢复的 worker。采用分配和会话分别核对的原则；
+  Orca 的 pane 身份回填依赖其本地进程宿主，Center 路由不把配对身份等同于该进程证据。两边未复制源码。

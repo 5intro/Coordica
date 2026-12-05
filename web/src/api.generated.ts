@@ -996,6 +996,21 @@ export interface Run {
   started_at: string;
   finished_at?: string | null;
 }
+export interface DSHBindingLink {
+  task_id: string;
+  scope: DSHBindingLinkRequest;
+  status: string;
+}
+export interface DSHBindingLinkRequest {
+  run_id: string;
+  node_id: string;
+  task_version: number;
+  run_version: number;
+  run_generation: number;
+  binding_id: string;
+  binding_version: number;
+  binding_generation: number;
+}
 export interface Review {
   rules_digest?: string;
   issues?: (ReviewFinding)[] | null;
