@@ -1,0 +1,76 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import type { DSHResumeAuthorization } from '../api.generated';
+import { ApiClient, ApiError } from '../api/client';
+import { centerSnapshot } from '../test/connectionInfo';
+import { localRun, localTask, nodeSnapshot } from '../test/nodeSnapshot';
+import { DSHResume } from './DSHResume';
+import { Tasks } from './Tasks';
+
+const task = { ...localTask, version: 7, hold_reason: 'human_decision', current_run_id: '' };
+const run = { ...localRun, state: 'stopped', version: 3, quiescent: true };
+const path = `/dsh-resume-authorizations/${run.id}`;
+const verified: DSHResumeAuthorization = { id: 'authorization_1', task_id: task.id, state: 'evidence_verified', evidence: {
+  link_revision: 2, native_session_digest: 'native', local_proof_digest: 'proof', scope: {
+    run_id: run.id, node_id: run.node_id, run_generation: run.generation, task_version: task.version, run_version: run.version,
+    binding_id: 'session_1', binding_version: 6, binding_generation: 1,
+  },
+} };
+
+it('authorizes the exact verified evidence once and keeps regular recovery separate', async () => {
+  const client = new ApiClient('owner');
+  const read = vi.spyOn(client, 'read').mockResolvedValueOnce(verified).mockResolvedValueOnce({ ...verified, state: 'authorized' });
+  const write = vi.spyOn(client, 'write').mockResolvedValue({ ...verified, state: 'authorized' });
+  const state = { ...centerSnapshot, tasks: [task], runs: [run], nodes: [nodeSnapshot.node] };
+  render(<Tasks client={client} refresh={vi.fn()} initialId={task.id} snapshot={state} />);
+  expect(screen.getByRole('button', { name: '恢复执行（新 Run）' })).toBeTruthy();
+  const panel = screen.getByRole('region', { name: '续接原 DSH 会话' });
+  expect(within(panel).getByText(/Windows-dsh/)).toBeTruthy();
+  const authorize = await within(panel).findByRole('button', { name: '授权一次原会话续接' });
+  fireEvent.click(authorize);
+  fireEvent.click(authorize);
+  await within(panel).findByText('已授权，等待原 Runner 执行');
+  expect(read).toHaveBeenCalledWith(path, expect.any(AbortSignal));
+  expect(write).toHaveBeenCalledExactlyOnceWith(`${path}/authorize`, { evidence_id: verified.id, expected_link_revision: 2 });
+  expect(within(panel).queryByRole('button', { name: '授权一次原会话续接' })).toBeNull();
+  expect(within(panel).queryByRole('button', { name: /^续接原 DSH 会话$/ })).toBeNull();
+});
+
+it.each([
+  ['claim_recorded', undefined, '已记录领取，未发送续接请求'],
+  ['resume_pending', undefined, '已领取，续接结果待确认'],
+  ['resume_not_sent', { state: 'resume_not_sent' }, '未发送续接请求'],
+  ['resume_confirmed', { state: 'resume_confirmed', command_id: 'resume_1', release_id: 'release_1' }, '续接已确认，进程已关闭'],
+  ['resume_unknown', { state: 'resume_unknown', command_id: 'resume_1' }, '续接结果未知'],
+] as const)('shows the authoritative %s receipt and no activation control', async (state, result, copy) => {
+  const client = new ApiClient('owner');
+  vi.spyOn(client, 'read').mockResolvedValue({ ...verified, state, result });
+  render(<DSHResume task={task} run={run} client={client} />);
+  await screen.findByText(copy);
+  expect(screen.getAllByRole('button').map((button) => button.textContent)).toEqual(['刷新续接记录']);
+});
+
+it('distinguishes missing, stale and foreign evidence when refreshing', async () => {
+  const client = new ApiClient('owner');
+  const read = vi.spyOn(client, 'read')
+    .mockRejectedValueOnce(new ApiError('not_found', '对象不存在', 404))
+    .mockRejectedValueOnce(new ApiError('version_conflict', '映射版本已变化', 409))
+    .mockResolvedValueOnce({ ...verified, evidence: { ...verified.evidence, scope: { ...verified.evidence.scope, node_id: 'another-node' } } });
+  render(<DSHResume task={task} run={run} client={client} />);
+  await screen.findByText(/待核验/);
+  fireEvent.click(screen.getByRole('button', { name: '刷新续接记录' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('映射版本已变化');
+  fireEvent.click(screen.getByRole('button', { name: '刷新续接记录' }));
+  expect((await screen.findByRole('alert')).textContent).toContain('与当前任务或原 Run 不一致');
+  expect(screen.queryByRole('button', { name: '授权一次原会话续接' })).toBeNull();
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+it('blocks authorization before any read when the original process did not stop', () => {
+  const client = new ApiClient('owner');
+  const read = vi.spyOn(client, 'read');
+  render(<DSHResume task={task} run={{ ...run, state: 'lost', quiescent: false }} client={client} />);
+  expect(screen.getByRole('status').textContent).toContain('原运行未确认停止');
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(read).not.toHaveBeenCalled();
+});

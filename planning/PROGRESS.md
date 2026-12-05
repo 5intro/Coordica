@@ -1046,3 +1046,24 @@
   以及 `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.test.ts`
   的重复领取只启动一次、拒绝后不绑定和等待 agent 就绪。采用先落盘并再次核对原归属；不采用启动后代发继续提示或重送邮件。
   两边只作行为参考，未复制源码。
+
+## C03/C07 — 工作台查看和授权原 DSH 会话（2026-12-05）
+
+- 基于 `36b44712b2bc2261c92155cf8f0a490abd90a18e`（#66）。Owner 在任务详情的「续接原 DSH 会话」查看
+  当前代次的原 Run、Runner 和 Center 续接回执。「恢复执行（新 Run）」仍使用原有任务恢复入口。
+  面板只有在证据已核验且与当前任务、Run、原节点和 Binding 代次匹配时，才显示「授权一次原会话续接」。
+  授权沿用 Center 对报告 ID 和映射版本的校验，无需填写标识。待核验、未确认停止、已授权、未发送、已确认关闭
+  和结果未知分别展示。刷新使用 Center 实际记录。
+- 现有 Runner 工作台只提供本机状态和需求接口。浏览器没有纳入 Runner 执行容量、进程和重启回收的续接命令桥，
+  因此当前浏览器只记录授权和读取回执。原 Runner 的独立显式 CLI 消费该授权。已授权的面板提供预填原 Run 的命令，
+  不改变现有权限、恢复和普通派发。若证据尚未建立，继续通过原分配证据和映射的既有流程核验。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）。核对
+  `apps/web/src/components/chat/useComposerResume.ts`、`ComposerPrimaryActions.tsx` 和
+  `ComposerPrimaryActions.browser.test.tsx` 的显式操作、禁重复和停止按钮切换用例。采用当前对象与具体动作关联，
+  不复用它的空消息续轮和恢复队列。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）。核对
+  `src/renderer/src/components/native-chat-recovery/toast/NativeChatResumeToastHost.tsx`、
+  `runs/native-chat-resume-run-view.ts`、`runs/native-chat-resume-run.test.ts` 和
+  `offers/native-chat-restart-occurrence.test.ts`，关注忙时不重发、拒绝及已确认与未确认的呈现。
+  采用由稳定回执驱动状态，保留在原任务详情；不采用启动时自动展示、跨会话批量重试或续接后提示。
+  两边均只作行为参考。
