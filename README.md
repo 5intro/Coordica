@@ -94,7 +94,7 @@ go build -buildvcs=true -trimpath -o bin/ ./cmd/coordica
 
 先进入构建后的 `bin` 目录，按下一节用新数据目录启动。退出首次预览后，按[固定提交的独立样例](https://github.com/5intro/Coordica/blob/54206fc5eca08aa1d4c7f24768f3c855592c8b8d/examples/acceptance/README.md)完成配对、首单、结果读回和暂停回退。Linux 的合成 Codex 样例可用 `python3 examples/acceptance/tools/local-center-runner.py --coordica <构建后二进制的绝对路径> --codex-pilot` 复验，无需模型账号。Win/macOS 队友需在各自机器另验安装、私网配对和结果回传。
 
-手工首单由队友在已配对 Runner 的本机页面 `http://127.0.0.1:8081` 提交需求，Owner 在 Center 需求池核对同一需求 ID 和来源节点。样例 `task.json` 的 `tool` 默认是 `dsh`，离线脚本会为合成验收选择 Codex。手工建草稿时在「实现工具」明确选 `codex`，在「Codex 内测执行主机」选这次授权的 Runner。批准前在「Agent 管理」核对该节点上生效的 Codex 模型和思考强度，确认它们和可用节点都符合本次试用授权后，再点「批准执行」。
+手工首单由队友在已配对 Runner 的本机页面 `http://127.0.0.1:8081` 提交需求，Owner 在 Center 需求池核对同一需求 ID 和来源节点。样例 `task.json` 的 `tool` 默认是 `dsh`，离线脚本会为合成验收选择 Codex。手工首单先在「设置 → 系统 → 工具与模型」把「默认开发工具」明确选为 `codex` 并保存，保持自动化开关关闭。建目标内草稿时，在「Codex 内测执行主机」选这次授权的 Runner，核对「实现工具」显示 `codex`。批准前在「Agent 管理」核对该节点上生效的 Codex 模型和思考强度，确认它们和可用节点都符合本次试用授权后，再点「批准执行」。
 
 ### 2. 快速启动本地控制台
 
