@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Requirement } from '../api.generated';
 import { ApiClient } from '../api/client';
+import { localTask, localRun } from '../test/nodeSnapshot';
 import { Requirements } from './Requirements';
 
 it('renders distinct chat original/summary plus host provenance and filters/searches both', () => {
@@ -54,4 +55,25 @@ it('retains exactly one work history section as polled snapshots replace require
     view.rerender(<Requirements requirements={[{ ...requirement, version }]} client={client} refresh={refresh} />);
     expect(screen.getAllByText('工作记录')).toHaveLength(1);
   }
+});
+
+it('reads a linked pilot task from the current snapshot, including a confirmed stop after release', () => {
+  const requirement: Requirement = { id: 'req_link', version: 1, title: 'Request', body: 'Test', created_at: '' };
+  const task = { ...localTask, requirement_ids: [requirement.id], tool: 'codex', codex_pilot_node_id: localRun.node_id };
+  const run = { ...localRun, tool: 'codex' };
+  const props = { requirements: [requirement], client: new ApiClient('owner'), refresh: vi.fn() };
+  const page = render(<Requirements {...props} tasks={[task]} runs={[run]} />);
+  const row = (description?: RegExp) => screen.getByRole('button', { name: `${task.title} →`, description });
+  expect(within(row()).getByText('执行中')).toBeTruthy();
+  const held = { ...task, hold_reason: 'human_decision' };
+  page.rerender(<Requirements {...props} tasks={[held]} runs={[{ ...run, state: 'cancel_requested' }]} />);
+  expect(row(/正在停止.*未确认静止.*等待人工决策/)).toBeTruthy();
+  const released = { ...held, current_run_id: '' };
+  const stopped = { ...run, state: 'stopped', quiescent: true };
+  page.unmount();
+  const reopened = render(<Requirements {...props} tasks={[released]} runs={[stopped]} />);
+  expect(row(/已停止.*等待人工决策/)).toBeTruthy();
+  reopened.rerender(<Requirements {...props} tasks={[released]} runs={[]} />);
+  expect(row(/执行状态待确认.*等待人工决策/)).toBeTruthy();
+  expect(within(row()).queryByText('已停止')).toBeNull();
 });

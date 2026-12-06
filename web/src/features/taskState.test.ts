@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { localRun, localTask } from '../test/nodeSnapshot';
-import { taskDisplayState } from './taskState';
+import { taskDisplayState, taskExecutionState } from './taskState';
 
 const task = { ...localTask, tool: 'codex', codex_pilot_node_id: localRun.node_id };
 const run = { ...localRun, tool: 'codex' };
@@ -41,5 +41,32 @@ describe('opt-in Codex task execution status', () => {
     expect(taskDisplayState({ ...task, state: 'cancelled' }, [stoppedRun])).toBe('cancelled');
     expect(taskDisplayState({ ...task, state: 'awaiting_integration', current_candidate_id: 'candidate' }, [stoppedRun]))
       .toBe('awaiting_integration');
+  });
+});
+
+
+describe('assignment evidence for a linked pilot task', () => {
+  const released = { ...task, current_run_id: '', hold_reason: 'human_decision' };
+  it.each([
+    { task_id: 'other-task' }, { generation: 0 }, { node_id: 'other-node' }, { tool: 'dsh' }, { kind: 'review' },
+    { authorization_version: 2 }, { goal_authorization_version: 2 }, { goal_version: 2 },
+    { baseline_version: 2 }, { baseline_digest: 'other' },
+  ])('ignores a stopped receipt from a different assignment (%#)', (change) => {
+    expect(taskExecutionState(released, [{ ...stoppedRun, ...change }])).toBeUndefined();
+  });
+
+  it('requires the exact current ID or a single matching released assignment', () => {
+    const other = { ...stoppedRun, id: 'other' };
+    expect(taskExecutionState(task, [other])).toBeUndefined();
+    expect(taskExecutionState(task, [other, run])).toBe('executing');
+    expect(taskExecutionState(released, [other, stoppedRun])).toBeUndefined();
+    expect(taskExecutionState(released, [run])).toBeUndefined();
+  });
+
+  it('separates a lost, failed or incomplete run from a confirmed stop', () => {
+    expect(taskExecutionState(task, [{ ...run, state: 'lost' }])).toBe('lost');
+    expect(taskExecutionState(task, [{ ...run, state: 'stopped' }])).toBeUndefined();
+    expect(taskExecutionState(released, [{ ...stoppedRun, state: 'failed' }])).toBe('failed');
+    expect(taskExecutionState(released, [{ ...stoppedRun, state: 'succeeded' }])).toBeUndefined();
   });
 });
