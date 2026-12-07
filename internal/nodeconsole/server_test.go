@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -28,6 +29,30 @@ func localRequest(method, path, body string) *http.Request {
 	r.Header.Set("X-Coordica-Local", "1")
 	r.Header.Set("Idempotency-Key", "browser-key")
 	return r
+}
+
+func TestLocalRequirementsNewestFirstAtFullPrecision(t *testing.T) {
+	handler := (&Server{API: clientFunc(func(context.Context, string, string, string, any) (json.RawMessage, error) {
+		return []byte(`{"api_version":"v1","node":{"id":"local"},"requirements":[
+			{"id":"whole","created_at":"2026-01-01T05:00:01Z"},
+			{"id":"tie-first","created_at":"2026-01-01T05:00:01.500Z"},
+			{"id":"one-ns-later","created_at":"2026-01-01T05:00:01.500000001Z"},
+			{"id":"tie-second","created_at":"2026-01-01T06:00:01.5+01:00"}
+		]}`), nil
+	})}).Handler()
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, localRequest("GET", "/api/v1/local/state", ""))
+	var snapshot domain.NodeSnapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &snapshot); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("local state: status %d, decode error %v", w.Code, err)
+	}
+	var ids []string
+	for _, requirement := range snapshot.Requirements {
+		ids = append(ids, requirement.ID)
+	}
+	if !slices.Equal(ids, []string{"one-ns-later", "tie-first", "tie-second", "whole"}) {
+		t.Fatalf("unexpected receipt order: %v", ids)
+	}
 }
 
 func TestRestrictedProxyKeepsCredentialsOutsideBrowser(t *testing.T) {

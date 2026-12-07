@@ -203,6 +203,25 @@ describe('local Runner workbench', () => {
     expect(record.queryByRole('button', { name: '复制需求 ID' })).toBeNull();
   });
 
+  it('keeps the exact POST receipt while history shows a later submission from the same node', async () => {
+    const client = new LocalClient();
+    const posted = { id: 'first', version: 1, title: '同题', body: '第一条', source_node_id: 'node_local', created_at: '2026-01-01T05:00:01Z' };
+    const later = { ...posted, id: 'second', body: '第二条', created_at: '2026-01-01T05:00:01.5Z' };
+    vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, requirements: [later, posted] });
+    const submit = vi.spyOn(client, 'submitRequirement').mockResolvedValue(posted);
+    render(<RunnerWorkspace client={client} />);
+    const latest = within(await screen.findByRole('region', { name: '最新本机提交记录' }));
+    await latest.findByText(later.id);
+    fireEvent.click(screen.getByRole('button', { name: /提交需求/ }));
+    fireEvent.change(screen.getByLabelText('需求标题'), { target: { value: posted.title } });
+    fireEvent.change(screen.getByLabelText('原始需求与成功条件'), { target: { value: posted.body } });
+    fireEvent.click(screen.getByRole('button', { name: '提交到中心' }));
+    const receipt = within(await screen.findByRole('region', { name: '本次提交回执' }));
+    expect(receipt.getByText(posted.id)).toBeTruthy();
+    expect(receipt.queryByText(later.id)).toBeNull();
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the draft and withholds a receipt that names another node', async () => {
     const client = new LocalClient();
     vi.spyOn(client, 'snapshot').mockResolvedValue(nodeSnapshot);

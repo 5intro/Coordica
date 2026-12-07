@@ -24,7 +24,7 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
   const centerURL = localConsoleURL(centerConsoleURL);
   const runs = [...(snapshot?.runs ?? [])].sort((a, b) => b.started_at.localeCompare(a.started_at));
   const activeRuns = runs.filter((run) => activeStates.has(run.state) || run.state === 'lost' && !run.quiescent);
-  const requirements = [...(snapshot?.requirements ?? [])].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const requirements = snapshot?.requirements ?? [];
   const currentReceipt = page === 'requirements' && receipt?.source_node_id === node?.id ? receipt : undefined;
   const record = currentReceipt ?? (error ? undefined : requirements[0]);
   const recordLabel = currentReceipt ? '本次提交回执' : '最新本机提交记录';
