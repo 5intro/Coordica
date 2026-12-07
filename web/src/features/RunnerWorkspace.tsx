@@ -56,7 +56,9 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
         <header className="runner-heading">
           <div><h1>{node?.name || '本机 Runner'}</h1><p className="muted">{snapshot?.project_name || '等待项目连接'}</p></div>
           <div className="runner-status">
-            <span className={`connection ${error ? 'offline' : loading ? 'loading' : 'online'}`}><span />{error ? '中心连接异常' : loading ? '正在读取本机状态' : '中心已连接'}</span>
+            <span className={`connection ${error ? 'offline' : loading ? 'loading' : 'online'}`}>
+              <span />{error ? '状态未更新' : loading ? '正在读取本机状态' : '中心已连接'}
+            </span>
             <span className="snapshot-time">{updatedAt ? `状态更新 ${time(updatedAt)}` : '等待中心记录'}</span>
             <button className="secondary" onClick={refresh}>刷新 ↻</button>
           </div>

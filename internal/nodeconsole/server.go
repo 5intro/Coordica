@@ -145,7 +145,7 @@ func upstreamProblem(w http.ResponseWriter, err error) {
 		case "invalid_input":
 			code, message = "invalid_input", "需求内容无效，请检查标题和内容"
 		case "unauthorized":
-			code, message = "unauthorized", "本机节点凭据已失效，请重新配对"
+			code, message = "unauthorized", "中心未接受本机节点凭据。请联系中心 Owner 核对配对状态，如需再次接入，请使用 Owner 新签发的一次性配对码"
 		case "forbidden":
 			code, message = "forbidden", "本机节点无权执行此操作，请联系中心管理员"
 		case "conflict", "idempotency_conflict", "version_conflict", "incompatible":

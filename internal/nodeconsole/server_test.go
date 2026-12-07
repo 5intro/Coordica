@@ -277,6 +277,9 @@ func TestUpstreamFailureStatusAndMessagesAreSanitized(t *testing.T) {
 			if w.Code != test.want || !strings.Contains(w.Body.String(), test.code) || strings.Contains(w.Body.String(), "private-node-token") {
 				t.Fatalf("upstream failure = %d: %s", w.Code, w.Body)
 			}
+			if got := strings.Contains(w.Body.String(), "Owner 新签发的一次性配对码"); got != (test.code == "unauthorized") {
+				t.Fatalf("unexpected pairing guidance for %s: %s", test.code, w.Body)
+			}
 		})
 	}
 }

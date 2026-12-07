@@ -19,7 +19,15 @@ export class LocalClient {
   }
 
   async snapshot(signal?: AbortSignal): Promise<NodeSnapshot> {
-    const snapshot = await this.transport.read<NodeSnapshot>('/local/state', signal);
+    let snapshot: NodeSnapshot;
+    try {
+      snapshot = await this.transport.read<NodeSnapshot>('/local/state', signal);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'network_error' && error.status === 0) {
+        throw new ApiError(error.code, '本机 Runner 工作台未响应。请检查本机 Runner 是否仍在运行。如已退出，请联系中心 Owner 核对配对状态。');
+      }
+      throw error;
+    }
     if (!snapshot || snapshot.api_version !== 'v1' || typeof snapshot.node?.id !== 'string'
       || typeof snapshot.node.name !== 'string' || typeof snapshot.node.platform !== 'string'
       || typeof snapshot.project_name !== 'string' || typeof snapshot.project_paused !== 'boolean'

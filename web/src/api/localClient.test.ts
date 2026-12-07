@@ -24,6 +24,16 @@ describe('local Runner client', () => {
     expect(new Headers(fetch.mock.calls[0][1].headers).has('Authorization')).toBe(false);
   });
 
+  it('distinguishes an unresponsive local Runner from a reachable Runner reporting a Center outage', async () => {
+    const fetch = vi.fn().mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'center_unavailable', message: '暂时无法连接中心，请稍后重试' }), { status: 502 }));
+    vi.stubGlobal('fetch', fetch);
+    const client = new LocalClient();
+    await expect(client.snapshot()).rejects.toThrow(/本机 Runner 工作台未响应。.*Owner 核对配对状态/);
+    await expect(client.snapshot()).rejects.toThrow('暂时无法连接中心，请稍后重试');
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects another node’s work instead of displaying an expanded center snapshot', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...nodeSnapshot,
       runs: [localRun, { ...localRun, id: 'run_other', node_id: 'node_other' }],
