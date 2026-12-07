@@ -57,10 +57,16 @@ func (s *Service) NextDSHResumeRequest(ctx context.Context, a Actor) (*domain.DS
 		}
 		for _, candidate := range records {
 			scope := candidate.Evidence.Scope
-			if candidate.State != domain.DSHResumeRequested || scope.NodeID != node.ID {
+			preparing := candidate.State == domain.DSHResumeAuthorized &&
+				candidate.Followup.State == domain.DSHFollowupPrepareRequested && s.Now().UnixMilli() < candidate.Followup.ExpiresAtMS &&
+				supportsDSHPreparation(node)
+			if (!preparing && candidate.State != domain.DSHResumeRequested) || scope.NodeID != node.ID {
 				continue
 			}
 			record, err := scopedDSHResume(tx, a, scope.RunID)
+			if err == nil && preparing {
+				err = checkDSHFollowupResources(tx, record)
+			}
 			var rejected *domain.Error
 			if errors.Is(err, domain.ErrNotFound) || errors.As(err, &rejected) {
 				continue

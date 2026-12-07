@@ -579,6 +579,9 @@ func queueRepair(t *domain.Task, c *domain.Candidate, repairable bool) {
 }
 func (s *Service) Expire(ctx context.Context) error {
 	return s.DB.Update(ctx, func(tx *store.Tx) error {
+		if err := s.expireDSHPreparations(tx); err != nil {
+			return err
+		}
 		p, e := getProject(tx)
 		if errors.Is(e, domain.ErrNotFound) {
 			return nil

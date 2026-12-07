@@ -25,6 +25,7 @@ type dshAssignedResumeIntent struct {
 }
 
 type DSHAssignedResumeView struct {
+	Preparation     *DSHFollowupPreparation
 	Origin          DSHAssignmentOrigin
 	Binding         Binding
 	Turns           []TurnResult
@@ -84,6 +85,10 @@ func (l *Ledger) ReadDSHAssignedResume(ctx context.Context, credential Credentia
 			return err
 		}
 		view = DSHAssignedResumeView{Origin: evidence.Origin, Binding: binding, Turns: turns, NativeOutcome: "no_local_intent"}
+		view.Preparation, err = readDSHPreparation(tx, binding, evidence.Origin)
+		if err != nil {
+			return err
+		}
 		return readDSHAssignedResumeObservation(tx, &view)
 	})
 	return view, err

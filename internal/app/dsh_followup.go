@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"coordica/internal/domain"
@@ -28,6 +29,14 @@ func (s *Service) AuthorizeDSHFollowup(ctx context.Context, a Actor, key, runID 
 		if err != nil {
 			return err
 		}
+		if in.PrepareOnly {
+			if err := requireDSHPreparation(tx, record.Evidence.Scope.NodeID); err != nil {
+				return err
+			}
+			if record.Followup.ID != "" {
+				return domain.Fail("conflict", "这次第二问已登记；请读回原记录")
+			}
+		}
 		if record.ID != in.EvidenceID || record.Evidence.LinkRevision != in.ExpectedLinkRevision ||
 			record.Followup.ID != "" && (record.Followup.State != domain.DSHFollowupAuthorized || record.Followup.InputSHA256 != in.InputSHA256) {
 			return domain.Fail("conflict", "原分配、第二问或已登记的授权已变化")
@@ -39,10 +48,21 @@ func (s *Service) AuthorizeDSHFollowup(ctx context.Context, a Actor, key, runID 
 			return record, nil
 		}
 		record.Followup = domain.DSHFollowupConfirmation{ID: ID("dsh_input_"), State: domain.DSHFollowupAuthorized, InputSHA256: in.InputSHA256}
+		if in.PrepareOnly {
+			record.Followup.State = domain.DSHFollowupPrepareRequested
+			record.Followup.ExpiresAtMS = s.Now().Add(time.Minute).UnixMilli()
+			if err := tx.Put(dshPreparationQueue, runID, runID); err != nil {
+				return nil, err
+			}
+		}
 		if err := tx.Put(dshFollowupInputKind, record.Followup.ID, in.Input); err != nil {
 			return nil, err
 		}
-		return s.saveDSHFollowup(tx, a, "dsh.followup_authorized", record)
+		event := "dsh.followup_authorized"
+		if in.PrepareOnly {
+			event = "dsh.followup_preparation_requested"
+		}
+		return s.saveDSHFollowup(tx, a, event, record)
 	})
 }
 
@@ -60,7 +80,7 @@ func (s *Service) RevokeDSHFollowup(ctx context.Context, a Actor, key, runID str
 			return err
 		}
 		if record.Evidence.Scope.RunID != runID || record.Followup.ID == "" || record.Followup.ID != in.ConfirmationID || record.Followup.InputSHA256 != in.InputSHA256 ||
-			(record.Followup.State != domain.DSHFollowupAuthorized && record.Followup.State != domain.DSHFollowupRevoked) {
+			(record.Followup.State != domain.DSHFollowupAuthorized && record.Followup.State != domain.DSHFollowupRevoked && record.Followup.State != domain.DSHFollowupPrepareRequested) {
 			return domain.Fail("conflict", "需要尚未领取的原第二问授权")
 		}
 		return nil
@@ -89,7 +109,17 @@ func (s *Service) ClaimDSHFollowup(ctx context.Context, a Actor, key, runID stri
 		if err != nil {
 			return err
 		}
-		if in.Evidence != record.Evidence || record.Followup.State != domain.DSHFollowupAuthorized ||
+		expected := domain.DSHFollowupAuthorized
+		if in.PrepareOnly {
+			expected = domain.DSHFollowupPrepareRequested
+			if err := requireDSHPreparation(tx, a.NodeID); err != nil {
+				return err
+			}
+			if s.Now().UnixMilli() >= record.Followup.ExpiresAtMS {
+				return domain.Fail("conflict", "第二问准备时限已届满")
+			}
+		}
+		if in.Evidence != record.Evidence || record.Followup.State != expected ||
 			in.ConfirmationID != record.Followup.ID || in.InputSHA256 != record.Followup.InputSHA256 {
 			return domain.Fail("conflict", "需要同一输入、原 Runner 证据及未领取的独立第二问授权")
 		}
@@ -105,6 +135,10 @@ func (s *Service) ClaimDSHFollowup(ctx context.Context, a Actor, key, runID stri
 		if err := tx.Delete(dshFollowupInputKind, in.ConfirmationID); err != nil {
 			return nil, err
 		}
+		if in.PrepareOnly {
+			record.Followup.State = domain.DSHFollowupPrepareTaken
+			return s.saveDSHFollowup(tx, a, "dsh.followup_preparation_taken", record)
+		}
 		record.Followup.State = domain.DSHFollowupClaimed
 		return s.saveDSHFollowup(tx, a, "dsh.followup_claimed_no_send", record)
 	})
@@ -116,6 +150,11 @@ func (s *Service) ClaimDSHFollowup(ctx context.Context, a Actor, key, runID stri
 
 func (s *Service) saveDSHFollowup(tx *store.Tx, a Actor, kind string, record domain.DSHResumeAuthorization) (domain.DSHResumeAuthorization, error) {
 	runID := record.Evidence.Scope.RunID
+	if record.Followup.ExpiresAtMS != 0 && record.Followup.State != domain.DSHFollowupPrepareRequested {
+		if err := tx.Delete(dshPreparationQueue, runID); err != nil {
+			return domain.DSHResumeAuthorization{}, err
+		}
+	}
 	if err := tx.Put(dshResumeAuthorizationKind, runID, record); err != nil {
 		return domain.DSHResumeAuthorization{}, err
 	}

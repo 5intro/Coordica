@@ -104,6 +104,9 @@ it('opens the second-input confirmation only for an unconsumed opt-in resume', a
   const input = await screen.findByRole('textbox', { name: '第二问正文' });
   fireEvent.change(input, { target: { value: 'specific second input' } });
   expect(write).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '让原 Runner 在一分钟内登记摘要（不发送）' })).toBeNull();
+  view.rerender(<DSHResume task={task} run={run} client={client} workbenchResume prepareFollowup />);
+  expect(screen.getByRole('button', { name: '让原 Runner 在一分钟内登记摘要（不发送）' })).toBeTruthy();
   expect(screen.getByRole('button', { name: '确认这段第二问（仅交付，不发送）' })).toBeTruthy();
 });
 

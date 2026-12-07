@@ -146,7 +146,7 @@ func runnerRoute(r *http.Request) bool {
 	if r.Method == http.MethodPost && len(parts) == 3 {
 		switch parts[2] {
 		case "heartbeat", "complete", "artifacts", "block", "request_scope", "dsh-binding-link-correction",
-			"dsh-resume-evidence", "dsh-resume-claim", "dsh-resume-result", "dsh-followup-claim":
+			"dsh-resume-evidence", "dsh-resume-claim", "dsh-resume-result", "dsh-followup-claim", "dsh-followup-prepared":
 			return true
 		}
 	}
@@ -498,6 +498,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.DSHFollowupReference
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.RevokeDSHFollowup(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-followup-prepared":
+		var in domain.DSHFollowupClaim
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.RecordDSHPreparation(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-followup-claim":
 		var in domain.DSHFollowupClaim
