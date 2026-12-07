@@ -765,6 +765,9 @@
         "detail": {
           "type": "string"
         },
+        "dsh_followup_preparation": {
+          "type": "boolean"
+        },
         "dsh_workbench_resume": {
           "type": "boolean"
         },
@@ -2192,6 +2195,9 @@
         },
         "input_sha256": {
           "type": "string"
+        },
+        "prepare_only": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -2204,6 +2210,9 @@
     "DSHFollowupConfirmation": {
       "additionalProperties": false,
       "properties": {
+        "expires_at_ms": {
+          "type": "integer"
+        },
         "id": {
           "type": "string"
         },
@@ -2235,6 +2244,9 @@
         },
         "input_sha256": {
           "type": "string"
+        },
+        "prepare_only": {
+          "type": "boolean"
         }
       },
       "required": [

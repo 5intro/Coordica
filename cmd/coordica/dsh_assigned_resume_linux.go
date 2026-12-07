@@ -111,6 +111,11 @@ func (h assignedDSHResumeHost) readStatus(ctx context.Context) error {
 		view.AuthorizationID != "" && view.AuthorizationID != record.ID {
 		return runtime.ErrConflict
 	}
+	if prepared := view.Preparation; prepared != nil && (prepared.AuthorizationID != record.ID || prepared.Evidence != record.Evidence ||
+		prepared.ConfirmationID != record.Followup.ID || prepared.InputSHA256 != record.Followup.InputSHA256 ||
+		prepared.ExpiresAtMS != record.Followup.ExpiresAtMS) {
+		return runtime.ErrConflict
+	}
 	return writeAssignedDSHResumeStatus(record, view)
 }
 
@@ -298,11 +303,12 @@ func writeAssignedDSHResumeStatus(record domain.DSHResumeAuthorization, view run
 		outcome = "not_sent"
 	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
-		Authorization     domain.DSHResumeAuthorization `json:"authorization"`
-		BindingGeneration int64                         `json:"binding_generation"`
-		NativeOutcome     string                        `json:"native_outcome"`
-		CommandID         string                        `json:"command_id,omitempty"`
-		ReleaseID         string                        `json:"release_id,omitempty"`
-		Turns             []runtime.TurnResult          `json:"turns"`
-	}{record, view.Binding.Generation, outcome, view.CommandID, view.ReleaseID, view.Turns})
+		Authorization     domain.DSHResumeAuthorization   `json:"authorization"`
+		BindingGeneration int64                           `json:"binding_generation"`
+		NativeOutcome     string                          `json:"native_outcome"`
+		CommandID         string                          `json:"command_id,omitempty"`
+		ReleaseID         string                          `json:"release_id,omitempty"`
+		Preparation       *runtime.DSHFollowupPreparation `json:"local_preparation,omitempty"`
+		Turns             []runtime.TurnResult            `json:"turns"`
+	}{record, view.Binding.Generation, outcome, view.CommandID, view.ReleaseID, view.Preparation, view.Turns})
 }

@@ -916,6 +916,7 @@ export interface Task {
   created_at: string;
 }
 export interface Capability {
+  dsh_followup_preparation?: boolean;
   dsh_workbench_resume?: boolean;
   models?: (ModelOption)[] | null;
   model_discovery?: string;
@@ -1056,6 +1057,7 @@ export interface DSHResumeDecision {
   expected_link_revision: number;
 }
 export interface DSHFollowupDecision {
+  prepare_only?: boolean;
   evidence_id: string;
   expected_link_revision: number;
   input_sha256: string;
@@ -1066,6 +1068,7 @@ export interface DSHFollowupReference {
   input_sha256: string;
 }
 export interface DSHFollowupClaim {
+  prepare_only?: boolean;
   confirmation_id: string;
   input_sha256: string;
   evidence: DSHResumeEvidence;
@@ -1075,6 +1078,7 @@ export interface DSHFollowupDelivery {
   input: string;
 }
 export interface DSHFollowupConfirmation {
+  expires_at_ms?: number;
   id: string;
   input_sha256: string;
   state: string;

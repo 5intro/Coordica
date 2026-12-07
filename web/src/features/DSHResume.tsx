@@ -36,8 +36,8 @@ function matchesRecord(record: DSHResumeAuthorization, task: Task, run: Run): bo
   return record.state !== 'resume_confirmed' || Boolean(record.result.command_id && record.result.release_id);
 }
 
-export function DSHResume({ task, run, client, nodeName, workbenchResume = false }: {
-  task: Task; run: Run; client: ApiClient; nodeName?: string; workbenchResume?: boolean;
+export function DSHResume({ task, run, client, nodeName, workbenchResume = false, prepareFollowup = false }: {
+  task: Task; run: Run; client: ApiClient; nodeName?: string; workbenchResume?: boolean; prepareFollowup?: boolean;
 }) {
   const path = `/dsh-resume-authorizations/${encodeURIComponent(run.id)}`;
   const quiet = run.state === 'stopped' && run.quiescent;
@@ -89,7 +89,7 @@ export function DSHResume({ task, run, client, nodeName, workbenchResume = false
           onClick={() => submit(true)}>在原 Runner 续接</button>}
         <button type="button" className="secondary" disabled={action.busy || state.kind === 'loading'} onClick={readAgain}>刷新续接记录</button>
       </div>
-      {record && <DSHFollowup key={record.id} record={record} task={task} client={client} action={action} enabled={workbenchResume} />}
+      {record && <DSHFollowup key={record.id} record={record} task={task} client={client} action={action} enabled={workbenchResume} prepare={prepareFollowup} />}
       <Feedback {...action} />
     </>}
   </section>;

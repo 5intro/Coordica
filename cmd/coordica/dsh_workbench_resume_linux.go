@@ -54,6 +54,11 @@ func (p dshWorkbenchPilot) tick(ctx context.Context, idle bool) (bool, error) {
 	if err := json.Unmarshal(raw, &requested); err != nil || requested == nil {
 		return false, err
 	}
+	if requested.State == domain.DSHResumeAuthorized && requested.Followup.State == domain.DSHFollowupPrepareRequested {
+		op, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		return false, p.prepareFollowup(op, *requested)
+	}
 	if requested.State != domain.DSHResumeRequested || !requested.Workbench || requested.ID == "" || requested.Evidence.Scope.NodeID != p.pair.node {
 		return false, runtime.ErrConflict
 	}

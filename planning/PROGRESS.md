@@ -1103,3 +1103,19 @@
 - 原 Runner 使用 `runtime-session dsh assignment-evidence --paired-runner-data … --run … --claim-followup-input`，从本机原分配重新取证。Center 核对原 Task、Run、代次、Binding 版本、原生身份、授权范围、模型配置、目标、可用时间及独占资源；同一事务只允许一次领取。Runner 校验字节摘要和原分配后输出回执。响应丢失时只能读回领取事实，不能再次取得正文。此次领取没有执行租约，不预留或增加预算，不解除任务暂停，也不会发送 ACP prompt。下一片实际发送仍需在发送前持久绑定明确执行授权、有效资源和新的 Binding 代次。
 - T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `apps/server/src/orchestration-v2/CommandPolicy.ts` 及同目录测试区分后续输入与运行状态。`CommandReceiptStore.ts` 和 `Orchestrator.receipt-race.test.ts` 核对同一命令在相互竞争的上下文中只成功一次。采用精确范围与单次消费；不采用自动转向运行中的会话。
 - Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/runtime/rpc/methods/orchestration/access/worker-approval-access.ts` 及同目录测试区分人员授权与配对调用者。`src/renderer/src/components/native-chat/session/structured/delivery/structured-agent-session-message-sender.ts` 及同目录测试保留回执不明的发送记录。采用独立 Owner 确认和结果不明时不重发；不引入协调者代批。两边均仅参考行为。DSH `841f76d3c51966375ebed9b25512ebce4ac02079` 的 `packages/acp/acp/src/index.ts` 和 `apps/cli/tests/profiles/acp/tests/control-surface.e2e.ts` 将 resume 和 prompt 作为独立 RPC。
+
+## DSH 工作台第二问的限时准备回执（2026-12-07）
+
+基线为 #80 的 `d1c0b171ac228722fbec234c94dfcd51f5e11aed`。Owner 在原任务的「续接原 DSH 会话」中授权续接后，可单独选择「让原 Runner 在一分钟内登记摘要（不发送）」。只有报告此能力且已启用试点的原 Runner 能在 Center 截止时间前领取。原「仅交付」记录不能转换为这次准备授权。
+
+原 Runner 在已释放 Binding 的 SQLite 账本中对第二轮序号作一次性登记，核对原分配、关闭回执、工作区及存储身份、映射版本、原生会话和正文 UTF-8 SHA-256。本机记录原代次及拟用代次。Center 领取后若未收到本机登记回执，显示准备结果未知。刷新、重启及重复领取都不重新交付正文。原 Runner 可用 `runtime-session dsh assignment-resume --paired-runner-data <目录> --run <原 Run> --status` 核对本机准备回执及原轮次。
+
+实测使用隔离 Linux、编译版 Center 和配对 Runner、Chromium 与本地 ACP 对端。成功领取和人为丢弃领取响应分别经过 Runner 重启及 Center 冷读。两个场景均保留一个原 Run 和第一轮回执，准备阶段没有原生帧。并发竞争、到期边界、撤销、换节点、错代次及旧版领取方式另有 HTTP/SQLite 回归。
+
+**执行边界**　原 Run 已经结算；`checkDSHFollowupResources` 仅检查当时的资源。实际发送还需要同 Run 的第二轮执行资源预留、结算以及新代次开会话命令与发送意图的原子关联。准备回执不授予原生调用权。本片未运行官方 DSH 第二轮，也没有验证第二问能读到第一轮内容。
+
+参考固定源码及测试：
+
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）。`apps/server/src/orchestration-v2/CommandReceiptStore.ts`、`Orchestrator.receipt-race.test.ts`、`ProviderTurnControlService.ts` 及对应测试区分单次命令归属、取消请求与终态。采用一次赢家和明确回执，正文不支持幂等重放。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）。`src/renderer/src/components/native-chat/session/structured/delivery/structured-agent-session-message-sender.ts` 及同目录 `.test.ts` 区分发出前到期及发出后无确认；这里由 Center 时限和原 Runner 的 SQLite 记录共同判定，不使用浏览器内存作为事实来源。
+- DSH `841f76d3c51966375ebed9b25512ebce4ac02079`（MIT，DeepSeek）。`packages/acp/acp/src/index.ts`、`packages/acp/acp/tests/bridge.spec.ts` 与 `apps/cli/tests/profiles/acp/tests/control-surface.e2e.ts` 将 resume 与 prompt 作为不同请求。不能从同一会话 ID 或 resume 成功推断第二问已执行。实现独立编写。

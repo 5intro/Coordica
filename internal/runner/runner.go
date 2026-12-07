@@ -145,6 +145,7 @@ func (r *Runner) capabilities(ctx context.Context) []domain.Capability {
 		result = append(result, domain.Capability{Tool: cap.Tool, Version: cap.Version, Installed: cap.Installed, Available: cap.Available, Structured: cap.Structured, Protocol: cap.Protocol, Review: cap.Review, ReadOnly: cap.ReadOnly, Resume: cap.Resume, Cancel: cap.Cancel, Detail: cap.Detail + "; " + cap.Approvals})
 		result[len(result)-1].ModelDiscovery = cap.ModelDiscovery
 		result[len(result)-1].DSHWorkbenchResume = cap.Tool == "dsh" && r.DSHWorkbenchResume != nil
+		result[len(result)-1].DSHFollowupPreparation = result[len(result)-1].DSHWorkbenchResume
 		for _, model := range cap.Models {
 			result[len(result)-1].Models = append(result[len(result)-1].Models, domain.ModelOption{ID: model.ID, Name: model.Name, ReasoningEfforts: append([]string{}, model.ReasoningEfforts...), DefaultReasoningEffort: model.DefaultReasoningEffort})
 		}

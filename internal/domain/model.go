@@ -109,11 +109,12 @@ type Task struct {
 	CreatedAt                time.Time         `json:"created_at"`
 }
 type Capability struct {
-	DSHWorkbenchResume bool          `json:"dsh_workbench_resume,omitempty"`
-	Models             []ModelOption `json:"models,omitempty"`
-	ModelDiscovery     string        `json:"model_discovery,omitempty"`
-	Tool               string        `json:"tool"`
-	Version            string        `json:"version"`
+	DSHFollowupPreparation bool          `json:"dsh_followup_preparation,omitempty"`
+	DSHWorkbenchResume     bool          `json:"dsh_workbench_resume,omitempty"`
+	Models                 []ModelOption `json:"models,omitempty"`
+	ModelDiscovery         string        `json:"model_discovery,omitempty"`
+	Tool                   string        `json:"tool"`
+	Version                string        `json:"version"`
 	// Installation presence is display metadata, never execution permission.
 	Installed  bool   `json:"installed,omitempty"`
 	Available  bool   `json:"available"`
