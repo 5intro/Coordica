@@ -73,7 +73,7 @@ function TaskDetail({ task, snapshot, client, refresh, onSelect }: { onSelect: (
       阻断原因：{reasonLabel(task.hold_reason)}
       {approvedAfterGoalChange && `。任务已批准，请点击「${resumeLabel}」后再等待领取。`}
     </p>}
-    {pendingApproval && <TaskApprovalEvidence task={task} runnerName={pilotNode?.name} />}
+    {pendingApproval && <TaskApprovalEvidence task={task} runner={pilotNode} />}
     <div className="actions task-actions">{pendingApproval && <button className="primary" disabled={action.busy} onClick={() => transition('approve', '任务契约已批准。')}>批准执行</button>}{!terminal && (blocked ? <button className="secondary" disabled={action.busy || usedPilotClaim} onClick={() => transition('resume', '已请求恢复任务。')}>{resumeLabel}</button> : <button className="secondary" disabled={action.busy} onClick={() => transition('pause', '已请求暂停任务。')}>暂停</button>)}{!terminal && <button className="secondary" disabled={action.busy || Boolean(task.current_run_id)} onClick={() => setBudgetDraft(budgetDraft ? undefined : { ...task })}>调整预算</button>}{!terminal && <button className="secondary" disabled={action.busy} onClick={() => setScopeDraft(scopeDraft ? undefined : { version: task.version, paths: task.allowed_paths ?? [] })}>调整范围</button>}{!terminal && <button className="text-button danger" disabled={action.busy} onClick={() => { if (window.confirm(`撤销“${task.title}”的继续执行授权？已发生的集成不会自动撤回。`)) transition('cancel', '任务已取消。'); }}>取消任务</button>}</div><Feedback {...action} />
     {dshRun && <DSHResume key={`${dshRun.id}:${dshRun.version}:${task.version}`} task={task} run={dshRun}
       client={client} nodeName={dshNode?.name} workbenchResume={workbenchResume} />}
