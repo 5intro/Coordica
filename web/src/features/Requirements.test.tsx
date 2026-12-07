@@ -77,3 +77,23 @@ it('reads a linked pilot task from the current snapshot, including a confirmed s
   expect(row(/执行状态待确认.*等待人工决策/)).toBeTruthy();
   expect(within(row()).queryByText('已停止')).toBeNull();
 });
+
+it('puts the next Owner action before maintenance and offers a blank draft only for an unlinked, active Runner requirement', () => {
+  const requirement: Requirement = { id: 'req_first', version: 1, title: 'Runner request', body: 'First task',
+    source_node_id: 'node_first', created_at: '' };
+  const props = { requirements: [requirement], client: new ApiClient('owner'), refresh: vi.fn() };
+  const page = render(<Requirements {...props} />);
+  const detail = within(screen.getByRole('complementary', { name: requirement.title }));
+  const draft = detail.getByRole('link', { name: /打开新任务表单/ });
+  expect(draft.getAttribute('href')).toBe('#tasks?id=new');
+  const precedes = (first: Element, second: Element) => Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(precedes(draft, detail.getByRole('button', { name: '撤回需求' }))).toBe(true);
+  expect(precedes(detail.getByText(requirement.body), detail.getByText('技术详情'))).toBe(true);
+
+  const task = { ...localTask, requirement_ids: [requirement.id] };
+  page.rerender(<Requirements {...props} tasks={[task]} />);
+  expect(detail.queryByRole('link', { name: /打开新任务表单/ })).toBeNull();
+  expect(precedes(detail.getByRole('button', { name: task.title + ' →' }), detail.getByRole('button', { name: '修订需求' }))).toBe(true);
+  page.rerender(<Requirements {...props} requirements={[{ ...requirement, state: 'withdrawn' }]} />);
+  expect(detail.queryByRole('link', { name: /打开新任务表单/ })).toBeNull();
+});
