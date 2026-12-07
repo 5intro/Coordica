@@ -56,6 +56,32 @@ class TestSupervisor(unittest.TestCase):
         self.assertEqual(self.run_code(code), 0)
         self.assert_clean()
 
+    def test_supervisor_identity_timeout_leaves_no_root_or_worker(self):
+        timeout = subprocess.TimeoutExpired("process identity lookup", 20)
+        with patch.object(guard, "process_snapshot", side_effect=timeout):
+            with patch.object(guard.subprocess, "Popen") as launch:
+                with self.assertRaises(subprocess.TimeoutExpired) as result:
+                    self.run_code("pass")
+        self.assertIs(result.exception, timeout)
+        launch.assert_not_called()
+        self.assert_clean()
+
+    def test_new_owner_matches_full_snapshot_for_stale_recovery(self):
+        pid = os.getpid()
+        scoped = guard.process_snapshot(only_pid=pid)
+        self.assertEqual(set(scoped), {pid})
+        self.assertTrue(scoped[pid]["start"])
+        self.assertEqual(scoped[pid]["start"], guard.process_snapshot()[pid]["start"])
+
+    def test_missing_supervisor_creation_time_leaves_no_root_or_worker(self):
+        row = {os.getpid(): {"pid": os.getpid(), "start": ""}}
+        with patch.object(guard, "process_snapshot", return_value=row):
+            with patch.object(guard.subprocess, "Popen") as launch:
+                with self.assertRaisesRegex(RuntimeError, "supervisor identity"):
+                    self.run_code("pass")
+        launch.assert_not_called()
+        self.assert_clean()
+
     def test_low_disk_refuses_to_start(self):
         with patch.object(guard.subprocess, "Popen") as start:
             # Stale recovery has no candidates and needs no process query here.
@@ -147,12 +173,10 @@ class TestSupervisor(unittest.TestCase):
                     guard.terminate([info], self.parent)
 
     def test_stale_recovery_preserves_live_unknown_and_symlink_roots(self):
-        stale = Path(tempfile.mkdtemp(prefix=guard.PREFIX, dir=self.parent))
-        record = guard.owner_record(stale)
+        stale, record = guard.create_owned_root(self.parent)
         record.update(pid=0, start="dead-owner")
         (stale / guard.MARKER).write_text(json.dumps(record))
-        live = Path(tempfile.mkdtemp(prefix=guard.PREFIX, dir=self.parent))
-        (live / guard.MARKER).write_text(json.dumps(guard.owner_record(live)))
+        live, _ = guard.create_owned_root(self.parent)
         unknown = Path(tempfile.mkdtemp(prefix=guard.PREFIX, dir=self.parent))
         (unknown / "data").write_text("keep")
         outside = self.parent / "outside"
@@ -175,9 +199,7 @@ class TestSupervisor(unittest.TestCase):
         self.assertIsNotNone(guard.read_owner(roots[0]))
 
     def test_recovery_observes_new_owner_after_discovering_its_marker(self):
-        root = Path(tempfile.mkdtemp(prefix=guard.PREFIX, dir=self.parent))
-        owner = guard.owner_record(root)
-        (root / guard.MARKER).write_text(json.dumps(owner))
+        root, _ = guard.create_owned_root(self.parent)
         observed = []
         read = guard.read_owner
         snapshot = guard.process_snapshot
@@ -209,8 +231,7 @@ class TestSupervisor(unittest.TestCase):
         self.assert_clean()
 
     def test_legacy_marker_without_containment_proof_is_preserved(self):
-        root = Path(tempfile.mkdtemp(prefix=guard.PREFIX, dir=self.parent))
-        record = guard.owner_record(root)
+        root, record = guard.create_owned_root(self.parent)
         record.update(version=1, pid=0, start="dead")
         (root / guard.MARKER).write_text(json.dumps(record))
         guard.recover_stale(self.parent)
