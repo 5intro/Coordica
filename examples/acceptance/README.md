@@ -1,5 +1,7 @@
 # 独立双机验收项目
 
+队友首次接入请看[两个 Runner 的试用入门](TEAM-TRIAL.md)，其中包含安装排查、离线回执故障命令和双机验收标准。
+
 零 npm 依赖的 Node 小项目，仅用于 Coordica 真实 Agent/双机验收。先把本目录复制到隔离目录并初始化独立 Git 仓库，不直接在 Coordica 工作树或安装目录运行开发任务。
 
 基线函数与 `node --test test/greeting.test.mjs` 已可运行。新任务见 `task.json`：规范化名字的 Unicode 空白、保留文字、拒绝非字符串。允许修改 src/**、test/**；tools/** 的 owner verifier 不在允许范围。

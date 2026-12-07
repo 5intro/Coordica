@@ -36,7 +36,7 @@ func newIntentFixtureWithPolicy(t *testing.T, bare, progressManaged bool) *inten
 	}
 	t.Cleanup(func() { db.Close() })
 	f := &intentFixture{
-		s: app.New(db, filepath.Join(dir, "center")), owner: app.Actor{ID: "owner", Role: "owner"}, base: base,
+		s: app.New(db, filepath.Join(dir, "center")), owner: app.Actor{ID: "owner", Role: "owner"}, base: base, inputBundle: bundle,
 	}
 	requirement, doc := prepareIntentGoal(t, f, source)
 	admitIntentTask(t, f, requirement, doc)
@@ -49,7 +49,7 @@ func newIntentFixtureWithPolicy(t *testing.T, bare, progressManaged bool) *inten
 			t.Fatal(err)
 		}
 	}
-	connectIntentRunner(t, f, dir, bundle)
+	connectIntentRunner(t, f, dir, "Runner")
 	return f
 }
 
@@ -165,12 +165,12 @@ func admitIntentTask(t *testing.T, f *intentFixture, requirement domain.Requirem
 	}
 }
 
-func connectIntentRunner(t *testing.T, f *intentFixture, dir, bundle string) {
+func connectIntentRunner(t *testing.T, f *intentFixture, dir, name string) {
 	t.Helper()
 	ctx := context.Background()
-	raw, err := f.s.CreatePairing(ctx, f.owner, "pair", "Runner")
+	raw, err := f.s.CreatePairing(ctx, f.owner, "pair-"+name, name)
 	pair := decodeIntent[map[string]string](t, raw, err)
-	registered, err := f.s.Register(ctx, domain.RegisterRequest{Code: pair["code"], Name: "Runner", Platform: "test", Capacity: 1})
+	registered, err := f.s.Register(ctx, domain.RegisterRequest{Code: pair["code"], Name: name, Platform: "test", Capacity: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func connectIntentRunner(t *testing.T, f *intentFixture, dir, bundle string) {
 	if err := writePrivateJSON(f.r.spoolPath(assignment.Run.ID), f.record); err != nil {
 		t.Fatal(err)
 	}
-	f.r.http.Transport = intentHTTPTransport(t, f, bundle, assignment.Run.ID)
+	f.r.http.Transport = intentHTTPTransport(t, f, f.inputBundle, assignment.Run.ID)
 }
 
 func intentHTTPTransport(t *testing.T, f *intentFixture, bundle, runID string) http.RoundTripper {
