@@ -24,6 +24,7 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
   const centerURL = localConsoleURL(centerConsoleURL);
   const runs = [...(snapshot?.runs ?? [])].sort((a, b) => b.started_at.localeCompare(a.started_at));
   const activeRuns = runs.filter((run) => activeStates.has(run.state) || run.state === 'lost' && !run.quiescent);
+  const centerActivity = activeRuns.length ? `中心记录 ${activeRuns.length} 项执行或待确认活动` : '中心暂无进行中的执行记录';
   const requirements = snapshot?.requirements ?? [];
   const currentReceipt = page === 'requirements' && receipt?.source_node_id === node?.id ? receipt : undefined;
   const record = currentReceipt ?? (error ? undefined : requirements[0]);
@@ -82,7 +83,7 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
             <SectionTitle title="本机 Agent 在做什么" />
             <section className="panel runner-node-summary">
               <div className="subheading"><h2>{node?.name}</h2><span className={`status ${node?.revoked ? 'red' : 'neutral'}`}>{node?.revoked ? '已撤销' : node?.platform}</span></div>
-              <p className="muted">并发容量 {node?.capacity} · 最后上报 {time(node?.last_seen)} · {error ? '显示上次上报状态' : activeRuns.length ? `${activeRuns.length} 项执行或待确认活动` : '当前空闲，等待自动领取任务'}</p>
+              <p className="muted">并发容量 {node?.capacity} · 最后上报 {time(node?.last_seen)} · {error ? '显示上次上报状态' : centerActivity}</p>
               <details>
                 <summary>工具能力与诊断 · {(node?.capabilities ?? []).filter((capability) => capability.available).length} 项可用</summary>
                 <div className="capabilities">{(node?.capabilities ?? []).map((capability) => <div key={capability.tool}>
@@ -97,8 +98,34 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
                 {!(node?.capabilities ?? []).length && <p className="muted">尚未报告 Agent 工具能力。</p>}
               </details>
             </section>
-            <section className="panel run-history"><div className="subheading"><h2>执行活动</h2><span className="count">{runs.length} 个 Run</span></div>
-              {runs.length ? <div className="table-scroll"><table><thead><tr><th>任务 / Agent</th><th>阶段</th><th>状态</th><th>用量 / 授予</th><th>租约截止</th><th>进程</th></tr></thead><tbody>{runs.map((run) => <tr key={run.id}><td><strong>{(snapshot.tasks ?? []).find((task) => task.id === run.task_id)?.title ?? '未命名任务'}</strong><small>{run.tool}</small><details className="run-detail"><summary>技术详情</summary><code>{run.id}</code><p>{run.detail || '中心尚无补充记录。'}</p><code>B {run.base || '未记录'}<br />H {run.head || '未记录'}</code><p>开始 {time(run.started_at)}{run.finished_at ? ` · 结束 ${time(run.finished_at)}` : ''}</p></details></td><td>{stage(run)}{(run.state === 'starting' || run.state === 'running') && '中'}</td><td><Status value={run.state} />{run.state === 'lost' && !run.quiescent && <small className="danger">失联 · 未确认停止</small>}</td><td>{duration(run.elapsed_seconds)}<small>/ {duration(run.grant_seconds)}</small></td><td>{time(run.lease_until)}</td><td><span className={`status ${run.quiescent ? 'green' : 'neutral'}`}>{run.quiescent ? '已确认静止' : '未确认静止'}</span></td></tr>)}</tbody></table></div> : <Empty title="本机尚无实际运行">Runner 会自动领取符合本机能力的获批任务。</Empty>}
+            <section className="panel run-history"><div className="subheading"><h2>中心记录的本机执行</h2><span className="count">{runs.length} 个 Run</span></div>
+              {runs.length ? <>
+                <details className="run-detail"><summary>如何核对完成回执</summary>
+                  <p>在任务的“技术详情”中取得 Run ID，再到本机 Runner 的启动终端查看同一 ID 最新的交付记录。
+                    <code>handoff.pending</code> 表示回执仍待确认，保留原数据目录并让 Runner 继续交付。
+                    <code>handoff.acknowledged</code> 表示本机已收到中心应答。需要核对候选时，请 Owner 打开原任务。</p>
+                </details>
+                <div className="table-scroll"><table>
+                  <thead><tr><th>任务 / Agent 与状态</th><th>阶段</th><th>用量 / 授予</th><th>租约截止</th></tr></thead>
+                  <tbody>{runs.map((run) => <tr key={run.id}>
+                    <td><strong>{(snapshot.tasks ?? []).find((task) => task.id === run.task_id)?.title ?? '未命名任务'}</strong><small>{run.tool}</small>
+                      <div className="runner-run-facts">
+                        <Status value={run.state} />
+                        <span className={`status ${run.quiescent ? 'green' : 'neutral'}`}>{run.quiescent ? '已确认静止' : '未确认静止'}</span>
+                      </div>
+                      {run.state === 'lost' && !run.quiescent && <small className="danger">失联 · 未确认停止</small>}
+                      <details className="run-detail">
+                        <summary>技术详情</summary>
+                        <code>{run.id}</code><p>{run.detail || '中心尚无补充记录。'}</p>
+                        <code>B {run.base || '未记录'}<br />H {run.head || '未记录'}</code>
+                        <p>开始 {time(run.started_at)}{run.finished_at ? ` · 结束 ${time(run.finished_at)}` : ''}</p>
+                      </details>
+                    </td>
+                    <td>{stage(run)}{(run.state === 'starting' || run.state === 'running') && '中'}</td>
+                    <td>{duration(run.elapsed_seconds)}<small>/ {duration(run.grant_seconds)}</small></td><td>{time(run.lease_until)}</td>
+                  </tr>)}</tbody>
+                </table></div>
+              </> : <Empty title="本机尚无实际运行">Runner 会自动领取符合本机能力的获批任务。</Empty>}
             </section>
           </> : <>
             <SectionTitle title="向中心提交需求" />
