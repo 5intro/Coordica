@@ -206,3 +206,10 @@ C07/C08 才做取得授权的真实垂直验证。C01 本轮只读复核不代�
 - Owner 确认撤销后，Runner 心跳收到 401 并退出。在基线 `4f1d116fce8dcba50f687cc8078c5a873b291878` 上，此时已打开的本机页提示「无法连接中心」，而 Center 可正常读取。修正后页面提示先检查本机 Runner，再由 Owner 核对配对。Owner 刷新可读回已撤销和再次接入步骤。Runner 退出后，新打开的本机页无法连接。全程没有需求、任务、Run 或候选。跨机 HTTPS、系统服务管理器和模型调用未在本次验证。
 - T3 Code（MIT，T3 Tools Inc.）固定于 `66cc44d75b95b76933443b6864054a5354d52c27`。参考 `apps/web/src/components/auth/PairingRouteSurface.tsx` 和同目录的 `PairingRouteSurface.browser.test.tsx` 对用户明确确认后才使用配对信息的处理。Coordica 沿用 Owner 签发与队友本机配对。
 - Orca ADE（MIT，Lovecast Inc.）固定于 `387ffc7012111f829e79d22b80f17fad5786cdc5`。参考 `mobile/src/pairing/pairing-failure-message.ts` 及 `mobile/src/transport/relay/mobile-relay-reconnect-controller{,.test}.ts` 对连接中断与凭据被拒的区分。这里按本机页面实际得到的响应提示，未引入云中继、自动配对或重连策略。
+
+### Owner 工作台的批准与领取记录
+
+- 在 `79b693c4cd5caf2c344c8c0ba291a920bed146df`，已批准且尚无 Run 的任务仍提示「获批后由可用 Runner 领取」。普通实现 Run 的任务执行历史未显示领取方式。修正后的任务详情在原「执行历史」显示批准、实际领取节点和代次。领取方式取自匹配 Run ID 和节点的 `run.claimed`。快照只保留最近 150 条审计，缺少证据时保留未知。
+- 在一个 Linux 云端 Center 配对两个 Runner，以 Chromium 保存草稿并批准。两例中 B 的领取请求均先到达，普通任务由 B 领取，固定 A 的任务由 A 领取。每项只有一个实现 Run 和一次合成子进程启动，Center 重启后用新浏览器读回同一领取记录。批准至首次领取按两条 Center 审计时间计算，可能包含暂停或等待前置条件的时间。Runner 接收分配至进程启动另用本机记录核对。这两例使用受控请求顺序，不用于估计生产耗时或节点评分。
+- T3 Code（MIT，T3 Tools Inc.），`66cc44d75b95b76933443b6864054a5354d52c27`。对照 `apps/mobile/src/lib/threadActivity.ts` 和 `threadActivity.test.ts` 对 Run 身份及活动边界的处理。沿用按同一 Run 取证的方法，缺少中心批准或领取时间时不使用聊天事件估算。
+- Orca ADE（MIT，Lovecast Inc.），`387ffc7012111f829e79d22b80f17fad5786cdc5`。对照 `src/renderer/src/runtime/web-session-tabs-sync/agent-status/agent-status-patch.ts` 和同目录的 `agent-status-patch-lineage.test.ts` 对主机归属与本地时间的处理。沿用主机身份约束，Coordica 的领取证据来自 Center，没有移植终端状态合并逻辑。
