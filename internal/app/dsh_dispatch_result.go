@@ -94,6 +94,7 @@ func checkDSHReportAssignment(tx *store.Tx, record domain.DSHResumeAuthorization
 		!dshResumeEvidenceMatches(record.Evidence, link, Hash(run.SessionID)) ||
 		run.ID != scope.RunID || run.TaskID != record.TaskID || run.NodeID != scope.NodeID ||
 		run.SessionID == "" || run.Generation != scope.RunGeneration || run.State != "stopped" || !run.Quiescent ||
+		run.Kind != "implement" || run.Tool != "dsh" || run.FinishedAt == nil ||
 		task.Generation != run.Generation || (task.CurrentRunID != "" && task.CurrentRunID != run.ID) {
 		return domain.Fail("conflict", "原任务、会话或停止回执的归属已变化，保留预留")
 	}

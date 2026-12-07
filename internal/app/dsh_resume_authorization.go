@@ -139,6 +139,34 @@ func (s *Service) DSHResumeAuthorization(ctx context.Context, a Actor, runID str
 	err := s.DB.View(ctx, func(tx *store.Tx) error {
 		var err error
 		record, err = scopedDSHResume(tx, a, runID)
+		var denied *domain.Error
+		if !errors.As(err, &denied) || denied.Code != "authorization_changed" {
+			return err
+		}
+		// The normal read has already verified the caller, original node,
+		// Task/Run versions and stop. A paused project cannot start work,
+		// but its already-issued dispatch can still have an outstanding receipt.
+		current, readErr := loadDSHResumeAuthorization(tx, runID)
+		if errors.Is(readErr, domain.ErrNotFound) {
+			return err
+		}
+		if readErr != nil {
+			return readErr
+		}
+		if current.Evidence.Scope.RunID != runID || (a.Role == "node" && a.NodeID != current.Evidence.Scope.NodeID) {
+			return domain.ErrNotFound
+		}
+		if current.Followup.Dispatch.ID == "" {
+			return err
+		}
+		switch current.Followup.Dispatch.State {
+		case domain.DSHDispatchSending, domain.DSHDispatchUnknown, domain.DSHDispatchSettled:
+			if checkErr := checkDSHReportAssignment(tx, current); checkErr != nil {
+				return checkErr
+			}
+			record = current
+			return nil
+		}
 		return err
 	})
 	return record, err

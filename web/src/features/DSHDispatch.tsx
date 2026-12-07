@@ -7,7 +7,7 @@ const notices: Record<string, string> = {
   awaiting_original_runner: '已授权发送，等待原 Runner 领取。',
   handoff_unknown: '领取已登记，尚无续接或发送回执。',
   resume_intent: '原 Runner 已登记续接意图，尚无提示词发送回执。',
-  prompt_intent: '提示词已获准发送，结果未知。请让原 Runner 保持第二问试点在线并刷新。它会从本机账本核对已保存的第二轮终态、用时和关闭回执，再向 Center 补报。请勿重新发送。',
+  prompt_intent: '提示词已获准发送，结果未知。请让原配对 Runner 保持工作台续接试点在线并刷新。补报无需开启第二问发送或恢复项目。它会从本机账本核对已保存的第二轮终态、用时和关闭回执，再向 Center 补报。请勿重新发送。',
   outcome_unknown: '第二问结果未知，资源保留待核对。Center 尚未收到可匹配的第二轮终态和进程关闭回执。请在原 Runner 只读查看此 Run 的记录；缺少原回执时保留预留，请勿重发。',
   withdrawn_after_take: '已撤销后续发送，资源保留待核对。',
   withdrawn_unsent: '已取消待领取的发送授权。第二问未发送。',

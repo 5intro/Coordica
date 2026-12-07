@@ -151,9 +151,6 @@ func (p dshWorkbenchPilot) reconcile(ctx context.Context) error {
 		return runtime.ErrStopUnconfirmed
 	}
 	if secondTurn && view.SavedReport != nil {
-		if !p.dispatch {
-			return runtime.ErrStopUnconfirmed
-		}
 		if err := h.reconcileDispatchReport(check, pending, view); err != nil {
 			return err
 		}
