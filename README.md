@@ -76,7 +76,7 @@ Coordica 把需求、开发任务、代码审查和阻断事项放在同一个�
 
 #### Codex 团队试用的固定源码
 
-[两个 Runner 的试用入门](examples/acceptance/TEAM-TRIAL.md)包含首装排查、断线回执复跑命令和实机验收标准。
+仓库中的[两个 Runner 的试用入门](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md)包含首装排查、断线回执复跑命令和实机验收标准。
 
 本轮试用使用 `54206fc5eca08aa1d4c7f24768f3c855592c8b8d`。这个提交的 Linux、macOS 和 Windows 检查已通过，Actions 运行没有提供下载制品。旧 `v0.2.5-dev` Release 指向 `8313d7b550d484785479e29a1f6566ebe2a0f02a`，请用下方的固定源码构建本轮试用版。[固定源码](https://github.com/5intro/Coordica/tree/54206fc5eca08aa1d4c7f24768f3c855592c8b8d) · [三平台 CI](https://github.com/5intro/Coordica/actions/runs/47345953920)
 
