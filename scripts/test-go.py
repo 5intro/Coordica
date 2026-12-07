@@ -83,11 +83,14 @@ def remove_root(root):
     shutil.rmtree(root, onerror=readonly_file)
 
 
-def process_snapshot():
+def process_snapshot(only_pid=None):
     """Read process identity, ancestry and executable only; never read env/argv."""
     if os.name == "nt":
+        query = "Get-CimInstance Win32_Process"
+        if only_pid is not None:
+            query += f" -Filter 'ProcessId = {only_pid:d}' -ErrorAction Stop"
         script = ("[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false); "
-                  "Get-CimInstance Win32_Process | ForEach-Object { "
+                  f"{query} | ForEach-Object {{ "
                   "[pscustomobject]@{pid=$_.ProcessId;parent=$_.ParentProcessId;"
                   "start=$(if ($_.CreationDate) {$_.CreationDate.ToUniversalTime().ToString('o')} else {''});"
                   "exe=$_.ExecutablePath} } | ConvertTo-Json -Compress")
@@ -105,6 +108,8 @@ def process_snapshot():
         fields = line.strip().split(None, 8)
         if len(fields) == 9 and not fields[7].startswith("Z"):
             pid, parent = map(int, fields[:2])
+            if only_pid is not None and pid != only_pid:
+                continue
             executable, started = fields[8], " ".join(fields[2:7])
             if sys.platform.startswith("linux"):
                 try:
@@ -224,12 +229,17 @@ def stop_processes(root, child=None, child_identity=None, job=None):
     raise RuntimeError(f"test process shutdown not confirmed; retained {root}")
 
 
-def owner_record(root):
-    own = process_snapshot().get(os.getpid())
+def create_owned_root(parent):
+    pid = os.getpid()
+    own = process_snapshot(only_pid=pid).get(pid)
     if own is None or not own["start"]:
         raise RuntimeError("cannot establish test supervisor identity")
-    return dict(version=2, repo=str(REPO), root=str(root.resolve()),
-                pid=os.getpid(), start=own["start"])
+    # A failed identity lookup cannot leave an unmarked root for later batches.
+    with lifecycle_lock(parent):
+        root = Path(tempfile.mkdtemp(prefix=PREFIX, dir=parent))
+        record = dict(version=2, repo=str(REPO), root=str(root.resolve()), pid=pid, start=own["start"])
+        (root / MARKER).write_text(json.dumps(record))
+    return root, record
 
 
 def read_owner(root):
@@ -304,10 +314,7 @@ def run(command, parent, timeout, min_free, max_temp):
     for volume in (parent, REPO):
         if shutil.disk_usage(volume).free < min_free:
             raise RuntimeError(f"insufficient free disk space at {volume}; tests not started")
-    with lifecycle_lock(parent):
-        root = Path(tempfile.mkdtemp(prefix=PREFIX, dir=parent))
-        record = owner_record(root)
-        (root / MARKER).write_text(json.dumps(record))
+    root, record = create_owned_root(parent)
     child = None
     child_identity = None
     job = None
