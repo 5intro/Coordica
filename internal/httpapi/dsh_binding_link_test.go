@@ -31,7 +31,7 @@ func claimDSHLinkFixture(t *testing.T, f *boundaryFixture) (app.Actor, domain.As
 	}
 	seedHTTPBaseline(t, s)
 	raw, err := s.CreateTask(ctx, owner, "dsh-link-task", domain.Task{
-		Title: "Scoped task", Description: "Change source", Acceptance: "Checks pass", AllowedPaths: []string{"src/**"},
+		Title: "Scoped task", Description: "Change source", Acceptance: "Checks pass", AllowedPaths: []string{"src/**"}, HotResources: []string{"dsh-fixture-workspace"},
 		Tool: "dsh", BudgetSeconds: 600, MaxRunSeconds: 60,
 	})
 	var task domain.Task

@@ -11,12 +11,13 @@ type DSHResumeEvidence struct {
 
 // DSHResumeAuthorization is scoped to one original Center Run and one local Binding.
 type DSHResumeAuthorization struct {
-	ID        string            `json:"id"`
-	TaskID    string            `json:"task_id"`
-	Evidence  DSHResumeEvidence `json:"evidence"`
-	State     string            `json:"state"`
-	Workbench bool              `json:"workbench,omitempty"`
-	Result    DSHResumeResult   `json:"result,omitzero"`
+	ID        string                  `json:"id"`
+	TaskID    string                  `json:"task_id"`
+	Evidence  DSHResumeEvidence       `json:"evidence"`
+	State     string                  `json:"state"`
+	Workbench bool                    `json:"workbench,omitempty"`
+	Followup  DSHFollowupConfirmation `json:"followup,omitzero"`
+	Result    DSHResumeResult         `json:"result,omitzero"`
 }
 
 const (

@@ -119,3 +119,37 @@ func requestDSHResumeAuthorization(ctx context.Context, api *apiclient.Client, m
 	}
 	return record, err
 }
+
+// This command verifies one delivery. It has no native port and does not turn
+// a receipt (including one read back after a lost response) into a prompt.
+func claimDSHFollowupInput(ctx context.Context, api *apiclient.Client, data string, view dshAssignmentEvidenceView,
+	proof runtime.DSHAssignmentProof) (domain.DSHResumeAuthorization, error) {
+	evidence, err := dshResumeEvidence(view, proof)
+	if err != nil {
+		return domain.DSHResumeAuthorization{}, err
+	}
+	path := "/api/v1/runs/" + view.Scope.RunID
+	original, err := requestDSHResumeAuthorization(ctx, api, "GET", path+"/dsh-resume-authorization", "", nil)
+	if err != nil {
+		return domain.DSHResumeAuthorization{}, err
+	}
+	input := original.Followup
+	if !matchesDSHResumeAuthorization(original, view.TaskID, evidence, domain.DSHResumeAuthorized) ||
+		input.State != domain.DSHFollowupAuthorized || input.ID == "" || input.InputSHA256 == "" {
+		return domain.DSHResumeAuthorization{}, errors.New("no unused Owner confirmation for a second input on this release")
+	}
+	claim := domain.DSHFollowupClaim{ConfirmationID: input.ID, InputSHA256: input.InputSHA256, Evidence: evidence}
+	raw, err := api.Do(ctx, "POST", path+"/dsh-followup-claim", app.ID("dsh_input_claim_"), claim)
+	if err != nil {
+		return domain.DSHResumeAuthorization{}, err
+	}
+	var delivery domain.DSHFollowupDelivery
+	original.Followup.State = domain.DSHFollowupClaimed
+	if err := json.Unmarshal(raw, &delivery); err != nil || delivery.Authorization != original || app.Hash(delivery.Input) != input.InputSHA256 {
+		return domain.DSHResumeAuthorization{}, errors.New("could not verify the one-time DSH input delivery; read the original receipt")
+	}
+	if err := recheckDSHResumeClaim(ctx, data, original); err != nil {
+		return domain.DSHResumeAuthorization{}, fmt.Errorf("input claimed without sending; original assignment recheck failed: %w", err)
+	}
+	return original, nil
+}

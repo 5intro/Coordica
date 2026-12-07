@@ -163,30 +163,9 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			if !optionsValid {
 				continue
 			}
-			ready := true
-			for _, id := range t.Dependencies {
-				var dep domain.Task
-				if e = tx.Get("task", id, &dep); e != nil {
-					return nil, e
-				}
-				if dep.State != "integrated" && dep.State != "verified" {
-					ready = false
-					break
-				}
-			}
-			if !ready {
-				continue
-			}
-			for _, id := range t.HotResources {
-				var resource domain.Resource
-				e = tx.Get("resource", id, &resource)
-				if e == nil && resource.TaskID != t.ID {
-					ready = false
-					break
-				}
-				if e != nil && !errors.Is(e, domain.ErrNotFound) {
-					return nil, e
-				}
+			ready, err := taskResourcesAvailable(tx, t)
+			if err != nil {
+				return nil, err
 			}
 			if !ready {
 				continue

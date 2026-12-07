@@ -3,6 +3,7 @@ import type { DSHResumeAuthorization, DSHResumeDecision, Run, Task } from '../ap
 import { ApiClient, ApiError, messageOf } from '../api/client';
 import { Feedback } from '../components/ui';
 import { useAction } from '../hooks/useAction';
+import { DSHFollowup } from './DSHFollowup';
 
 const states: Record<string, { title: string; detail: string }> = {
   evidence_verified: { title: '证据已核验，等待授权', detail: '授权仅供原 Runner 使用一次。记录授权时不会发送续接请求。' },
@@ -88,6 +89,7 @@ export function DSHResume({ task, run, client, nodeName, workbenchResume = false
           onClick={() => submit(true)}>在原 Runner 续接</button>}
         <button type="button" className="secondary" disabled={action.busy || state.kind === 'loading'} onClick={readAgain}>刷新续接记录</button>
       </div>
+      {record && <DSHFollowup key={record.id} record={record} task={task} client={client} action={action} enabled={workbenchResume} />}
       <Feedback {...action} />
     </>}
   </section>;
