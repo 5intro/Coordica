@@ -62,6 +62,24 @@ describe('local Runner workbench', () => {
     expect(screen.getByText('规范化问候姓名')).toBeTruthy();
   });
 
+  it('attributes a completed Run to the Center and shows how to verify its local acknowledgement', async () => {
+    const client = new LocalClient();
+    vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, runs: [{ ...localRun, state: 'succeeded', quiescent: true }] });
+    render(<RunnerWorkspace client={client} />);
+    await screen.findByRole('heading', { name: '中心记录的本机执行' });
+    expect(screen.getByText(/中心暂无进行中的执行记录/)).toBeTruthy();
+    expect(screen.queryByText(/当前空闲/)).toBeNull();
+    const identity = screen.getByText('规范化问候姓名').closest('td')!;
+    expect(within(identity).getByText('执行完成')).toBeTruthy();
+    expect(within(identity).getByText('已确认静止')).toBeTruthy();
+    expect(within(identity).getByText(localRun.id)).toBeTruthy();
+    const guide = screen.getByText('如何核对完成回执').closest('details')!;
+    fireEvent.click(within(guide).getByText('如何核对完成回执'));
+    expect(guide.open).toBe(true);
+    expect(within(guide).getByText('handoff.pending')).toBeTruthy();
+    expect(within(guide).getByText('handoff.acknowledged')).toBeTruthy();
+  });
+
   it('does not label a lost unconfirmed process as actively developing', async () => {
     const client = new LocalClient();
     vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, runs: [{ ...localRun, state: 'lost' }] });
