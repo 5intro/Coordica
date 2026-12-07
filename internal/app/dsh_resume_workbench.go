@@ -63,12 +63,16 @@ func (s *Service) NextDSHResumeRequest(ctx context.Context, a Actor) (*domain.DS
 			preparing := candidate.State == domain.DSHResumeAuthorized &&
 				candidate.Followup.State == domain.DSHFollowupPrepareRequested && s.Now().UnixMilli() < candidate.Followup.ExpiresAtMS &&
 				supportsDSHPreparation(node)
-			if (!preparing && candidate.State != domain.DSHResumeRequested) || scope.NodeID != node.ID {
+			dispatch := candidate.Followup.Dispatch.State == domain.DSHDispatchRequested && supportsDSHDispatch(node)
+			if (!preparing && !dispatch && candidate.State != domain.DSHResumeRequested) || scope.NodeID != node.ID {
 				continue
 			}
 			record, err := scopedDSHResume(tx, a, scope.RunID)
 			if err == nil && preparing {
 				err = checkDSHFollowupResources(tx, record)
+			}
+			if err == nil && dispatch {
+				_, err = s.currentDispatchSlot(tx, record)
 			}
 			var rejected *domain.Error
 			if errors.Is(err, domain.ErrNotFound) || errors.As(err, &rejected) {
@@ -113,6 +117,10 @@ func requireDSHWorkbenchIdle(tx *store.Tx, nodeID string) error {
 	if err := requireFreeDSHSlot(tx, nodeID); err != nil {
 		return err
 	}
+	return requireIdleDSHProcesses(tx, nodeID)
+}
+
+func requireIdleDSHProcesses(tx *store.Tx, nodeID string) error {
 	blocked, err := unknownConsultation(tx)
 	if err != nil {
 		return err

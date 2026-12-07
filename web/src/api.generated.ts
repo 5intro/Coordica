@@ -916,6 +916,7 @@ export interface Task {
   created_at: string;
 }
 export interface Capability {
+  dsh_followup_execution?: boolean;
   dsh_followup_preparation?: boolean;
   dsh_workbench_resume?: boolean;
   models?: (ModelOption)[] | null;
@@ -1063,6 +1064,44 @@ export interface DSHFollowupDecision {
   input_sha256: string;
   input: string;
 }
+export interface DSHFollowupDispatch {
+  id: string;
+  state: string;
+  target_generation: number;
+  open_command_id?: string;
+  taken_at_ms?: number;
+  charged_seconds?: number;
+  receipt?: DSHFollowupTerminal;
+}
+export interface DSHDispatchDecision {
+  confirmation_id: string;
+  hold_id: string;
+  input_sha256: string;
+  input: string;
+}
+export interface DSHDispatchClaim {
+  dispatch_id: string;
+  confirmation_id: string;
+  hold_id: string;
+  input_sha256: string;
+  evidence: DSHResumeEvidence;
+  target_generation: number;
+}
+export interface DSHDispatchCommand {
+  claim: DSHDispatchClaim;
+  open_command_id: string;
+}
+export interface DSHFollowupTerminal {
+  status: string;
+  native_request_id?: number;
+  release_id?: string;
+  output_sha256?: string;
+  used_seconds?: number;
+}
+export interface DSHDispatchReport {
+  command: DSHDispatchCommand;
+  receipt: DSHFollowupTerminal;
+}
 export interface DSHFollowupReference {
   confirmation_id: string;
   input_sha256: string;
@@ -1078,6 +1117,7 @@ export interface DSHFollowupDelivery {
   input: string;
 }
 export interface DSHFollowupConfirmation {
+  dispatch?: DSHFollowupDispatch;
   resource_hold?: DSHFollowupResourceHold;
   expires_at_ms?: number;
   id: string;

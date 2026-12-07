@@ -146,3 +146,24 @@ it('takes and releases resources only for the displayed preparation after separa
   expect(write).toHaveBeenNthCalledWith(2, path + '/release-followup', { confirmation_id: followup.id, hold_id: hold.id });
   expect(screen.queryByRole('button', { name: '预留第二问资源（不发送）' })).toBeNull();
 });
+
+it('requires the native send capability and reads an uncertain delivery without offering a retry', async () => {
+  const client = new ApiClient('owner');
+  const hold = { id: 'hold', state: 'reserved_no_send', seconds: 8, until_ms: Date.now() + 8000 };
+  const followup = { id: 'input', state: 'prepared_no_send', input_sha256: 'a'.repeat(64), resource_hold: hold };
+  const read = vi.spyOn(client, 'read').mockResolvedValue({ ...verified, state: 'authorized', followup });
+  const write = vi.spyOn(client, 'write');
+  const view = render(<DSHResume task={task} run={run} client={client} workbenchResume prepareFollowup />);
+  await screen.findByRole('button', { name: '释放预留资源' });
+  const name = '确认在原会话发送一次';
+  expect(screen.queryByRole('button', { name })).toBeNull();
+  view.rerender(<DSHResume task={task} run={run} client={client} workbenchResume prepareFollowup sendFollowup />);
+  expect(screen.getByRole('button', { name }).hasAttribute('disabled')).toBe(true);
+  read.mockResolvedValue({ ...verified, state: 'resume_unknown', result: { state: 'resume_unknown' }, followup: {
+    ...followup, resource_hold: { ...hold, state: 'reserved_dispatch_possible' }, dispatch: { state: 'outcome_unknown' },
+  } });
+  fireEvent.click(screen.getByRole('button', { name: '刷新续接记录' }));
+  await screen.findByText(/第二问结果未知，资源保留待核对/);
+  expect(screen.queryByRole('button', { name })).toBeNull();
+  expect(write).not.toHaveBeenCalled();
+});

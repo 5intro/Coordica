@@ -146,7 +146,7 @@ func runnerRoute(r *http.Request) bool {
 	if r.Method == http.MethodPost && len(parts) == 3 {
 		switch parts[2] {
 		case "heartbeat", "complete", "artifacts", "block", "request_scope", "dsh-binding-link-correction",
-			"dsh-resume-evidence", "dsh-resume-claim", "dsh-resume-result", "dsh-followup-claim", "dsh-followup-prepared":
+			"dsh-resume-evidence", "dsh-resume-claim", "dsh-resume-result", "dsh-followup-claim", "dsh-followup-prepared", "dsh-dispatch-take", "dsh-dispatch-open", "dsh-dispatch-prompt", "dsh-dispatch-report":
 			return true
 		}
 	}
@@ -488,6 +488,26 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.DSHResumeDecision
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.AuthorizeDSHResume(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "dsh-resume-authorizations" && parts[2] == "dispatch-followup":
+		var in domain.DSHDispatchDecision
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.AuthorizeDSHDispatch(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-dispatch-take":
+		var in domain.DSHDispatchClaim
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.TakeDSHDispatch(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "runs" && (parts[2] == "dsh-dispatch-open" || parts[2] == "dsh-dispatch-prompt"):
+		var in domain.DSHDispatchCommand
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.FenceDSHDispatch(ctx, a, key, parts[1], in, parts[2] == "dsh-dispatch-prompt")
+		}
+	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "dsh-dispatch-report":
+		var in domain.DSHDispatchReport
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.SettleDSHDispatch(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "dsh-resume-authorizations" && parts[2] == "reserve-followup":
 		var in domain.DSHFollowupResourceRequest

@@ -30,6 +30,7 @@ type Port struct {
 	slot         *bindingSlot
 	closed       bool
 	beforeResume func(context.Context) error
+	beforePrompt func(context.Context, runtime.Binding) error
 }
 
 type bindingSlot struct {
@@ -66,7 +67,7 @@ func New(lifetime context.Context, config runtime.BindingConfig, native LocalCon
 	if err != nil {
 		return nil, err
 	}
-	return &Port{lifetime: lifetime, config: config, native: launch, beforeResume: native.BeforeResume}, nil
+	return &Port{lifetime: lifetime, config: config, native: launch, beforeResume: native.BeforeResume, beforePrompt: native.BeforePrompt}, nil
 }
 
 // Config returns the measured configuration to bind in the durable ledger.

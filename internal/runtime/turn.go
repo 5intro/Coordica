@@ -89,7 +89,7 @@ func (p *BindingProducer) turnBinding(tx *store.Tx, credential Credential, reque
 	return binding, run, nil
 }
 
-func (p *BindingProducer) claimTurn(ctx context.Context, credential Credential, request TurnRunRequest) (Binding, int64, TurnResult, error) {
+func (p *BindingProducer) claimTurn(ctx context.Context, credential Credential, request TurnRunRequest, dispatch *domain.DSHDispatchClaim) (Binding, int64, TurnResult, error) {
 	var binding Binding
 	var run Run
 	var claim TurnResult
@@ -103,7 +103,7 @@ func (p *BindingProducer) claimTurn(ctx context.Context, credential Credential, 
 			RunGeneration: binding.RunGeneration, BindingGeneration: binding.Generation,
 			NativeID: binding.NativeID, Ordinal: request.Ordinal, Status: "pending"}
 		if resumableBindingConfig(binding.Config) {
-			ordinal, err := nextDshTurn(tx, binding, binding.Generation)
+			ordinal, err := dshTurnOrdinal(tx, binding, request, dispatch)
 			if err != nil {
 				return err
 			}
@@ -140,6 +140,20 @@ func (p *BindingProducer) claimTurn(ctx context.Context, credential Credential, 
 // RunTextTurn claims an exact ordinal before native I/O and never replays a
 // pending or terminal claim. Only a durably completed first turn admits a second.
 func (p *BindingProducer) RunTextTurn(ctx context.Context, credential Credential, request TurnRunRequest) (TurnResult, error) {
+	return p.runTextTurn(ctx, credential, request, nil)
+}
+
+// RunAssignedDSHFollowup can use only the exact native open command created
+// for this dispatch. The ordinary CLI and the resume-only path cannot call
+// the second turn on an assigned binding.
+func (p *BindingProducer) RunAssignedDSHFollowup(ctx context.Context, credential Credential, request TurnRunRequest, dispatch domain.DSHDispatchClaim) (TurnResult, error) {
+	if p == nil || !isAssignedDSH(p.config) || request.Ordinal != 2 || dispatch.DispatchID == "" {
+		return TurnResult{}, ErrForbidden
+	}
+	return p.runTextTurn(ctx, credential, request, &dispatch)
+}
+
+func (p *BindingProducer) runTextTurn(ctx context.Context, credential Credential, request TurnRunRequest, dispatch *domain.DSHDispatchClaim) (TurnResult, error) {
 	if p == nil || !identifier(request.BindingID, 128) || request.Generation <= 0 || request.ExpectedVersion <= 0 ||
 		(request.Ordinal != 1 && request.Ordinal != 2) || !validTurnText(request.Text) {
 		return TurnResult{}, ErrInvalid
@@ -151,7 +165,7 @@ func (p *BindingProducer) RunTextTurn(ctx context.Context, credential Credential
 	if err := ctx.Err(); err != nil {
 		return TurnResult{}, err
 	}
-	binding, runVersion, claim, err := p.claimTurn(ctx, credential, request)
+	binding, runVersion, claim, err := p.claimTurn(ctx, credential, request, dispatch)
 	if err != nil {
 		return TurnResult{}, err
 	}

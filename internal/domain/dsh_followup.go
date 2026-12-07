@@ -4,6 +4,7 @@ package domain
 // Run, node, release generation, native session and local proof. No state in
 // this handoff is evidence of a native prompt or an execution lease.
 type DSHFollowupConfirmation struct {
+	Dispatch     DSHFollowupDispatch     `json:"dispatch,omitzero"`
 	ResourceHold DSHFollowupResourceHold `json:"resource_hold,omitzero"`
 	ExpiresAtMS  int64                   `json:"expires_at_ms,omitempty"`
 	ID           string                  `json:"id"`

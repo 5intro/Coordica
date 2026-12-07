@@ -12,7 +12,7 @@ import (
 // Release proof covers only this pre-dispatch phase. An ambiguous native
 // transition cannot be treated as a zero-use settlement, including on expiry.
 func dshReservationUnsent(record domain.DSHResumeAuthorization) bool {
-	return record.State == domain.DSHResumeAuthorized && record.Result == (domain.DSHResumeResult{}) &&
+	return (record.Followup.Dispatch.ID == "" || record.Followup.Dispatch.State == domain.DSHDispatchRequested) && record.State == domain.DSHResumeAuthorized && record.Result == (domain.DSHResumeResult{}) &&
 		record.Followup.State == domain.DSHFollowupPrepared && record.Followup.ResourceHold.State == domain.DSHResourcesHeld
 }
 
@@ -30,12 +30,16 @@ func (s *Service) ReleaseDSHFollowup(ctx context.Context, a Actor, key, runID st
 		}
 		f := record.Followup
 		if record.Evidence.Scope.RunID != runID || f.ID == "" || f.ID != in.ConfirmationID || f.ResourceHold.ID == "" ||
-			f.ResourceHold.ID != in.HoldID || f.ResourceHold.State != domain.DSHResourcesHeld {
+			f.ResourceHold.ID != in.HoldID || (f.ResourceHold.State != domain.DSHResourcesHeld && f.ResourceHold.State != domain.DSHResourcesCommitted) {
 			return domain.Fail("conflict", "需要当前尚未发送的原资源预留")
 		}
 		return nil
 	}
 	return s.mutateWithCheck(ctx, a, key, "dsh.followup_release."+runID, in, check, func(tx *store.Tx) (any, error) {
+		if d := record.Followup.Dispatch.State; d == domain.DSHDispatchTaken || d == domain.DSHDispatchOpening {
+			record.Followup.Dispatch.State = domain.DSHDispatchCancelled
+			return s.saveDSHFollowup(tx, a, "dsh.dispatch_withdrawn_after_take", record)
+		}
 		var slot dshFollowupSlotRecord
 		if err := tx.Get(dshFollowupSlot, record.Evidence.Scope.NodeID, &slot); err != nil {
 			return nil, err
@@ -91,6 +95,9 @@ func (s *Service) reconcileDSHResourceHold(tx *store.Tx, slot dshFollowupSlotRec
 		_, err := scopedDSHResume(tx, Actor{ID: "center", Role: "owner"}, slot.RunID)
 		if err == nil {
 			err = checkDSHHeldNode(tx, slot)
+			if err == nil && record.Followup.Dispatch.State == domain.DSHDispatchRequested {
+				_, err = s.currentDispatchSlot(tx, record)
+			}
 			if err == nil {
 				return nil
 			}
@@ -107,7 +114,21 @@ func (s *Service) reconcileDSHResourceHold(tx *store.Tx, slot dshFollowupSlotRec
 
 func (s *Service) returnDSHReservation(tx *store.Tx, a Actor, record domain.DSHResumeAuthorization, slot dshFollowupSlotRecord, state string) (domain.DSHResumeAuthorization, error) {
 	f := record.Followup
-	if !dshReservationUnsent(record) || f.ResourceHold != slot.Hold || f.ID != slot.ConfirmationID || record.TaskID != slot.TaskID ||
+	if !dshReservationUnsent(record) {
+		return record, domain.Fail("conflict", "发送或进程状态尚未确认，保留资源")
+	}
+	if f.Dispatch.State == domain.DSHDispatchRequested {
+		if err := tx.Delete(dshFollowupInputKind, f.Dispatch.ID); err != nil {
+			return record, err
+		}
+		record.Followup.Dispatch.State = domain.DSHDispatchWithdrawn
+	}
+	return s.settleDSHReservation(tx, a, record, slot, state, 0)
+}
+
+func (s *Service) settleDSHReservation(tx *store.Tx, a Actor, record domain.DSHResumeAuthorization, slot dshFollowupSlotRecord, state string, used int64) (domain.DSHResumeAuthorization, error) {
+	f := record.Followup
+	if used < 0 || used > slot.Hold.Seconds || f.ResourceHold != slot.Hold || f.ID != slot.ConfirmationID || record.TaskID != slot.TaskID ||
 		record.Evidence.Scope.RunID != slot.RunID || record.Evidence.Scope.NodeID != slot.NodeID {
 		return record, domain.Fail("conflict", "预留身份已变化，保留资源待核对")
 	}
@@ -135,11 +156,11 @@ func (s *Service) returnDSHReservation(tx *store.Tx, a Actor, record domain.DSHR
 		if goal.ReservedSeconds < slot.Hold.Seconds {
 			return record, domain.Fail("conflict", "目标预留记账不一致")
 		}
-		if err := settleGoal(tx, domain.Task{GoalVersion: slot.GoalVersion}, 0, slot.Hold.Seconds); err != nil {
+		if err := settleGoal(tx, domain.Task{GoalVersion: slot.GoalVersion}, used, slot.Hold.Seconds-used); err != nil {
 			return record, err
 		}
 	}
-	if err := adjustDSHReservation(tx, &task, -slot.Hold.Seconds); err != nil {
+	if err := adjustDSHReservation(tx, &task, -slot.Hold.Seconds, used); err != nil {
 		return record, err
 	}
 	if err := tx.Delete(dshFollowupSlot, slot.NodeID); err != nil {

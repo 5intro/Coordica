@@ -109,6 +109,7 @@ type Task struct {
 	CreatedAt                time.Time         `json:"created_at"`
 }
 type Capability struct {
+	DSHFollowupExecution   bool          `json:"dsh_followup_execution,omitempty"`
 	DSHFollowupPreparation bool          `json:"dsh_followup_preparation,omitempty"`
 	DSHWorkbenchResume     bool          `json:"dsh_workbench_resume,omitempty"`
 	Models                 []ModelOption `json:"models,omitempty"`

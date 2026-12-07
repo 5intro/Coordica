@@ -765,6 +765,9 @@
         "detail": {
           "type": "string"
         },
+        "dsh_followup_execution": {
+          "type": "boolean"
+        },
         "dsh_followup_preparation": {
           "type": "boolean"
         },
@@ -2184,6 +2187,94 @@
       ],
       "type": "object"
     },
+    "DSHDispatchClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmation_id": {
+          "type": "string"
+        },
+        "dispatch_id": {
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/DSHResumeEvidence"
+        },
+        "hold_id": {
+          "type": "string"
+        },
+        "input_sha256": {
+          "type": "string"
+        },
+        "target_generation": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "dispatch_id",
+        "confirmation_id",
+        "hold_id",
+        "input_sha256",
+        "evidence",
+        "target_generation"
+      ],
+      "type": "object"
+    },
+    "DSHDispatchCommand": {
+      "additionalProperties": false,
+      "properties": {
+        "claim": {
+          "$ref": "#/$defs/DSHDispatchClaim"
+        },
+        "open_command_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "claim",
+        "open_command_id"
+      ],
+      "type": "object"
+    },
+    "DSHDispatchDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmation_id": {
+          "type": "string"
+        },
+        "hold_id": {
+          "type": "string"
+        },
+        "input": {
+          "type": "string"
+        },
+        "input_sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirmation_id",
+        "hold_id",
+        "input_sha256",
+        "input"
+      ],
+      "type": "object"
+    },
+    "DSHDispatchReport": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/DSHDispatchCommand"
+        },
+        "receipt": {
+          "$ref": "#/$defs/DSHFollowupTerminal"
+        }
+      },
+      "required": [
+        "command",
+        "receipt"
+      ],
+      "type": "object"
+    },
     "DSHFollowupClaim": {
       "additionalProperties": false,
       "properties": {
@@ -2210,6 +2301,9 @@
     "DSHFollowupConfirmation": {
       "additionalProperties": false,
       "properties": {
+        "dispatch": {
+          "$ref": "#/$defs/DSHFollowupDispatch"
+        },
         "expires_at_ms": {
           "type": "integer"
         },
@@ -2273,6 +2367,38 @@
       "required": [
         "authorization",
         "input"
+      ],
+      "type": "object"
+    },
+    "DSHFollowupDispatch": {
+      "additionalProperties": false,
+      "properties": {
+        "charged_seconds": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "open_command_id": {
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/$defs/DSHFollowupTerminal"
+        },
+        "state": {
+          "type": "string"
+        },
+        "taken_at_ms": {
+          "type": "integer"
+        },
+        "target_generation": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "target_generation"
       ],
       "type": "object"
     },
@@ -2349,6 +2475,30 @@
         "confirmation_id",
         "input_sha256",
         "seconds"
+      ],
+      "type": "object"
+    },
+    "DSHFollowupTerminal": {
+      "additionalProperties": false,
+      "properties": {
+        "native_request_id": {
+          "type": "integer"
+        },
+        "output_sha256": {
+          "type": "string"
+        },
+        "release_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "used_seconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status"
       ],
       "type": "object"
     },
