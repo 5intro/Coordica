@@ -1088,3 +1088,11 @@
   `src/main/runtime/orchestration/workers/restart-resume/terminal-worker-restart-resume.ts` 及同目录测试。
   采用只向原归属发放、先持久化、重复点击只观察原结果的原则；不采用启动时自动开启续接或重送邮件、继续提示。
   两边仅作行为参考，未复制源码。
+
+## DSH 续接授权与第二轮输入（2026-12-07）
+
+- 在编译基线 `48469e3c` 的 Owner 工作台，打开试点并显式续接后，原配对 Linux Runner 的 ACP 夹具收到一次原 ID 的 `session/resume` 和一次 `session/close`，没有收到 prompt。刷新可读同一关闭回执。此按钮只授权续接。Runner 账本在轮次预检和发送前均拒绝以这份授权开始新一轮，保留原任务、Run 和第一轮回执。
+- 已有独立 Linux CLI 的显式第二问在原 Binding 的新代次、原生调用之前，把输入原始 UTF-8 字节的 SHA-256 连同序号记入 SQLite。通过 `runtime-session dsh results` 能核对是哪条输入占用了该轮。丢失原生终态仍为 unknown；重复提交相同或不同输入都不能占用同一轮。旧记录保持原样，摘要不能证明送达或代替授权。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `apps/server/src/orchestration-v2/CommandReceiptStore.ts`、同目录 `Orchestrator.receipt-race.test.ts` 与 `packages/effect-acp/src/client.test.ts` 分别核对命令回执归属、竞争复用以及独立的 resume RPC。沿用按对象核对持久回执的做法；没有引入上游调度器。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/renderer/src/components/native-chat/session/structured/delivery/structured-agent-session-message-sender.ts` 及同目录同名测试区分正在发送、已确认和回执不明。采用不明时不重送；本机账本需跨进程核对，不能只用界面内存的发送状态。
+- DSH `0.2.0-rc.2` 源码 `841f76d3c51966375ebed9b25512ebce4ac02079` 的 `packages/acp/acp/src/index.ts` 将 resume 与 prompt 分开。`packages/acp/acp/tests/bridge.spec.ts` 和 `apps/cli/tests/profiles/acp/tests/control-surface.e2e.ts` 覆盖原 ID 续接、无历史回放及另发 prompt。工作台发送第二问仍需 Owner 对具体输入作出独立决定，并在领取时重新核对原任务的范围、版本、资源与归属。本片未提供该授权或改变预算。以上均仅参考行为。

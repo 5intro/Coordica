@@ -3,11 +3,17 @@ package runtime
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"coordica/internal/store"
 )
 
 const kindDSHAssignment = "runtime.dsh-assignment"
+const assignedDSHProfilePrefix = "assigned-dsh-loopback-v1:"
+
+func isAssignedDSH(config BindingConfig) bool {
+	return strings.HasPrefix(config.ProfileRef, assignedDSHProfilePrefix)
+}
 
 // DSHAssignmentOrigin is observed by the paired Runner from its initial
 // Center claim. It is deliberately distinct from the local ledger's Run.
@@ -68,7 +74,7 @@ func (l *Ledger) RecordDSHAssignment(ctx context.Context, credential Credential,
 
 func assignmentBindingScope(origin DSHAssignmentOrigin, binding Binding) bool {
 	return binding.Config.Target.Harness == "dsh" && binding.Config.Target.NodeID == origin.NodeID &&
-		binding.Config.ProfileRef == "assigned-dsh-loopback-v1:"+origin.TrustScope &&
+		binding.Config.ProfileRef == assignedDSHProfilePrefix+origin.TrustScope &&
 		resumableBindingConfig(binding.Config)
 }
 

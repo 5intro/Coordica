@@ -32,6 +32,9 @@ func TestDSHAssignedResumePersistsIntentAndRetainsOriginalTurn(t *testing.T) {
 	if err != nil || len(turns) != 1 {
 		t.Fatalf("original turns: %+v (%v)", turns, err)
 	}
+	if _, err := f.ledger.NextDshTurn(ctx, f.cred, stopped.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("assigned release offered another prompt: %v", err)
+	}
 	port := newCountedResumePort(true)
 	owner := newResumeProducer(t, f.db, stopped.Config, port)
 	request := resumeFixtureRequest(stopped, "assigned-resume")
@@ -59,6 +62,10 @@ func TestDSHAssignedResumePersistsIntentAndRetainsOriginalTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertResumeIdentity(t, stopped, opened)
+	if _, err := owner.RunTextTurn(ctx, f.cred, turnFixtureRequest(opened, 2, "separate input")); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("resume-only authorization admitted a prompt: %v", err)
+	}
+	assertResumePortCalls(t, port, 1)
 	released, err := owner.Release(ctx, f.cred, resumeFixtureRequest(opened, "resumed-release"))
 	if err != nil {
 		t.Fatal(err)
