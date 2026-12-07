@@ -78,7 +78,7 @@ Coordica 把需求、开发任务、代码审查和阻断事项放在同一个�
 
 本轮试用使用 `54206fc5eca08aa1d4c7f24768f3c855592c8b8d`。这个提交的 Linux、macOS 和 Windows 检查已通过，Actions 运行没有提供下载制品。旧 `v0.2.5-dev` Release 指向 `8313d7b550d484785479e29a1f6566ebe2a0f02a`，请用下方的固定源码构建本轮试用版。[固定源码](https://github.com/5intro/Coordica/tree/54206fc5eca08aa1d4c7f24768f3c855592c8b8d) · [三平台 CI](https://github.com/5intro/Coordica/actions/runs/47345953920)
 
-准备 Go `1.27.2`、Node `24`、npm、Git 和 Python 3。在新目录依次运行以下命令。编译前 `git diff --exit-code` 应通过。
+本节随主干维护，检出固定提交后请保留本页对照。准备 Go `1.27.2`、Node `24`、npm、Git 和 Python 3。在新目录依次运行以下命令。编译前 `git diff --exit-code` 应通过。
 
 ```sh
 git clone --filter=blob:none --no-checkout https://github.com/5intro/Coordica.git Coordica-trial
@@ -92,9 +92,19 @@ go build -buildvcs=true -trimpath -o bin/ ./cmd/coordica
 
 在 macOS arm64 运行 `python3 scripts/verify_ci_build.py --commit 54206fc5eca08aa1d4c7f24768f3c855592c8b8d --platform darwin-arm64`，在 Linux x64 将平台改为 `linux-amd64`。Windows x64 使用 `py -3 scripts/verify_ci_build.py --commit 54206fc5eca08aa1d4c7f24768f3c855592c8b8d --platform windows-amd64`。该检查读取刚构建的二进制，核对平台、源码提交和 CLI 入口，并输出该文件的 SHA-256。记录本次自建二进制的摘要；收到获准的交付归档时，分别与交接记录核对归档及其解包二进制的摘要。独立构建只需核对固定提交、平台和该次构建的记录，不要求与另一份制品逐字节相同。
 
-先进入构建后的 `bin` 目录，按下一节用新数据目录启动。退出首次预览后，按[固定提交的独立样例](https://github.com/5intro/Coordica/blob/54206fc5eca08aa1d4c7f24768f3c855592c8b8d/examples/acceptance/README.md)完成配对、首单、结果读回和暂停回退。Linux 的合成 Codex 样例可用 `python3 examples/acceptance/tools/local-center-runner.py --coordica <构建后二进制的绝对路径> --codex-pilot` 复验，无需模型账号。Win/macOS 队友需在各自机器另验安装、私网配对和结果回传。
+进入构建后的 `bin` 目录，按下一节预览控制台。按 Ctrl+C 退出预览后，在**同一个终端**运行 `cd ..`，回到含有 `go.mod` 和 `examples/` 的 `Coordica-trial` 根目录。Linux 队友可从这里运行离线首单，脚本会用临时目录启动 Center、配对 Runner，并在重启后核对候选。它使用合成 Codex，无需模型账号。
 
-手工首单由队友在已配对 Runner 的本机页面 `http://127.0.0.1:8081` 提交需求，Owner 在 Center 需求池核对同一需求 ID 和来源节点。样例 `task.json` 的 `tool` 默认是 `dsh`，离线脚本会为合成验收选择 Codex。手工首单先在「设置 → 系统 → 工具与模型」把「默认开发工具」明确选为 `codex` 并保存，保持自动化开关关闭。建目标内草稿时，在「Codex 内测执行主机」选这次授权的 Runner，核对「实现工具」显示 `codex`。批准前在「Agent 管理」核对该节点上生效的 Codex 模型和思考强度，确认它们和可用节点都符合本次试用授权后，再点「批准执行」。
+```sh
+python3 examples/acceptance/tools/local-center-runner.py --coordica ./bin/coordica --codex-pilot
+```
+
+**从工作台手工走首单时**，按[固定版本的样例说明](https://github.com/5intro/Coordica/blob/54206fc5eca08aa1d4c7f24768f3c855592c8b8d/examples/acceptance/README.md#默认关闭的-codex-内测主机选择)为隔离样例启动 Center，在它的 `serve` 命令中加 `--codex-pilot-routing`。只运行下一节的预览命令时，草稿页不会出现「Codex 内测执行主机」。
+
+1. Owner 到「设置 → 运行与恢复 → 配对节点」签发一次性配对码。队友在自己的电脑完成配对并启动 Runner，在 Runner 打印的本机工作台地址（默认 `http://127.0.0.1:8081`）点「提交需求」。提交后在「本机提交记录」展开对应需求的「技术详情」，即可取得需求 ID。Owner 在 Center 需求池核对同一需求 ID 和来源节点，将原需求关联到本次目标并完成目标授权。
+2. 样例 `task.json` 的 `tool` 默认为 `dsh`。手工首单先在「设置 → 系统 → 工具与模型」将「默认开发工具」选为 `codex` 并保存，保持自动化关闭。在目标内建草稿时，核对目标、验收条件和允许路径，在「Codex 内测执行主机」选本次授权的 Runner。核对「实现工具」为 `codex`，并在「Agent 管理」核对该节点生效的模型和思考强度，再回到原草稿点「批准执行」。
+3. 重启后用原 Center 数据目录登录。从「设置 → 运行与恢复」按任务找到开发 Run，在该行详情核对 Run ID 和节点；到「审查池」选择同一任务的候选，在「技术详情：固定版本证据」核对提交 SHA 和候选页的检查结果。
+
+Windows 和 macOS 队友仍需在各自机器验证安装、私网配对和结果回传。
 
 ### 2. 快速启动本地控制台
 
