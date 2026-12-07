@@ -2,7 +2,9 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
 	"sync/atomic"
 	"testing"
@@ -468,5 +470,49 @@ func TestBindingResumeRechecksGrantAndQuarantinesConfirmationWriteFailure(t *tes
 			assertResumeIdentity(t, stopped, persisted)
 			assertResumePortCalls(t, port, 1)
 		})
+	}
+}
+
+func TestDshFollowupPersistsExactInputBeforePrompt(t *testing.T) {
+	ctx := t.Context()
+	f, _, binding := releasedDshBinding(t, newCountedResumePort(true))
+	firstPort := newCountedResumePort(true)
+	firstPort.run = func(context.Context, Binding, string) (TerminalTurn, error) {
+		return TerminalTurn{NativeRequestID: 3, Status: "completed", Text: "first answer"}, nil
+	}
+	first := newResumeProducer(t, f.db, binding.Config, firstPort)
+	ready, err := first.Resume(ctx, f.cred, resumeFixtureRequest(binding, "first-with-input"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.RunTextTurn(ctx, f.cred, turnFixtureRequest(ready, 1, "first question")); err != nil {
+		t.Fatal(err)
+	}
+	released, err := first.Release(ctx, f.cred, resumeFixtureRequest(ready, "first-with-input-release"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	port := newCountedResumePort(true)
+	owner := newResumeProducer(t, f.db, released.Config, port)
+	opened, err := owner.Resume(ctx, f.cred, resumeFixtureRequest(released, "second-with-input"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	port.run = func(ctx context.Context, current Binding, input string) (TerminalTurn, error) {
+		turns, err := f.ledger.ReadTurnResults(ctx, f.cred, current.ID)
+		if err != nil || len(turns) != 2 {
+			t.Fatalf("read pending follow-up: %v (%d turns)", err, len(turns))
+		}
+		intent := turns[1]
+		if intent.Status != "pending" || intent.Text != "" || !sameTurnScope(intent, opened, 2) ||
+			intent.OpenCommandID != opened.CommandID || intent.InputSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(input))) {
+			t.Fatalf("native prompt lacks matching durable intent: %+v", intent)
+		}
+		return TerminalTurn{}, io.ErrUnexpectedEOF
+	}
+	_, err = owner.RunTextTurn(ctx, f.cred, turnFixtureRequest(opened, 2, "第二问\n"))
+	if !errors.Is(err, ErrOutcomeUnknown) || port.turns.Load() != 1 {
+		t.Fatalf("lost follow-up: %v, native calls: %d", err, port.turns.Load())
 	}
 }

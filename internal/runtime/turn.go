@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"strconv"
 	"strings"
@@ -47,6 +49,7 @@ type TurnResult struct {
 	NativeID          NativeSessionID `json:"native_id"`
 	NativeTurnID      string          `json:"native_turn_id"`
 	Ordinal           int             `json:"ordinal"`
+	InputSHA256       string          `json:"input_sha256,omitempty"`
 	Status            string          `json:"status"`
 	Text              string          `json:"text"`
 }
@@ -106,6 +109,10 @@ func (p *BindingProducer) claimTurn(ctx context.Context, credential Credential, 
 			}
 			if request.Ordinal != ordinal {
 				return ErrConflict
+			}
+			if ordinal == 2 {
+				sum := sha256.Sum256([]byte(request.Text))
+				claim.InputSHA256 = hex.EncodeToString(sum[:])
 			}
 			claim.OpenCommandID = binding.CommandID
 			if err := checkDshTurnScope(tx, binding, request.Ordinal, claim); err != nil {

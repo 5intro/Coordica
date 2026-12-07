@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -54,7 +56,8 @@ func assertDshCLITurn(t *testing.T, result runtime.TurnResult, receipt dshCLIRec
 func TestRuntimeSessionDshCLITwoDurableTurns(t *testing.T) {
 	f := newDshCLIFixture(t)
 	firstInput := dshCLITestInput(t, f.root, "first.txt", "dsh fixture first")
-	secondInput := dshCLITestInput(t, f.root, "second.txt", "dsh fixture second")
+	const secondText = "第二问  \n"
+	secondInput := dshCLITestInput(t, f.root, "second.txt", secondText)
 	first := f.successful(t, "start", "", "--title", "fixture two turn task", "--input-file", firstInput)
 	original := readDshCLITurns(t, f, first.BindingID)
 	f.methods(t, dshFirstTurnWire)
@@ -72,7 +75,10 @@ func TestRuntimeSessionDshCLITwoDurableTurns(t *testing.T) {
 	if len(after) != 2 || after[0] != original[0] {
 		t.Fatal("reopening the ledger did not preserve the first receipt verbatim")
 	}
-	assertDshCLITurn(t, after[1], second, 2, "fixture-answer-to-dsh fixture second")
+	assertDshCLITurn(t, after[1], second, 2, "fixture-answer-to-"+secondText)
+	if after[0].InputSHA256 != "" || after[1].InputSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte(secondText))) {
+		t.Fatal("result did not identify the exact second input bytes")
+	}
 	if after[0].OpenCommandID == after[1].OpenCommandID || !reflect.DeepEqual(after, reopenRuntimeSessionLedger(t, f.database).turns) {
 		t.Fatal("result readback lost generation provenance or differed from the ledger")
 	}
@@ -113,14 +119,16 @@ func TestRuntimeSessionDshCLILostPromptReplyKeepsDurableUnknown(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.config.Workspace, dshCLIMarkerFile), []byte("lost-prompt-ack"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for range 2 {
-		stdout, stderr, err := f.call(t, "resume", "", "--release", first.ReleaseID, "--input-file", secondInput)
+	changedInput := dshCLITestInput(t, f.root, "changed.txt", "different second input")
+	for _, input := range []string{secondInput, secondInput, changedInput} {
+		stdout, stderr, err := f.call(t, "resume", "", "--release", first.ReleaseID, "--input-file", input)
 		if err == nil || len(stdout) != 0 || !bytes.Contains(stderr, []byte("outcome is unknown")) || bytes.Contains(stderr, []byte("fixture-answer")) {
 			t.Fatal("unknown prompt disclosed an answer, returned a receipt, or retried")
 		}
 	}
 	after := readDshCLITurns(t, f, first.BindingID)
 	if len(after) != 2 || after[0] != original[0] || after[1].Status != "unknown" ||
+		after[1].InputSHA256 != fmt.Sprintf("%x", sha256.Sum256([]byte("unsettled second"))) ||
 		after[1].Text != "" || after[1].ReleaseCommandID != "" || after[1].BindingGeneration != first.BindingGeneration+1 {
 		t.Fatal("result readback did not retain the completed and unresolved turns")
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"math"
-	"strings"
 	"time"
 
 	"coordica/internal/store"
@@ -99,7 +98,7 @@ func (p *BindingProducer) claimResume(ctx context.Context, credential Credential
 			binding, run, err = p.resumeBinding(tx, grant, request.BindingID)
 			return err
 		}, func(tx *store.Tx, _ Grant) (Binding, string, bool, error) {
-			if (assigned != nil) != strings.HasPrefix(binding.Config.ProfileRef, "assigned-dsh-loopback-v1:") {
+			if (assigned != nil) != isAssignedDSH(binding.Config) {
 				return Binding{}, "", false, ErrForbidden
 			}
 			if assigned == nil {

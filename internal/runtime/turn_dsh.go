@@ -38,6 +38,11 @@ func (l *Ledger) NextDshTurn(ctx context.Context, credential Credential, binding
 }
 
 func nextDshTurn(tx *store.Tx, binding Binding, generation int64) (int, error) {
+	// The original Center assignment covers its first turn. Its separate
+	// one-use resume authorization only reopens and closes the native session.
+	if generation > 1 && isAssignedDSH(binding.Config) {
+		return 0, ErrForbidden
+	}
 	if err := dshTurnIdentity(tx, binding); err != nil {
 		return 0, err
 	}
