@@ -22,21 +22,16 @@ import importlib.util, pathlib, sys, time
 spec = importlib.util.spec_from_file_location('g', {str(Path(guard.__file__))!r})
 g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
-original = g.process_snapshot
-calls = 0
-def snapshot():
-    global calls
-    values = original()
-    calls += 1
-    if calls == 2:
-        pathlib.Path({str(ready)!r}).touch()
-        deadline = time.monotonic() + 20
-        while not pathlib.Path({str(release)!r}).exists():
-            if time.monotonic() > deadline:
-                raise RuntimeError('registration barrier timed out')
-            time.sleep(.02)
-    return values
-g.process_snapshot = snapshot
+original = g.publish_registration
+def publish(root, record, identity):
+    pathlib.Path({str(ready)!r}).touch()
+    deadline = time.monotonic() + 20
+    while not pathlib.Path({str(release)!r}).exists():
+        if time.monotonic() > deadline:
+            raise RuntimeError('registration barrier timed out')
+        time.sleep(.02)
+    original(root, record, identity)
+g.publish_registration = publish
 payload = "from pathlib import Path; Path(" + repr({str(executed)!r}) + ").touch()"
 sys.exit(g.run([sys.executable, '-c', payload], pathlib.Path({str(parent)!r}), 30, 1, 33554432))
 """
