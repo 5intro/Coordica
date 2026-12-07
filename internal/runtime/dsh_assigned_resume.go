@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"errors"
+	"time"
 
 	"coordica/internal/domain"
 	"coordica/internal/store"
@@ -15,6 +16,8 @@ const kindDSHAssignedResume = "runtime.dsh-assigned-resume"
 type DSHAssignedResume struct {
 	AuthorizationID string
 	ProofDigest     string
+	Dispatch        domain.DSHDispatchClaim
+	DispatchUntilMS int64
 }
 
 type dshAssignedResumeIntent struct {
@@ -25,6 +28,7 @@ type dshAssignedResumeIntent struct {
 }
 
 type DSHAssignedResumeView struct {
+	Dispatch        domain.DSHDispatchClaim
 	Preparation     *DSHFollowupPreparation
 	Origin          DSHAssignmentOrigin
 	Binding         Binding
@@ -54,6 +58,19 @@ func claimDSHAssignedResume(tx *store.Tx, binding Binding, run Run, request Bind
 	}
 	if proof.Digest != assigned.ProofDigest {
 		return ErrConflict
+	}
+	if assigned.Dispatch != (domain.DSHDispatchClaim{}) {
+		prep, err := readDSHPreparation(tx, binding, proof.Origin)
+		ref := assigned.Dispatch
+		if err != nil {
+			return err
+		}
+		if prep == nil || prep.AuthorizationID != assigned.AuthorizationID || ref.Evidence != prep.Evidence ||
+			ref.InputSHA256 != prep.InputSHA256 || ref.ConfirmationID != prep.ConfirmationID || ref.TargetGeneration != prep.TargetGeneration ||
+			!identifier(ref.HoldID, 128) || !identifier(ref.DispatchID, 128) || assigned.DispatchUntilMS > prep.ExpiresAtMS ||
+			assigned.DispatchUntilMS <= time.Now().UnixMilli() {
+			return ErrConflict
+		}
 	}
 	return putNew(tx, kindDSHAssignedResume, binding.ID, dshAssignedResumeIntent{
 		Scope: assigned, CommandID: commandID, NativeID: binding.NativeID, Generation: binding.Generation + 1,
@@ -111,6 +128,15 @@ func readDSHAssignedResumeObservation(tx *store.Tx, view *DSHAssignedResumeView)
 	if command.ID != intent.CommandID || command.BindingID != binding.ID || command.Operation != "resume" ||
 		command.Generation != intent.Generation || command.Generation != binding.Generation || command.OwnerID != binding.OwnerID {
 		return ErrConflict
+	}
+	if ref := intent.Scope.Dispatch; ref.DispatchID != "" {
+		prep := view.Preparation
+		if prep == nil || prep.AuthorizationID != intent.Scope.AuthorizationID || prep.ConfirmationID != ref.ConfirmationID ||
+			prep.Evidence != ref.Evidence || prep.InputSHA256 != ref.InputSHA256 || prep.TargetGeneration != intent.Generation ||
+			ref.TargetGeneration != intent.Generation || intent.Scope.DispatchUntilMS > prep.ExpiresAtMS {
+			return ErrConflict
+		}
+		view.Dispatch = ref
 	}
 	view.AuthorizationID, view.CommandID, view.NativeOutcome = intent.Scope.AuthorizationID, command.ID, "unknown"
 	if command.State == "unknown" && command.Observed.Outcome == "not_sent" && binding.CleanupStopped &&

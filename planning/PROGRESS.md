@@ -1130,3 +1130,15 @@
 
 - T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）。`apps/server/src/orchestration-v2/ProviderTurnStartService.ts` 和同目录的 `ProviderTurnStartService.test.ts` 展示工作区租约竞争及开始新尝试前的检查。此处沿用事务内核准单一占用者的语义，继续使用 Center 的秒数记账。
 - Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）。`src/main/runtime/rpc/methods/orchestration/worker/follow-up/worker-follow-up-admission.ts` 核对原运行与调用者。`src/main/runtime/agent-session/ownership/agent-session-reservation-admission.ts` 和 `src/main/runtime/rpc/orchestration/callers/retained-worker-follow-up.test.ts` 涵盖独占准入与相互竞争的后续输入。此处采用一次准入，并单独保留原任务的资源锁。两项目均仅作行为参考。
+
+## 原配对 Linux Runner 的 DSH 第二问发送与结算（2026-12-07）
+
+基线为 #82 合并提交 `b5ce96d1a94132c2dc09430451185261d9bc0ae1`。原配对 Linux Runner 需在原试点上另启 `--dsh-workbench-second-turn`。Owner 在原任务预留的时间内核对全文并单独确认发送。Center 只向原分配交付一次正文，工作台读回、审计与幂等回执只保留摘要和标识。两个数据库分别记录本地发送意图和 Center 准入；进程可能已经发出请求的窗口保留未知。恢复和提示词各有独立准入，原生第二问先在原 Binding 的下一代持久记录，再复核当前权限、资源与时限。
+
+可核对的第二轮终态及同代关闭回执共同触发一次结算。结算在原任务、项目和目标的预留内计量，保留原 Run 与第一轮回执。缺少关键回执时保留原资源供人工核对。收到原生终态之前，Center 只能证明记录了发送意图。节点上的原轮次账本保存内容，普通 Center 快照不包含第二问正文。
+
+在仅有回环的 Linux 容器中，Chromium 通过编译版工作台批准发送；配对 Runner 驱动官方 DSH 0.2.3-alpha.3，模型为本地确定性对端。成功案核对第二次模型请求中的第一轮助手标记并读回第二轮。对端已产生终态而传输刻意扣留时，冷启动仍显示结果未知，未出现第二次发送。在原生提示词准入前由 Owner 撤销时，第二问的原生请求与模型请求均为零。以上不覆盖供应商账户、用户设备或跨节点运行。
+
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）。实读 `apps/server/src/orchestration-v2/CommandReceiptStore.ts`、`Orchestrator.receipt-race.test.ts`、`ProviderTurnStartService.ts` 及其同目录测试。采用事务内唯一消费、原工作区与租约检查。涉及模型副作用的输入，在回执不明时只读原记录。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）。实读 `src/renderer/src/components/native-chat/session/structured/delivery/structured-agent-session-message-sender.ts` 与同目录测试，以及 `src/main/native-chat/agent-session-journal/submissions/journal-pending-submission-recovery.ts`。采用区分待发送与可能已发送的处理；配对节点凭证、限时额度和结算沿用 Coordica 自己的约束。两项目仅参考行为。
+- DSH `841f76d3c51966375ebed9b25512ebce4ac02079` 的 `packages/acp/acp/src/index.ts` 与 `apps/cli/tests/profiles/acp/tests/control-surface.e2e.ts` 分别处理会话续接与提示词。Coordica 按 Binding、轮序和开启命令归属回执，允许不同连接使用相同的原生请求编号。

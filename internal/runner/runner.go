@@ -46,18 +46,19 @@ type Runner struct {
 	DSHAssignment func(context.Context, domain.Assignment, agent.Request) (agent.Result, error)
 	// DSHWorkbenchResume runs one explicitly requested pilot action before
 	// ordinary admission. The idle flag includes unresolved spool records.
-	DSHWorkbenchResume func(context.Context, bool) (bool, error)
-	config             Config
-	http               *http.Client
-	base               *url.URL
-	git                *gitops.Client
-	registry           *agent.Registry
-	execute            func(context.Context, agent.Request, func(agent.Event)) (agent.Result, error)
-	readReviewInput    func(context.Context, domain.Assignment, string) (string, error)
-	mu                 sync.Mutex
-	active             map[string]bool
-	logMu              sync.Mutex
-	lastLog            map[string]string
+	DSHWorkbenchResume   func(context.Context, bool) (bool, error)
+	DSHFollowupExecution bool
+	config               Config
+	http                 *http.Client
+	base                 *url.URL
+	git                  *gitops.Client
+	registry             *agent.Registry
+	execute              func(context.Context, agent.Request, func(agent.Event)) (agent.Result, error)
+	readReviewInput      func(context.Context, domain.Assignment, string) (string, error)
+	mu                   sync.Mutex
+	active               map[string]bool
+	logMu                sync.Mutex
+	lastLog              map[string]string
 }
 
 type Event struct {
@@ -146,6 +147,7 @@ func (r *Runner) capabilities(ctx context.Context) []domain.Capability {
 		result[len(result)-1].ModelDiscovery = cap.ModelDiscovery
 		result[len(result)-1].DSHWorkbenchResume = cap.Tool == "dsh" && r.DSHWorkbenchResume != nil
 		result[len(result)-1].DSHFollowupPreparation = result[len(result)-1].DSHWorkbenchResume
+		result[len(result)-1].DSHFollowupExecution = result[len(result)-1].DSHWorkbenchResume && r.DSHFollowupExecution
 		for _, model := range cap.Models {
 			result[len(result)-1].Models = append(result[len(result)-1].Models, domain.ModelOption{ID: model.ID, Name: model.Name, ReasoningEfforts: append([]string{}, model.ReasoningEfforts...), DefaultReasoningEffort: model.DefaultReasoningEffort})
 		}

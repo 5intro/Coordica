@@ -2,8 +2,11 @@ package runtime
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"math"
+	"time"
 
 	"coordica/internal/domain"
 	"coordica/internal/store"
@@ -43,6 +46,27 @@ func nextDshTurn(tx *store.Tx, binding Binding, generation int64) (int, error) {
 	if generation > 1 && isAssignedDSH(binding.Config) {
 		return 0, ErrForbidden
 	}
+	return nextReleasedOrdinal(tx, binding, generation)
+}
+
+func dshTurnOrdinal(tx *store.Tx, binding Binding, request TurnRunRequest, ref *domain.DSHDispatchClaim) (int, error) {
+	if ref == nil {
+		return nextDshTurn(tx, binding, binding.Generation)
+	}
+	var intent dshAssignedResumeIntent
+	if err := tx.Get(kindDSHAssignedResume, binding.ID, &intent); err != nil {
+		return 0, err
+	}
+	sum := sha256.Sum256([]byte(request.Text))
+	if !isAssignedDSH(binding.Config) || ref.TargetGeneration != 2 || binding.Generation != ref.TargetGeneration || ref.Evidence.Scope.BindingID != binding.ID ||
+		intent.Generation != binding.Generation || intent.CommandID != binding.CommandID || intent.NativeID != binding.NativeID ||
+		intent.Scope.Dispatch != *ref || intent.Scope.DispatchUntilMS <= time.Now().UnixMilli() || ref.InputSHA256 != hex.EncodeToString(sum[:]) {
+		return 0, ErrForbidden
+	}
+	return nextReleasedOrdinal(tx, binding, binding.Generation)
+}
+
+func nextReleasedOrdinal(tx *store.Tx, binding Binding, generation int64) (int, error) {
 	if err := dshTurnIdentity(tx, binding); err != nil {
 		return 0, err
 	}

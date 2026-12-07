@@ -38,6 +38,7 @@ const (
 type LocalConfig struct {
 	Executable, Workspace, StateRoot, LoopbackURL string
 	BeforeResume                                  func(context.Context) error
+	BeforePrompt                                  func(context.Context, runtime.Binding) error
 }
 
 type pathIdentity struct {

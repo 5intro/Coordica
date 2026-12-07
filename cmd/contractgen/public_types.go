@@ -139,6 +139,7 @@ func publicRuntimeTypes() []any {
 		domain.DSHResumeSettlement{},
 		domain.DSHResumeDecision{},
 		domain.DSHFollowupDecision{},
+		domain.DSHFollowupDispatch{}, domain.DSHDispatchDecision{}, domain.DSHDispatchClaim{}, domain.DSHDispatchCommand{}, domain.DSHFollowupTerminal{}, domain.DSHDispatchReport{},
 		domain.DSHFollowupReference{},
 		domain.DSHFollowupClaim{},
 		domain.DSHFollowupDelivery{},

@@ -26,15 +26,16 @@ func configureDSHWorkbenchResume(r *runner.Runner) error {
 	if err != nil {
 		return err
 	}
-	pilot := dshWorkbenchPilot{data: cfg.DataDir, pair: dshPair{node: cfg.NodeID, authority: api.TrustScope()}, api: api}
+	pilot := dshWorkbenchPilot{dispatch: r.DSHFollowupExecution, data: cfg.DataDir, pair: dshPair{node: cfg.NodeID, authority: api.TrustScope()}, api: api}
 	r.DSHWorkbenchResume = pilot.tick
 	return nil
 }
 
 type dshWorkbenchPilot struct {
-	data string
-	pair dshPair
-	api  *apiclient.Client
+	dispatch bool
+	data     string
+	pair     dshPair
+	api      *apiclient.Client
 }
 
 func (p dshWorkbenchPilot) tick(ctx context.Context, idle bool) (bool, error) {
@@ -53,6 +54,16 @@ func (p dshWorkbenchPilot) tick(ctx context.Context, idle bool) (bool, error) {
 	var requested *domain.DSHResumeAuthorization
 	if err := json.Unmarshal(raw, &requested); err != nil || requested == nil {
 		return false, err
+	}
+	if requested.Followup.Dispatch.State == domain.DSHDispatchRequested {
+		if !p.dispatch {
+			return false, runtime.ErrForbidden
+		}
+		err := p.executeDispatch(ctx, *requested)
+		recheck, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		held := p.reconcile(recheck)
+		return held != nil, errors.Join(err, held)
 	}
 	if requested.State == domain.DSHResumeAuthorized && requested.Followup.State == domain.DSHFollowupPrepareRequested {
 		op, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -110,7 +121,12 @@ func (p dshWorkbenchPilot) reconcile(ctx context.Context) error {
 		return err
 	}
 	var pending domain.DSHResumeAuthorization
-	if json.Unmarshal(raw, &pending) != nil || pending.State != domain.DSHResumeDispatchPending || !pending.Workbench || pending.ID == "" ||
+	if json.Unmarshal(raw, &pending) != nil {
+		return runtime.ErrConflict
+	}
+	oldResume := pending.State == domain.DSHResumeDispatchPending && pending.Workbench
+	secondTurn := pending.State == domain.DSHResumeAuthorized && pending.Followup.Dispatch.State == domain.DSHDispatchTaken
+	if (!oldResume && !secondTurn) || pending.ID == "" ||
 		pending.Evidence.Scope.NodeID != p.pair.node {
 		return runtime.ErrConflict
 	}

@@ -100,7 +100,7 @@ func (s *Service) ReserveDSHFollowup(ctx context.Context, a Actor, key, runID st
 		if err := reserveGoal(tx, task, hold.Seconds); err != nil {
 			return nil, err
 		}
-		if err := adjustDSHReservation(tx, &task, hold.Seconds); err != nil {
+		if err := adjustDSHReservation(tx, &task, hold.Seconds, 0); err != nil {
 			return nil, err
 		}
 		record.Followup.ResourceHold = hold
@@ -111,7 +111,7 @@ func (s *Service) ReserveDSHFollowup(ctx context.Context, a Actor, key, runID st
 // This counter-only hold uses its own one-shot version (HoldID). Keeping the
 // Task and Run versions intact preserves the original Runner's release proof.
 // Task edit operations read the current counters within the same store lock.
-func adjustDSHReservation(tx *store.Tx, task *domain.Task, delta int64) error {
+func adjustDSHReservation(tx *store.Tx, task *domain.Task, delta, used int64) error {
 	p, err := getProject(tx)
 	if err != nil {
 		return err
@@ -119,6 +119,8 @@ func adjustDSHReservation(tx *store.Tx, task *domain.Task, delta int64) error {
 	if task.ReservedSeconds+delta < 0 || p.ReservedSeconds+delta < 0 {
 		return domain.Fail("conflict", "预留记账不一致")
 	}
+	task.UsedSeconds += used
+	p.UsedSeconds += used
 	task.ReservedSeconds += delta
 	p.ReservedSeconds += delta
 	p.Version++

@@ -1,3 +1,4 @@
+import { DSHDispatch } from './DSHDispatch';
 import { useState } from 'react';
 import type { DSHFollowupDecision, DSHResumeAuthorization, Task } from '../api.generated';
 import type { ApiClient } from '../api/client';
@@ -16,13 +17,15 @@ const receiptLabels: Record<string, string> = {
 
 const resourceLabels: Record<string, string> = {
   reserved_no_send: '已预留资源，尚未发送',
+  reserved_dispatch_possible: '已领取，资源保留至可核验结算',
+  settled_from_receipt: '已按执行及关闭回执结算',
   released_unsent: '已手动释放，未发送',
   expired_unsent: '预留已到期并归还，未发送',
   invalidated_unsent: '授权已失效并归还资源，未发送',
 };
 
-export function DSHFollowup({ record, task, client, action, enabled, prepare }: {
-  record: DSHResumeAuthorization; task: Task; client: ApiClient; action: ReturnType<typeof useAction>; enabled: boolean; prepare: boolean;
+export function DSHFollowup({ record, task, client, action, enabled, prepare, send }: {
+  record: DSHResumeAuthorization; task: Task; client: ApiClient; action: ReturnType<typeof useAction>; enabled: boolean; prepare: boolean; send: boolean;
 }) {
   const [input, setInput] = useState('');
   const [seconds, setSeconds] = useState('15');
@@ -47,7 +50,7 @@ export function DSHFollowup({ record, task, client, action, enabled, prepare }: 
   return <section aria-label="同会话第二问">
     <h4>同会话第二问</h4>
     {receipt ? <>
-      <p role="status">{receiptLabels[receipt.state] || '第二问状态待核对'}</p>
+      <p role="status">{receipt.dispatch ? '原 Runner 已核对第二问摘要' : receiptLabels[receipt.state] || '第二问状态待核对'}</p>
       <p>输入 SHA-256 <code>{receipt.input_sha256}</code></p>
       {receipt.expires_at_ms !== undefined && <p>准备截止时间 <time dateTime={new Date(receipt.expires_at_ms).toISOString()}>{new Date(receipt.expires_at_ms).toLocaleTimeString()}</time></p>}
       {receipt.state === 'prepared_no_send' && record.state === 'authorized' && prepare && !hold && <>
@@ -61,11 +64,12 @@ export function DSHFollowup({ record, task, client, action, enabled, prepare }: 
       {hold && <>
         <p role="status">{resourceLabels[hold.state] ?? '资源状态待核对'} · {hold.seconds} 秒</p>
         {hold.state === 'reserved_no_send' && <p>预留截止时间 <time dateTime={new Date(hold.until_ms).toISOString()}>{new Date(hold.until_ms).toLocaleTimeString()}</time></p>}
-        {hold.state === 'reserved_no_send' && <button type="button" disabled={action.busy}
+        {hold.state === 'reserved_no_send' && (!receipt.dispatch || receipt.dispatch.state === 'awaiting_original_runner') && <button type="button" disabled={action.busy}
           onClick={() => void action.execute(() => client.write(path + '/release-followup', {
             confirmation_id: receipt.id, hold_id: hold.id,
-          }), '已归还预留资源。')}>释放预留资源</button>}
+          }), '请核对最新预留和发送回执。')}>释放预留资源</button>}
       </>}
+      {hold && (send || receipt.dispatch) && <DSHDispatch record={record} client={client} action={action} path={path} enabled={send} />}
       {receipt.state === 'input_claimed_no_send' && <p>若领取响应丢失，请保留此记录。Center 无法确认原 Runner 是否收到了正文。</p>}
       {receipt.state === 'input_authorized' && <>
         <p>在原 Runner 领取并核对正文后，可刷新查看回执。</p>

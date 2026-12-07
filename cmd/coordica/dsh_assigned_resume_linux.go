@@ -111,6 +111,9 @@ func (h assignedDSHResumeHost) readStatus(ctx context.Context) error {
 		view.AuthorizationID != "" && view.AuthorizationID != record.ID {
 		return runtime.ErrConflict
 	}
+	if view.Dispatch.DispatchID != "" && view.Dispatch != record.DispatchClaim() {
+		return runtime.ErrConflict
+	}
 	if prepared := view.Preparation; prepared != nil && (prepared.AuthorizationID != record.ID || prepared.Evidence != record.Evidence ||
 		prepared.ConfirmationID != record.Followup.ID || prepared.InputSHA256 != record.Followup.InputSHA256 ||
 		prepared.ExpiresAtMS != record.Followup.ExpiresAtMS) {
