@@ -1142,3 +1142,18 @@
 - T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）。实读 `apps/server/src/orchestration-v2/CommandReceiptStore.ts`、`Orchestrator.receipt-race.test.ts`、`ProviderTurnStartService.ts` 及其同目录测试。采用事务内唯一消费、原工作区与租约检查。涉及模型副作用的输入，在回执不明时只读原记录。
 - Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）。实读 `src/renderer/src/components/native-chat/session/structured/delivery/structured-agent-session-message-sender.ts` 与同目录测试，以及 `src/main/native-chat/agent-session-journal/submissions/journal-pending-submission-recovery.ts`。采用区分待发送与可能已发送的处理；配对节点凭证、限时额度和结算沿用 Coordica 自己的约束。两项目仅参考行为。
 - DSH `841f76d3c51966375ebed9b25512ebce4ac02079` 的 `packages/acp/acp/src/index.ts` 与 `apps/cli/tests/profiles/acp/tests/control-surface.e2e.ts` 分别处理会话续接与提示词。Coordica 按 Binding、轮序和开启命令归属回执，允许不同连接使用相同的原生请求编号。
+
+## 原 Runner 在第二问结束后的回执核对（2026-12-07）
+
+基线 `dbf3633b084289f472992722c5719bfd2c294571`。在隔离 Linux 上，刻意扣住第二轮已关闭后的 Runner→Center 结算报告。原版在重启配对 Runner 后仍显示 `prompt_intent`，即使原轮账本可读到第二轮已完成和对应关闭命令，45 秒预留仍占用。
+
+原配对 Runner 现在先在本机 SQLite 保存原始上报内容和当次计量。它逐项核对原任务、Run、配对节点、输入摘要、Binding、代次、原生请求、打开和进程关闭命令，再用原幂等键上报。重连时只读本机原轮回执与 Center 状态。Center 已有相同结算时只读确认；仍在等这份回执时只补报原报告。资源占用按 Center 既有规则结算，在原预留内分别显示上报用时和结算秒数。此流程保留原第一轮、原报告和既有权限，继续使用默认关闭的第二问试点。
+
+项目暂停及关闭第二问发送不影响原配对 Runner 的历史回执核对。读取和补报沿用原工作台续接试点，仍逐项检查原分配；其他节点及已撤配节点不能核对。
+
+原生终态缺失、静止未证实、身份不合，或原报告写盘前退出，都不足以重建结算。旧数据不补猜用时。Owner 在原任务回执下可展开本机只读命令，原 Runner 的 `assignment-resume --status` 会区分已核对的原报告、原分配不明、关闭未证实、第二轮终态未证实及缺少原计量报告。已入账的 `outcome_unknown` 保守保留。恢复交接不调用原生端口、不授予再次发送权限。
+
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `apps/server/src/orchestration-v2/CommandReceiptStore.ts` 及 `Orchestrator.receipt-race.test.ts` 将命令回执绑定到原上下文，在竞争下只接受一个结果。这里采用固定标识和同一回执重读；对模型输入不做命令重放。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/native-chat/agent-session-journal/submissions/journal-pending-submission-recovery.ts`，以及 `src/renderer/src/components/native-chat/session/structured/delivery/structured-agent-session-message-sender.ts` 和同目录测试区分已交接与结果未知，并保留原原因。此处使用原 Runner 的关闭证据与 Center 的有限预留，超时不能证明已停止或未发送。两项目仅参考行为。
+
+复验使用编译版工作台、真实 Chromium、配对 Linux Runner、官方 DSH 0.2.3-alpha.3 和仅在回环监听的确定性模型。验收区分原报告到 Center 前中断、Center 已结算而 HTTP 确认丢失、原生第二轮终态本身丢失三种情况，同时检查重启前后原轮次和资源账。仅测试隔离数据，未使用模型供应商或用户设备。

@@ -16,6 +16,7 @@ import (
 func dispatchFixture(t *testing.T) (*dshHoldFixture, domain.DSHDispatchDecision) {
 	t.Helper()
 	h := prepareDSHHold(t)
+	h.input.Seconds = 45
 	held := h.post(t, "reserve", h.input, 200)
 	body := "第二问 A\n  "
 	in := domain.DSHDispatchDecision{ConfirmationID: h.input.ConfirmationID, HoldID: held.Followup.ResourceHold.ID, InputSHA256: app.Hash(body), Input: body}
@@ -83,11 +84,19 @@ func TestDSHDispatchConsumesAndSettlesExactExecutionOnce(t *testing.T) {
 	checkDSHResumeHTTP(t, runner, "POST", route+"prompt", h.node.Token, "different-open", badOpen, 409)
 	checkDSHResumeHTTP(t, runner, "POST", route+"prompt", h.node.Token, "prompt", command, 200)
 	checkDSHResumeHTTP(t, runner, "POST", route+"prompt", h.node.Token, "prompt", command, 409)
-	h.now = h.now.Add(3100 * time.Millisecond)
-	terminal := domain.DSHDispatchReport{Command: command, Receipt: domain.DSHFollowupTerminal{Status: "completed", ReleaseID: "command_" + strings.Repeat("3", 32), NativeRequestID: 4, OutputSHA256: app.Hash("answer"), UsedSeconds: 1}}
+	snapBeforePause, err := s.Snapshot(t.Context(), h.ownerActor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ProjectAction(t.Context(), h.ownerActor, "pause", "pause", domain.VersionRequest{ExpectedVersion: snapBeforePause.Project.Version}); err != nil {
+		t.Fatal(err)
+	}
+	checkDSHResumeHTTP(t, runner, "GET", h.runnerPath+"authorization", h.node.Token, "", nil, 200)
+	h.now = h.now.Add(90 * time.Second)
+	terminal := domain.DSHDispatchReport{Command: command, Receipt: domain.DSHFollowupTerminal{Status: "completed", ReleaseID: "command_" + strings.Repeat("3", 32), NativeRequestID: 4, OutputSHA256: app.Hash("answer"), UsedSeconds: 2}}
 	for _, key := range []string{"settle", "settle", "other-key"} {
 		got := checkDSHResumeHTTP(t, runner, "POST", route+"report", h.node.Token, key, terminal, 200)
-		if got.Followup.Dispatch.Receipt != terminal.Receipt || got.Followup.Dispatch.ChargedSeconds != 4 || got.State != domain.DSHResumeConfirmed {
+		if got.Followup.Dispatch.Receipt != terminal.Receipt || got.Followup.Dispatch.ChargedSeconds != 45 || got.State != domain.DSHResumeConfirmed {
 			t.Fatal(got)
 		}
 	}
@@ -98,7 +107,7 @@ func TestDSHDispatchConsumesAndSettlesExactExecutionOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, task := range snap.Tasks {
-		if task.ID == h.task.ID && (task.UsedSeconds != h.task.UsedSeconds+4 || task.ReservedSeconds != 0 || task.Generation != h.task.Generation) {
+		if task.ID == h.task.ID && (task.UsedSeconds != h.task.UsedSeconds+45 || task.ReservedSeconds != 0 || task.Generation != h.task.Generation) {
 			t.Fatal(task)
 		}
 	}
@@ -168,4 +177,45 @@ func TestDSHDispatchWithdrawalDeadlineAndMissingTerminal(t *testing.T) {
 			h.verifyAccounts(t, h.input.Seconds)
 		})
 	}
+}
+
+func TestDSHDispatchReportRechecksOriginalAssignmentAfterRunnerRead(t *testing.T) {
+	h, in := dispatchFixture(t)
+	admin, runner := h.server.AdminHandler(), h.server.RunnerHandler()
+	record := checkDSHResumeHTTP(t, admin, "POST", h.ownerPath+"/dispatch-followup", h.owner, "confirm", in, 200)
+	ref := record.DispatchClaim()
+	p := "/api/v1/runs/" + h.run.ID + "/dsh-dispatch-"
+	if w := serveDSHCorrectionHTTP(runner, "POST", p+"take", h.node.Token, "take", ref); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	cmd := domain.DSHDispatchCommand{Claim: ref, OpenCommandID: "command_" + strings.Repeat("a", 32)}
+	checkDSHResumeHTTP(t, runner, "POST", p+"open", h.node.Token, "open", cmd, 200)
+	checkDSHResumeHTTP(t, runner, "POST", p+"prompt", h.node.Token, "prompt", cmd, 200)
+	checkDSHResumeHTTP(t, runner, "GET", "/api/v1/runs/"+h.run.ID+"/dsh-resume-authorization", h.node.Token, "", nil, 200)
+	before, err := h.server.Service.Snapshot(t.Context(), h.ownerActor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := serveDSHCorrectionHTTP(admin, "POST", "/api/v1/project/pause", h.owner, "pause", domain.VersionRequest{ExpectedVersion: before.Project.Version}); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	checkDSHResumeHTTP(t, admin, "GET", h.ownerPath, h.owner, "", nil, 200)
+	checkDSHResumeHTTP(t, runner, "GET", h.runnerPath+"authorization", h.node.Token, "", nil, 200)
+	other := h.register(t, "other-receipt-reader")
+	checkDSHResumeHTTP(t, runner, "GET", h.runnerPath+"authorization", other.Token, "", nil, 404)
+	checkDSHResumeHTTP(t, runner, "POST", p+"prompt", h.node.Token, "no-further-prompt", cmd, 409)
+	err = h.server.Service.DB.Update(t.Context(), func(tx *store.Tx) error {
+		var run domain.Run
+		if err := tx.Get("run", h.run.ID, &run); err != nil {
+			return err
+		}
+		run.Generation++
+		return tx.Put("run", run.ID, run)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := domain.DSHDispatchReport{Command: cmd, Receipt: domain.DSHFollowupTerminal{Status: "completed", ReleaseID: "command_" + strings.Repeat("b", 32), NativeRequestID: 3, OutputSHA256: app.Hash("result"), UsedSeconds: 1}}
+	checkDSHResumeHTTP(t, runner, "POST", p+"report", h.node.Token, "original-report", report, 409)
+	h.verifyAccounts(t, h.input.Seconds)
 }

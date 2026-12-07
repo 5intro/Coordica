@@ -305,6 +305,10 @@ func writeAssignedDSHResumeStatus(record domain.DSHResumeAuthorization, view run
 	if outcome == "no_local_intent" && record.State == domain.DSHResumeNotSent {
 		outcome = "not_sent"
 	}
+	saved, reason, err := localDispatchEvidence(record, view)
+	if err != nil {
+		return err
+	}
 	return json.NewEncoder(os.Stdout).Encode(struct {
 		Authorization     domain.DSHResumeAuthorization   `json:"authorization"`
 		BindingGeneration int64                           `json:"binding_generation"`
@@ -312,6 +316,8 @@ func writeAssignedDSHResumeStatus(record domain.DSHResumeAuthorization, view run
 		CommandID         string                          `json:"command_id,omitempty"`
 		ReleaseID         string                          `json:"release_id,omitempty"`
 		Preparation       *runtime.DSHFollowupPreparation `json:"local_preparation,omitempty"`
+		OriginalReport    *domain.DSHDispatchReport       `json:"original_dispatch_report,omitempty"`
+		ReportEvidence    string                          `json:"dispatch_report_evidence,omitempty"`
 		Turns             []runtime.TurnResult            `json:"turns"`
-	}{record, view.Binding.Generation, outcome, view.CommandID, view.ReleaseID, view.Preparation, view.Turns})
+	}{record, view.Binding.Generation, outcome, view.CommandID, view.ReleaseID, view.Preparation, saved, reason, view.Turns})
 }
