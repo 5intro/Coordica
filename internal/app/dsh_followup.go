@@ -171,9 +171,6 @@ func checkDSHFollowupResources(tx *store.Tx, record domain.DSHResumeAuthorizatio
 	if err := tx.Get("node", record.Evidence.Scope.NodeID, &node); err != nil {
 		return err
 	}
-	if node.Capacity < 1 || !dshWorkbenchRunner(node) || !available(node.Capabilities, "dsh") {
-		return domain.Fail("conflict", "原 Runner 未启用续接试点或无法接收新活动")
-	}
 	if err := requireDSHWorkbenchIdle(tx, node.ID); err != nil {
 		return err
 	}
@@ -199,13 +196,8 @@ func checkDSHFollowupResources(tx *store.Tx, record domain.DSHResumeAuthorizatio
 	if len(task.AllowedPaths) == 0 {
 		return domain.Fail("scope", "原任务缺少已批准的路径范围")
 	}
-	settings, err := automation(tx)
-	if err != nil {
+	if err := checkDSHFollowupNode(tx, node, run); err != nil {
 		return err
-	}
-	model, effort, ok := taskExecution(node, run.Tool, settings)
-	if !ok || model != run.Model || effort != run.ReasoningEffort {
-		return domain.Fail("conflict", "原 Runner 的执行配置已变化")
 	}
 	if err := goalGate(tx, &task, false); err != nil {
 		return err
@@ -223,6 +215,21 @@ func checkDSHFollowupResources(tx *store.Tx, record domain.DSHResumeAuthorizatio
 	}
 	if !progress && grant <= 0 {
 		return domain.Fail("budget", "当前任务与目标没有可用时间额度")
+	}
+	return nil
+}
+
+func checkDSHFollowupNode(tx *store.Tx, node domain.Node, run domain.Run) error {
+	if node.Capacity < 1 || !dshWorkbenchRunner(node) || !available(node.Capabilities, "dsh") {
+		return domain.Fail("conflict", "原 Runner 未启用续接试点或无法接收新活动")
+	}
+	settings, err := automation(tx)
+	if err != nil {
+		return err
+	}
+	model, effort, ok := taskExecution(node, run.Tool, settings)
+	if !ok || model != run.Model || effort != run.ReasoningEffort {
+		return domain.Fail("conflict", "原 Runner 的执行配置已变化")
 	}
 	return nil
 }

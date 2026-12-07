@@ -123,3 +123,26 @@ it('shows a consumed handoff after a fresh read without offering to send again',
   expect(within(panel).queryByRole('button')).toBeNull();
   expect(write).not.toHaveBeenCalled();
 });
+
+it('takes and releases resources only for the displayed preparation after separate Owner actions', async () => {
+  const client = new ApiClient('owner');
+  const followup = { id: 'prepared-input', state: 'prepared_no_send', input_sha256: 'f'.repeat(64), expires_at_ms: Date.now() + 60000 };
+  const prepared = { ...verified, state: 'authorized', followup };
+  const hold = { id: 'one-hold', state: 'reserved_no_send', seconds: 8, until_ms: Date.now() + 8000 };
+  const reserved = { ...prepared, followup: { ...followup, resource_hold: hold } };
+  const released = { ...prepared, followup: { ...followup, resource_hold: { ...hold, state: 'released_unsent' } } };
+  vi.spyOn(client, 'read').mockResolvedValueOnce(prepared).mockResolvedValueOnce(reserved).mockResolvedValueOnce(released);
+  const write = vi.spyOn(client, 'write').mockResolvedValueOnce(reserved).mockResolvedValueOnce(released);
+  render(<DSHResume task={task} run={run} client={client} workbenchResume prepareFollowup />);
+  const field = await screen.findByRole('spinbutton', { name: '预留秒数（1–60）' });
+  expect(write).not.toHaveBeenCalled();
+  fireEvent.change(field, { target: { value: '8' } });
+  fireEvent.click(screen.getByRole('button', { name: '预留第二问资源（不发送）' }));
+  const release = await screen.findByRole('button', { name: '释放预留资源' });
+  expect(screen.queryByRole('button', { name: '在原 Runner 续接' })).toBeNull();
+  expect(write).toHaveBeenNthCalledWith(1, path + '/reserve-followup', { confirmation_id: followup.id, input_sha256: followup.input_sha256, seconds: 8 });
+  fireEvent.click(release);
+  await screen.findByText(/已手动释放，未发送/);
+  expect(write).toHaveBeenNthCalledWith(2, path + '/release-followup', { confirmation_id: followup.id, hold_id: hold.id });
+  expect(screen.queryByRole('button', { name: '预留第二问资源（不发送）' })).toBeNull();
+});

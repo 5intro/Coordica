@@ -2219,6 +2219,9 @@
         "input_sha256": {
           "type": "string"
         },
+        "resource_hold": {
+          "$ref": "#/$defs/DSHFollowupResourceHold"
+        },
         "state": {
           "type": "string"
         }
@@ -2286,6 +2289,66 @@
       "required": [
         "confirmation_id",
         "input_sha256"
+      ],
+      "type": "object"
+    },
+    "DSHFollowupResourceHold": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "integer"
+        },
+        "state": {
+          "type": "string"
+        },
+        "until_ms": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "state",
+        "seconds",
+        "until_ms"
+      ],
+      "type": "object"
+    },
+    "DSHFollowupResourceRelease": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmation_id": {
+          "type": "string"
+        },
+        "hold_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirmation_id",
+        "hold_id"
+      ],
+      "type": "object"
+    },
+    "DSHFollowupResourceRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmation_id": {
+          "type": "string"
+        },
+        "input_sha256": {
+          "type": "string"
+        },
+        "seconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "confirmation_id",
+        "input_sha256",
+        "seconds"
       ],
       "type": "object"
     },

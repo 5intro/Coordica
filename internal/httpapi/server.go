@@ -489,6 +489,16 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.AuthorizeDSHResume(ctx, a, key, parts[1], in)
 		}
+	case len(parts) == 3 && parts[0] == "dsh-resume-authorizations" && parts[2] == "reserve-followup":
+		var in domain.DSHFollowupResourceRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.ReserveDSHFollowup(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "dsh-resume-authorizations" && parts[2] == "release-followup":
+		var in domain.DSHFollowupResourceRelease
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.ReleaseDSHFollowup(ctx, a, key, parts[1], in)
+		}
 	case len(parts) == 3 && parts[0] == "dsh-resume-authorizations" && parts[2] == "authorize-followup":
 		var in domain.DSHFollowupDecision
 		if err = decode(r, &in); err == nil {

@@ -14,11 +14,20 @@ const receiptLabels: Record<string, string> = {
   input_expired: '原会话续接已被请求或领取，第二问授权已失效',
 };
 
+const resourceLabels: Record<string, string> = {
+  reserved_no_send: '已预留资源，尚未发送',
+  released_unsent: '已手动释放，未发送',
+  expired_unsent: '预留已到期并归还，未发送',
+  invalidated_unsent: '授权已失效并归还资源，未发送',
+};
+
 export function DSHFollowup({ record, task, client, action, enabled, prepare }: {
   record: DSHResumeAuthorization; task: Task; client: ApiClient; action: ReturnType<typeof useAction>; enabled: boolean; prepare: boolean;
 }) {
   const [input, setInput] = useState('');
+  const [seconds, setSeconds] = useState('15');
   const receipt = record.followup;
+  const hold = receipt?.resource_hold;
   if (!receipt && (!enabled || record.state !== 'authorized')) return null;
   const path = `/dsh-resume-authorizations/${encodeURIComponent(record.evidence.scope.run_id)}`;
   const bytes = new TextEncoder().encode(input);
@@ -41,6 +50,22 @@ export function DSHFollowup({ record, task, client, action, enabled, prepare }: 
       <p role="status">{receiptLabels[receipt.state] || '第二问状态待核对'}</p>
       <p>输入 SHA-256 <code>{receipt.input_sha256}</code></p>
       {receipt.expires_at_ms !== undefined && <p>准备截止时间 <time dateTime={new Date(receipt.expires_at_ms).toISOString()}>{new Date(receipt.expires_at_ms).toLocaleTimeString()}</time></p>}
+      {receipt.state === 'prepared_no_send' && record.state === 'authorized' && prepare && !hold && <>
+        <p>为这段输入临时占用原 Runner 的一个槽位和任务独占资源。只要仍能确认未发送，Center 会在预留到期时归还资源，也可提前手动释放。</p>
+        <label>预留秒数（1–60）<input type="number" min={1} max={60} value={seconds} onChange={(event) => setSeconds(event.target.value)} /></label>
+        <button type="button" disabled={action.busy || !Number.isInteger(Number(seconds)) || Number(seconds) < 1 || Number(seconds) > 60}
+          onClick={() => void action.execute(() => client.write(path + '/reserve-followup', {
+            confirmation_id: receipt.id, input_sha256: receipt.input_sha256, seconds: Number(seconds),
+          }), '请核对资源预留回执。')}>预留第二问资源（不发送）</button>
+      </>}
+      {hold && <>
+        <p role="status">{resourceLabels[hold.state] ?? '资源状态待核对'} · {hold.seconds} 秒</p>
+        {hold.state === 'reserved_no_send' && <p>预留截止时间 <time dateTime={new Date(hold.until_ms).toISOString()}>{new Date(hold.until_ms).toLocaleTimeString()}</time></p>}
+        {hold.state === 'reserved_no_send' && <button type="button" disabled={action.busy}
+          onClick={() => void action.execute(() => client.write(path + '/release-followup', {
+            confirmation_id: receipt.id, hold_id: hold.id,
+          }), '已归还预留资源。')}>释放预留资源</button>}
+      </>}
       {receipt.state === 'input_claimed_no_send' && <p>若领取响应丢失，请保留此记录。Center 无法确认原 Runner 是否收到了正文。</p>}
       {receipt.state === 'input_authorized' && <>
         <p>在原 Runner 领取并核对正文后，可刷新查看回执。</p>

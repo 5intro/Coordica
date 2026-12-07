@@ -101,6 +101,9 @@ func (s *Service) ClaimDSHResume(ctx context.Context, a Actor, key, runID string
 		if err != nil {
 			return err
 		}
+		if err := requireFreeDSHSlot(tx, a.NodeID); err != nil {
+			return err
+		}
 		expected := domain.DSHResumeAuthorized
 		if claim.Workbench {
 			if !claim.Execute {

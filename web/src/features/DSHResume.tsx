@@ -60,6 +60,9 @@ export function DSHResume({ task, run, client, nodeName, workbenchResume = false
 
   const record = state.kind === 'record' && matchesRecord(state.record, task, run) ? state.record : undefined;
   const presentation = record ? states[record.state] : undefined;
+  const resourcesHeld = record?.followup?.resource_hold?.state === 'reserved_no_send';
+  const resumeHelp = resourcesHeld ? '第二问资源仍在预留中，请查看下方回执。' :
+    workbenchResume && record?.state === 'authorized' ? '点击下方按钮，由原 Runner 领取这份授权。' : presentation?.detail;
   function submit(execute: boolean) {
     const expected = execute ? 'authorized' : 'evidence_verified';
     if (!quiet || record?.state !== expected || execute && !workbenchResume) return;
@@ -77,15 +80,15 @@ export function DSHResume({ task, run, client, nodeName, workbenchResume = false
       {state.kind === 'pending' && <p role="status">待核验：原 Run 尚无通过 Center 核验的本机证据。</p>}
       {state.kind === 'error' && <Feedback error={`无法读取续接记录。${state.message}`} />}
       {state.kind === 'record' && !presentation && <Feedback error="续接记录与当前任务或原 Run 不一致，请刷新查看。" />}
-      {presentation && <><p role="status"><strong>{presentation.title}</strong></p><p className="muted">{workbenchResume && record?.state === 'authorized' ? '点击下方按钮，由原 Runner 领取这份授权。' : presentation.detail}</p></>}
-      {record?.state === 'authorized' && !workbenchResume && <details>
+      {presentation && <><p role="status"><strong>{presentation.title}</strong></p><p className="muted">{resumeHelp}</p></>}
+      {record?.state === 'authorized' && !workbenchResume && !resourcesHeld && <details>
         <summary>原 Runner 终端命令</summary>
         <p>将目录占位符替换为原 Runner 数据目录的绝对路径。</p>
         <code>coordica runtime-session dsh assignment-resume --paired-runner-data &quot;&lt;原 Runner 数据目录&gt;&quot; --run {run.id}</code>
       </details>}
       <div className="actions">
         {record?.state === 'evidence_verified' && <button type="button" className="primary" disabled={action.busy} onClick={() => submit(false)}>授权一次原会话续接</button>}
-        {record?.state === 'authorized' && workbenchResume && <button type="button" className="primary" disabled={action.busy}
+        {record?.state === 'authorized' && workbenchResume && !resourcesHeld && <button type="button" className="primary" disabled={action.busy}
           onClick={() => submit(true)}>在原 Runner 续接</button>}
         <button type="button" className="secondary" disabled={action.busy || state.kind === 'loading'} onClick={readAgain}>刷新续接记录</button>
       </div>
