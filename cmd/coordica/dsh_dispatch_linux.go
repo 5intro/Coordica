@@ -104,14 +104,13 @@ func (p dshWorkbenchPilot) executeDispatch(ctx context.Context, request domain.D
 	}
 	read, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer stop()
-	final, readErr := ledger.ReadDSHAssignedResume(read, h.credential(), scope.BindingID)
-	report := domain.DSHFollowupTerminal{Status: "unknown"}
-	if readErr == nil && final.Origin == proof.Origin {
-		report = dispatchTerminal(final, claimed, command.OpenCommandID, time.Since(start))
+	seconds := min(claimed.Followup.ResourceHold.Seconds, max(int64(1), int64((time.Since(start)+time.Second-1)/time.Second)))
+	report, err := ledger.RecordDSHDispatchResult(read, h.credential(), claimed, command, proof.Origin, seconds)
+	if err != nil {
+		return errors.Join(runErr, err)
 	}
-	_, resultErr := requestDSHResumeAuthorization(read, h.api, "POST", path+"report", app.ID("dispatch_result_"),
-		domain.DSHDispatchReport{Command: command, Receipt: report})
-	return errors.Join(runErr, readErr, resultErr)
+	_, resultErr := requestDSHResumeAuthorization(read, h.api, "POST", path+"report", "dispatch_result_"+ref.DispatchID, report)
+	return errors.Join(runErr, resultErr)
 }
 
 func (h assignedDSHResumeHost) nativeForDispatch(ledger *runtime.Ledger, proof runtime.DSHAssignmentProof, authorizationID, path string, command *domain.DSHDispatchCommand) runtimedsh.LocalConfig {
@@ -186,25 +185,65 @@ func (h assignedDSHResumeHost) dispatchFence(ctx context.Context, path string, c
 	return ctx.Err()
 }
 
-func dispatchTerminal(view runtime.DSHAssignedResumeView, r domain.DSHResumeAuthorization, open string, elapsed time.Duration) domain.DSHFollowupTerminal {
-	unknown := domain.DSHFollowupTerminal{Status: "unknown"}
-	if view.Dispatch != r.DispatchClaim() || view.NativeOutcome != "confirmed" || view.AuthorizationID != r.ID || view.CommandID != open || view.ReleaseID == "" || view.Binding.State != "released" ||
-		!view.Binding.CleanupStopped || view.Binding.Generation != r.Followup.Dispatch.TargetGeneration || len(view.Turns) != 2 {
-		return unknown
+// Reconcile a report, never the prompt. The scoped GET is necessary even if
+// a previous POST timed out: the Center may already have committed it.
+func (h assignedDSHResumeHost) reconcileDispatchReport(ctx context.Context, pending domain.DSHResumeAuthorization, view runtime.DSHAssignedResumeView) error {
+	report, err := view.OriginalDispatchReport(pending)
+	if err != nil {
+		return err
 	}
-	t := view.Turns[1]
-	if t.BindingID != r.Evidence.Scope.BindingID || t.OpenCommandID != open || t.ReleaseCommandID != view.ReleaseID || t.NativeRequestID < 3 || t.NativeRequestID > (1<<53)-1 ||
-		t.Ordinal != 2 || t.BindingGeneration != view.Binding.Generation || t.InputSHA256 != r.Followup.InputSHA256 {
-		return unknown
+	if report == nil {
+		return runtime.ErrStopUnconfirmed
 	}
-	result := domain.DSHFollowupTerminal{Status: t.Status, ReleaseID: view.ReleaseID, NativeRequestID: int64(t.NativeRequestID),
-		UsedSeconds: min(r.Followup.ResourceHold.Seconds, max(int64(1), int64((elapsed+time.Second-1)/time.Second)))}
-	switch t.Status {
-	case "completed":
-		result.OutputSHA256 = app.Hash(t.Text)
-	case "failed", "rejected", "interrupted":
-	default:
-		return unknown
+	current, err := requestDSHResumeAuthorization(ctx, h.api, "GET", resumeAuthorizationPath(h.runID), "", nil)
+	if err != nil {
+		return err
 	}
-	return result
+	if current.ID != pending.ID || current.TaskID != pending.TaskID || current.DispatchClaim() != report.Command.Claim ||
+		current.Followup.Dispatch.TakenAtMS != pending.Followup.Dispatch.TakenAtMS ||
+		current.Followup.Dispatch.OpenCommandID != report.Command.OpenCommandID {
+		return runtime.ErrConflict
+	}
+	if current.Followup.Dispatch.State == domain.DSHDispatchSending && current.State == domain.DSHResumeAuthorized &&
+		current.Followup.ResourceHold.State == domain.DSHResourcesCommitted {
+		path := "/api/v1/runs/" + h.runID + "/dsh-dispatch-report"
+		current, err = requestDSHResumeAuthorization(ctx, h.api, "POST", path, "dispatch_result_"+report.Command.Claim.DispatchID, *report)
+		if err != nil {
+			return err
+		}
+	}
+	if current.ID != pending.ID || current.TaskID != pending.TaskID || current.DispatchClaim() != report.Command.Claim ||
+		current.Followup.Dispatch.OpenCommandID != report.Command.OpenCommandID || current.Followup.Dispatch.Receipt != report.Receipt ||
+		current.Followup.Dispatch.State != domain.DSHDispatchSettled || current.State != domain.DSHResumeConfirmed ||
+		current.Followup.ResourceHold.State != domain.DSHResourcesSettled || current.Result.ReleaseID != report.Receipt.ReleaseID {
+		return runtime.ErrConflict
+	}
+	return nil
+}
+
+// This diagnostic reads the original ledger. No status here admits execution.
+func localDispatchEvidence(r domain.DSHResumeAuthorization, v runtime.DSHAssignedResumeView) (*domain.DSHDispatchReport, string, error) {
+	if r.Followup.Dispatch.ID == "" {
+		return nil, "", nil
+	}
+	report, err := v.OriginalDispatchReport(r)
+	if err != nil {
+		return nil, "", err
+	}
+	if report != nil {
+		return report, "original_report_verified", nil
+	}
+	if v.Dispatch != r.DispatchClaim() {
+		return nil, "matching_dispatch_unconfirmed", nil
+	}
+	if v.ReleaseID == "" || v.Binding.State != "released" || !v.Binding.CleanupStopped {
+		return nil, "process_stop_unconfirmed", nil
+	}
+	if len(v.Turns) == 2 && v.Turns[1].ReleaseCommandID == v.ReleaseID {
+		switch v.Turns[1].Status {
+		case "completed", "rejected", "interrupted", "failed":
+			return nil, "original_metered_report_missing", nil
+		}
+	}
+	return nil, "second_turn_terminal_unconfirmed", nil
 }

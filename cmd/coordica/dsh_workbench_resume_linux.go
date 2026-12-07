@@ -150,6 +150,14 @@ func (p dshWorkbenchPilot) reconcile(ctx context.Context) error {
 	if h.checkIdentity(view.Origin, view.Binding) != nil || !dshWorkbenchQuiescent(pending, view) {
 		return runtime.ErrStopUnconfirmed
 	}
+	if secondTurn && view.SavedReport != nil {
+		if !p.dispatch {
+			return runtime.ErrStopUnconfirmed
+		}
+		if err := h.reconcileDispatchReport(check, pending, view); err != nil {
+			return err
+		}
+	}
 	return os.Remove(p.marker())
 }
 

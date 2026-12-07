@@ -169,3 +169,32 @@ func TestDSHDispatchWithdrawalDeadlineAndMissingTerminal(t *testing.T) {
 		})
 	}
 }
+
+func TestDSHDispatchReportRechecksOriginalAssignmentAfterRunnerRead(t *testing.T) {
+	h, in := dispatchFixture(t)
+	admin, runner := h.server.AdminHandler(), h.server.RunnerHandler()
+	record := checkDSHResumeHTTP(t, admin, "POST", h.ownerPath+"/dispatch-followup", h.owner, "confirm", in, 200)
+	ref := record.DispatchClaim()
+	p := "/api/v1/runs/" + h.run.ID + "/dsh-dispatch-"
+	if w := serveDSHCorrectionHTTP(runner, "POST", p+"take", h.node.Token, "take", ref); w.Code != 200 {
+		t.Fatal(w.Code)
+	}
+	cmd := domain.DSHDispatchCommand{Claim: ref, OpenCommandID: "command_" + strings.Repeat("a", 32)}
+	checkDSHResumeHTTP(t, runner, "POST", p+"open", h.node.Token, "open", cmd, 200)
+	checkDSHResumeHTTP(t, runner, "POST", p+"prompt", h.node.Token, "prompt", cmd, 200)
+	checkDSHResumeHTTP(t, runner, "GET", "/api/v1/runs/"+h.run.ID+"/dsh-resume-authorization", h.node.Token, "", nil, 200)
+	err := h.server.Service.DB.Update(t.Context(), func(tx *store.Tx) error {
+		var run domain.Run
+		if err := tx.Get("run", h.run.ID, &run); err != nil {
+			return err
+		}
+		run.Generation++
+		return tx.Put("run", run.ID, run)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	report := domain.DSHDispatchReport{Command: cmd, Receipt: domain.DSHFollowupTerminal{Status: "completed", ReleaseID: "command_" + strings.Repeat("b", 32), NativeRequestID: 3, OutputSHA256: app.Hash("result"), UsedSeconds: 1}}
+	checkDSHResumeHTTP(t, runner, "POST", p+"report", h.node.Token, "original-report", report, 409)
+	h.verifyAccounts(t, h.input.Seconds)
+}

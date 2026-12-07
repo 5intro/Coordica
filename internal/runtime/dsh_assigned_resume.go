@@ -28,6 +28,7 @@ type dshAssignedResumeIntent struct {
 }
 
 type DSHAssignedResumeView struct {
+	SavedReport     *domain.DSHDispatchReport
 	Dispatch        domain.DSHDispatchClaim
 	Preparation     *DSHFollowupPreparation
 	Origin          DSHAssignmentOrigin
@@ -82,33 +83,48 @@ func claimDSHAssignedResume(tx *store.Tx, binding Binding, run Run, request Bind
 func (l *Ledger) ReadDSHAssignedResume(ctx context.Context, credential Credential, bindingID string) (DSHAssignedResumeView, error) {
 	var view DSHAssignedResumeView
 	err := l.db.View(ctx, func(tx *store.Tx) error {
-		grant, err := authorize(tx, credential, Read)
-		if err != nil {
-			return err
-		}
-		binding, _, _, err := bindingFor(tx, grant, bindingID, false)
-		if err != nil {
-			return err
-		}
-		var evidence dshAssignmentEvidence
-		if err := tx.Get(kindDSHAssignment, bindingID, &evidence); err != nil {
-			return err
-		}
-		if evidence.BindingID != binding.ID || !assignmentBindingScope(evidence.Origin, binding) {
-			return ErrConflict
-		}
-		turns, err := readDshTurnResults(tx, binding)
-		if err != nil {
-			return err
-		}
-		view = DSHAssignedResumeView{Origin: evidence.Origin, Binding: binding, Turns: turns, NativeOutcome: "no_local_intent"}
-		view.Preparation, err = readDSHPreparation(tx, binding, evidence.Origin)
-		if err != nil {
-			return err
-		}
-		return readDSHAssignedResumeObservation(tx, &view)
+		return readDSHAssignedResume(tx, credential, bindingID, &view)
 	})
 	return view, err
+}
+
+func readDSHAssignedResume(tx *store.Tx, credential Credential, bindingID string, view *DSHAssignedResumeView) error {
+	grant, err := authorize(tx, credential, Read)
+	if err != nil {
+		return err
+	}
+	binding, _, _, err := bindingFor(tx, grant, bindingID, false)
+	if err != nil {
+		return err
+	}
+	var evidence dshAssignmentEvidence
+	if err := tx.Get(kindDSHAssignment, bindingID, &evidence); err != nil {
+		return err
+	}
+	if evidence.BindingID != binding.ID || !assignmentBindingScope(evidence.Origin, binding) {
+		return ErrConflict
+	}
+	turns, err := readDshTurnResults(tx, binding)
+	if err != nil {
+		return err
+	}
+	*view = DSHAssignedResumeView{Origin: evidence.Origin, Binding: binding, Turns: turns, NativeOutcome: "no_local_intent"}
+	view.Preparation, err = readDSHPreparation(tx, binding, evidence.Origin)
+	if err != nil {
+		return err
+	}
+	if err := readDSHAssignedResumeObservation(tx, view); err != nil {
+		return err
+	}
+	var report domain.DSHDispatchReport
+	err = tx.Get(kindDSHDispatchReport, bindingID, &report)
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil
+	}
+	if err == nil {
+		view.SavedReport = &report
+	}
+	return err
 }
 
 func readDSHAssignedResumeObservation(tx *store.Tx, view *DSHAssignedResumeView) error {

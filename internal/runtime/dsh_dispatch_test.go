@@ -11,7 +11,10 @@ import (
 	"coordica/internal/domain"
 )
 
-func TestAssignedDSHDispatchNeedsExactPreparationAndMakesOneDurableTurn(t *testing.T) {
+const dispatchTestBody = "second input \n"
+
+func prepareDispatchReceiptFixture(t *testing.T) (ledgerFixture, *BindingProducer, *countedResumePort, Binding, domain.DSHResumeAuthorization, DSHAssignedResume) {
+	t.Helper()
 	ctx := t.Context()
 	f, first, prepared, _, origin := prepareAssignedDSHFixture(t)
 	if err := f.ledger.RecordDSHAssignment(ctx, f.cred, origin, prepared.ID); err != nil {
@@ -33,7 +36,7 @@ func TestAssignedDSHDispatchNeedsExactPreparationAndMakesOneDurableTurn(t *testi
 		t.Fatal(err)
 	}
 	hash := func(s string) string { sum := sha256.Sum256([]byte(s)); return hex.EncodeToString(sum[:]) }
-	body := "second input \n"
+	body := dispatchTestBody
 	r := domain.DSHResumeAuthorization{ID: "code-owned-grant", TaskID: origin.TaskID, State: domain.DSHResumeAuthorized,
 		Evidence: domain.DSHResumeEvidence{LinkRevision: 1, LocalProofDigest: proof.Digest, NativeSessionDigest: hash(b.NativeID.Value),
 			Scope: domain.DSHBindingLinkRequest{RunID: origin.RunID, NodeID: origin.NodeID, RunGeneration: origin.RunGeneration,
@@ -48,10 +51,17 @@ func TestAssignedDSHDispatchNeedsExactPreparationAndMakesOneDurableTurn(t *testi
 	assigned := DSHAssignedResume{AuthorizationID: r.ID, ProofDigest: proof.Digest, Dispatch: ref, DispatchUntilMS: r.Followup.ResourceHold.UntilMS}
 	port := newCountedResumePort(true)
 	owner := newResumeProducer(t, f.db, b.Config, port)
+	return f, owner, port, b, r, assigned
+}
+
+func TestAssignedDSHDispatchNeedsExactPreparationAndMakesOneDurableTurn(t *testing.T) {
+	ctx := t.Context()
+	f, owner, port, b, r, assigned := prepareDispatchReceiptFixture(t)
+	ref, body := r.DispatchClaim(), dispatchTestBody
 	open := resumeFixtureRequest(b, "dispatch-open")
 	bad := assigned
 	bad.Dispatch.Evidence.Scope.NodeID = "wrong-node"
-	if _, err = owner.ResumeAssignedDSH(ctx, f.cred, open, bad); err == nil {
+	if _, err := owner.ResumeAssignedDSH(ctx, f.cred, open, bad); err == nil {
 		t.Fatal("open with wrong original node")
 	}
 	opened, err := owner.ResumeAssignedDSH(ctx, f.cred, open, assigned)
@@ -75,7 +85,7 @@ func TestAssignedDSHDispatchNeedsExactPreparationAndMakesOneDurableTurn(t *testi
 	port.run = func(_ context.Context, current Binding, text string) (TerminalTurn, error) {
 		rows, err := f.ledger.ReadTurnResults(ctx, f.cred, current.ID)
 		if err != nil || len(rows) != 2 || rows[0].ReleaseCommandID != b.CommandID || rows[1].Status != "pending" ||
-			rows[1].OpenCommandID != opened.CommandID || rows[1].BindingGeneration != 2 || rows[1].InputSHA256 != hash(body) || text != body {
+			rows[1].OpenCommandID != opened.CommandID || rows[1].BindingGeneration != 2 || rows[1].InputSHA256 != ref.InputSHA256 || text != body {
 			t.Fatalf("native prompt preceded its durable intent: %+v %v", rows, err)
 		}
 		return TerminalTurn{}, ErrOutcomeUnknown
@@ -95,5 +105,82 @@ func TestAssignedDSHDispatchNeedsExactPreparationAndMakesOneDurableTurn(t *testi
 	if err != nil || len(view.Turns) != 2 || view.Turns[0].Status != "completed" || view.Turns[1].Status != "unknown" ||
 		view.Turns[1].ReleaseCommandID != view.ReleaseID || port.turns.Load() != 1 {
 		t.Fatal(view, err)
+	}
+}
+
+func TestDSHOriginalDispatchReportRequiresMatchingTerminalAndStoppedGeneration(t *testing.T) {
+	ctx := t.Context()
+	f, owner, port, b, r, assigned := prepareDispatchReceiptFixture(t)
+	opened, err := owner.ResumeAssignedDSH(ctx, f.cred, resumeFixtureRequest(b, "open-report"), assigned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port.run = func(context.Context, Binding, string) (TerminalTurn, error) {
+		return TerminalTurn{NativeRequestID: 3, Status: "completed", Text: "second answer"}, nil
+	}
+	if _, err = owner.RunAssignedDSHFollowup(ctx, f.cred, turnFixtureRequest(opened, 2, dispatchTestBody), r.DispatchClaim()); err != nil {
+		t.Fatal(err)
+	}
+	cmd := domain.DSHDispatchCommand{Claim: r.DispatchClaim(), OpenCommandID: opened.CommandID}
+	origin, err := f.ledger.ReadDSHAssignedResume(ctx, f.cred, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report, err := f.ledger.RecordDSHDispatchResult(ctx, f.cred, r, cmd, origin.Origin, 2); err != nil || report.Receipt.Status != "unknown" {
+		t.Fatal(report, err)
+	}
+	released, err := owner.Release(ctx, f.cred, resumeFixtureRequest(opened, "close-report"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A crash before recording the metered report cannot be recovered by
+	// substituting elapsed time from the later read.
+	view, err := f.ledger.ReadDSHAssignedResume(ctx, f.cred, b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := view.OriginalDispatchReport(r); err != nil || got != nil {
+		t.Fatal(got, err)
+	}
+	good, err := f.ledger.RecordDSHDispatchResult(ctx, f.cred, r, cmd, origin.Origin, 2)
+	if err != nil || good.Receipt.Status != "completed" || good.Receipt.ReleaseID != released.CommandID || good.Receipt.UsedSeconds != 2 {
+		t.Fatal(good, err)
+	}
+	if _, err = f.ledger.RecordDSHDispatchResult(ctx, f.cred, r, cmd, origin.Origin, 8); !errors.Is(err, ErrConflict) {
+		t.Fatal("replaced original meter", err)
+	}
+	reopenFixture(t, &f)
+	for range 2 {
+		view, err = f.ledger.ReadDSHAssignedResume(ctx, f.cred, b.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := view.OriginalDispatchReport(r)
+		if err != nil || report == nil || *report != good || len(view.Turns) != 2 || view.Turns[0].ReleaseCommandID != b.CommandID || port.turns.Load() != 1 {
+			t.Fatal(report, err)
+		}
+	}
+	for _, change := range []func(*DSHAssignedResumeView, *domain.DSHResumeAuthorization){
+		func(_ *DSHAssignedResumeView, r *domain.DSHResumeAuthorization) { r.TaskID = "another-task" },
+		func(_ *DSHAssignedResumeView, r *domain.DSHResumeAuthorization) {
+			r.Evidence.Scope.RunID = "another-run"
+		},
+		func(_ *DSHAssignedResumeView, r *domain.DSHResumeAuthorization) {
+			r.Evidence.Scope.NodeID = "another-node"
+		},
+		func(_ *DSHAssignedResumeView, r *domain.DSHResumeAuthorization) { r.Followup.InputSHA256 = "different" },
+		func(v *DSHAssignedResumeView, _ *domain.DSHResumeAuthorization) { v.Binding.Generation++ },
+		func(v *DSHAssignedResumeView, _ *domain.DSHResumeAuthorization) { v.Binding.CleanupStopped = false },
+		func(v *DSHAssignedResumeView, _ *domain.DSHResumeAuthorization) { v.Turns[1].Status = "unknown" },
+		func(v *DSHAssignedResumeView, _ *domain.DSHResumeAuthorization) {
+			v.Turns[1].ReleaseCommandID = "different"
+		},
+	} {
+		test, record := view, r
+		test.Turns = append([]TurnResult(nil), view.Turns...)
+		change(&test, &record)
+		if result, err := test.OriginalDispatchReport(record); !errors.Is(err, ErrConflict) || result != nil {
+			t.Fatal("accepted mismatched evidence", result, err)
+		}
 	}
 }

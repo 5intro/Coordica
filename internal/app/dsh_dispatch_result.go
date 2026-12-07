@@ -40,7 +40,7 @@ func (s *Service) SettleDSHDispatch(ctx context.Context, a Actor, key, runID str
 			if d.State == domain.DSHDispatchSending && dshScopedSelector(d.OpenCommandID, "command_") && dshScopedSelector(report.ReleaseID, "command_") &&
 				report.ReleaseID != d.OpenCommandID && report.NativeRequestID >= 3 && report.NativeRequestID <= (1<<53)-1 && report.UsedSeconds >= 1 && report.UsedSeconds <= record.Followup.ResourceHold.Seconds &&
 				(report.Status == "completed" && validDSHProofDigest(report.OutputSHA256) || report.Status != "completed" && report.OutputSHA256 == "") {
-				return nil
+				return checkDSHReportAssignment(tx, record)
 			}
 		}
 		return domain.Fail("conflict", "需要对应原生命令的终态、用时和关闭回执")
@@ -71,4 +71,31 @@ func (s *Service) SettleDSHDispatch(ctx context.Context, a Actor, key, runID str
 		record.Result = domain.DSHResumeResult{State: record.State, CommandID: d.OpenCommandID, ReleaseID: in.Receipt.ReleaseID}
 		return s.settleDSHReservation(tx, a, record, slot, domain.DSHResourcesSettled, d.ChargedSeconds)
 	})
+}
+
+// The paired node may have read the authorization just before reassignment.
+// Check historical receipt ownership in the accounting transaction. Pausing
+// the project or reaching the hold deadline does not change this ownership.
+func checkDSHReportAssignment(tx *store.Tx, record domain.DSHResumeAuthorization) error {
+	scope := record.Evidence.Scope
+	link, err := getDSHBindingLink(tx, scope.RunID)
+	if err != nil {
+		return err
+	}
+	var task domain.Task
+	var run domain.Run
+	if err = tx.Get("task", record.TaskID, &task); err != nil {
+		return err
+	}
+	if err = tx.Get("run", scope.RunID, &run); err != nil {
+		return err
+	}
+	if link.TaskID != record.TaskID || link.Correction != nil || link.Status != domain.DSHBindingLinkPending ||
+		!dshResumeEvidenceMatches(record.Evidence, link, Hash(run.SessionID)) ||
+		run.ID != scope.RunID || run.TaskID != record.TaskID || run.NodeID != scope.NodeID ||
+		run.SessionID == "" || run.Generation != scope.RunGeneration || run.State != "stopped" || !run.Quiescent ||
+		task.Generation != run.Generation || (task.CurrentRunID != "" && task.CurrentRunID != run.ID) {
+		return domain.Fail("conflict", "原任务、会话或停止回执的归属已变化，保留预留")
+	}
+	return nil
 }

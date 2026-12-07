@@ -164,6 +164,8 @@ it('requires the native send capability and reads an uncertain delivery without 
   } });
   fireEvent.click(screen.getByRole('button', { name: '刷新续接记录' }));
   await screen.findByText(/第二问结果未知，资源保留待核对/);
+  fireEvent.click(screen.getByText('在原 Runner 只读核对回执'));
+  expect(screen.getByText(/assignment-resume --paired-runner-data/).textContent).toContain('--run ' + run.id + ' --status');
   expect(screen.queryByRole('button', { name })).toBeNull();
   expect(write).not.toHaveBeenCalled();
 });
