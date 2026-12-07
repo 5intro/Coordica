@@ -97,3 +97,38 @@ it('puts the next Owner action before maintenance and offers a blank draft only 
   page.rerender(<Requirements {...props} requirements={[{ ...requirement, state: 'withdrawn' }]} />);
   expect(detail.queryByRole('link', { name: /打开新任务表单/ })).toBeNull();
 });
+
+it('counts only this content revision and keeps historical work reachable without offering duplicate drafts', () => {
+  const id = 'req_revised';
+  const requirement: Requirement = { id, version: 9, content_revision: 2, title: 'Revised request',
+    body: 'Current scope', source_node_id: 'node_first', created_at: '' };
+  const prior = { ...localTask, id: 'task_previous', title: 'Previous delivery', requirement_ids: [id], state: 'integrated' };
+  const navigate = vi.fn();
+  const props = { requirements: [requirement], tasks: [prior], client: new ApiClient('owner'), refresh: vi.fn(), navigate };
+  const page = render(<Requirements {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: '活动' }));
+  const card = () => within(screen.getByRole('button', { name: requirement.title }));
+  const detail = within(screen.getByRole('complementary', { name: requirement.title }));
+  expect(card().getByText('0 / 0')).toBeTruthy();
+  expect(detail.getByRole('heading', { name: '第 2 版关联任务 · 0' })).toBeTruthy();
+  expect(detail.getByRole('link', { name: /打开新任务表单/ }).getAttribute('href')).toBe('#tasks?id=new');
+  const history = detail.getByText('历史版本任务 · 1');
+  expect(history.closest('details')?.open).toBe(false);
+  fireEvent.click(history);
+  fireEvent.click(detail.getByRole('button', { name: 'Previous delivery →', description: /第 1 版.*已集成/ }));
+  expect(navigate).toHaveBeenCalledWith('tasks', prior.id);
+
+  const pinned = { ...prior, id: 'task_second', title: 'Current result', requirement_revisions: { [id]: 2 } };
+  const draft = { ...pinned, id: 'task_draft', title: 'Current draft', state: 'draft' };
+  page.rerender(<Requirements {...props} tasks={[prior, pinned, draft]} />);
+  expect(card().getByText('2 / 1')).toBeTruthy();
+  expect(detail.queryByRole('link', { name: /打开新任务表单/ })).toBeNull();
+  expect(detail.getAllByRole('button')[0].getAttribute('aria-label')).toBe('Current draft →');
+  expect(detail.getByText('历史版本任务 · 1')).toBeTruthy();
+
+  page.rerender(<Requirements {...props} requirements={[{ ...requirement, state: 'withdrawn', content_revision: 3 }]} tasks={[prior, draft]} />);
+  fireEvent.click(screen.getByRole('button', { name: '历史' }));
+  expect(card().getByText('0 / 0')).toBeTruthy();
+  expect(detail.queryByRole('link', { name: /打开新任务表单/ })).toBeNull();
+  expect(detail.getByText('历史版本任务 · 2')).toBeTruthy();
+});
