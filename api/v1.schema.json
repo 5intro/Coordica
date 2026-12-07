@@ -2181,11 +2181,110 @@
       ],
       "type": "object"
     },
+    "DSHFollowupClaim": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmation_id": {
+          "type": "string"
+        },
+        "evidence": {
+          "$ref": "#/$defs/DSHResumeEvidence"
+        },
+        "input_sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirmation_id",
+        "input_sha256",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "DSHFollowupConfirmation": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "input_sha256": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "input_sha256",
+        "state"
+      ],
+      "type": "object"
+    },
+    "DSHFollowupDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_id": {
+          "type": "string"
+        },
+        "expected_link_revision": {
+          "type": "integer"
+        },
+        "input": {
+          "type": "string"
+        },
+        "input_sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence_id",
+        "expected_link_revision",
+        "input_sha256",
+        "input"
+      ],
+      "type": "object"
+    },
+    "DSHFollowupDelivery": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "$ref": "#/$defs/DSHResumeAuthorization"
+        },
+        "input": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "authorization",
+        "input"
+      ],
+      "type": "object"
+    },
+    "DSHFollowupReference": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmation_id": {
+          "type": "string"
+        },
+        "input_sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "confirmation_id",
+        "input_sha256"
+      ],
+      "type": "object"
+    },
     "DSHResumeAuthorization": {
       "additionalProperties": false,
       "properties": {
         "evidence": {
           "$ref": "#/$defs/DSHResumeEvidence"
+        },
+        "followup": {
+          "$ref": "#/$defs/DSHFollowupConfirmation"
         },
         "id": {
           "type": "string"

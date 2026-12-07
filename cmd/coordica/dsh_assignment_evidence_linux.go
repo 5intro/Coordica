@@ -37,10 +37,11 @@ func dshAssignmentEvidenceCommand(ctx context.Context, args []string) error {
 	stage := flags.Bool("stage-correction", false, "Propose the verified Binding for the Owner to confirm")
 	report := flags.Bool("report-resume-evidence", false, "Report the verified original identity for Owner authorization")
 	claim := flags.Bool("claim-resume-authorization", false, "Record a one-time claim without opening the native session")
+	followup := flags.Bool("claim-followup-input", false, "Receive and verify the separately authorized second input once, without prompting DSH")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
-	if flags.NArg() != 0 || !filepath.IsAbs(*data) || *stage && (*report || *claim) || *report && *claim {
+	if flags.NArg() != 0 || !filepath.IsAbs(*data) || *stage && (*report || *claim) || *report && *claim || *followup && (*stage || *report || *claim) {
 		return runtime.ErrInvalid
 	}
 	read, stop := context.WithTimeout(ctx, 10*time.Second)
@@ -52,6 +53,13 @@ func dshAssignmentEvidenceCommand(ctx context.Context, args []string) error {
 	view, err := assignmentEvidenceFromCenter(read, api, proof)
 	if err != nil {
 		return err
+	}
+	if *followup {
+		record, err := claimDSHFollowupInput(read, api, *data, view, proof)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(os.Stdout).Encode(record)
 	}
 	if *report || *claim {
 		record, err := dshResumeAuthorizationCommand(read, api, *data, view, proof, *claim)

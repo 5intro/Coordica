@@ -210,6 +210,12 @@ func loadDSHResumeAuthorization(tx *store.Tx, runID string) (domain.DSHResumeAut
 
 func (s *Service) saveDSHResume(tx *store.Tx, a Actor, kind string, record domain.DSHResumeAuthorization) (domain.DSHResumeAuthorization, error) {
 	runID := record.Evidence.Scope.RunID
+	if record.Followup.State == domain.DSHFollowupAuthorized && record.State != domain.DSHResumeAuthorized {
+		record.Followup.State = domain.DSHFollowupExpired
+		if err := tx.Delete(dshFollowupInputKind, record.Followup.ID); err != nil {
+			return domain.DSHResumeAuthorization{}, err
+		}
+	}
 	if err := tx.Put(dshResumeAuthorizationKind, runID, record); err != nil {
 		return domain.DSHResumeAuthorization{}, err
 	}

@@ -92,3 +92,31 @@ it('requests a queued resume only from explicit activation on the opted-in origi
   expect(write).toHaveBeenCalledExactlyOnceWith(`${path}/request-execution`, { evidence_id: verified.id, expected_link_revision: 2 });
   expect(screen.queryByRole('button', { name: '在原 Runner 续接' })).toBeNull();
 });
+
+it('opens the second-input confirmation only for an unconsumed opt-in resume', async () => {
+  const client = new ApiClient('owner');
+  vi.spyOn(client, 'read').mockResolvedValue({ ...verified, state: 'authorized' });
+  const write = vi.spyOn(client, 'write');
+  const view = render(<DSHResume task={task} run={run} client={client} />);
+  await screen.findByText('已授权，等待原 Runner 执行');
+  expect(screen.queryByRole('textbox', { name: '第二问正文' })).toBeNull();
+  view.rerender(<DSHResume task={task} run={run} client={client} workbenchResume />);
+  const input = await screen.findByRole('textbox', { name: '第二问正文' });
+  fireEvent.change(input, { target: { value: 'specific second input' } });
+  expect(write).not.toHaveBeenCalled();
+  expect(screen.getByRole('button', { name: '确认这段第二问（仅交付，不发送）' })).toBeTruthy();
+});
+
+it('shows a consumed handoff after a fresh read without offering to send again', async () => {
+  const client = new ApiClient('owner');
+  vi.spyOn(client, 'read').mockResolvedValue({ ...verified, state: 'authorized', followup: {
+    id: 'input-receipt', state: 'input_claimed_no_send', input_sha256: 'f'.repeat(64),
+  } });
+  const write = vi.spyOn(client, 'write');
+  render(<DSHResume task={task} run={run} client={client} workbenchResume />);
+  const panel = await screen.findByRole('region', { name: '同会话第二问' });
+  expect(within(panel).getByText('Center 已记录领取，未发送至 DSH')).toBeTruthy();
+  expect(within(panel).getByText('f'.repeat(64))).toBeTruthy();
+  expect(within(panel).queryByRole('button')).toBeNull();
+  expect(write).not.toHaveBeenCalled();
+});

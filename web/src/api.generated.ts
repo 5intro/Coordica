@@ -1033,6 +1033,7 @@ export interface DSHResumeAuthorization {
   evidence: DSHResumeEvidence;
   state: string;
   workbench?: boolean;
+  followup?: DSHFollowupConfirmation;
   result?: DSHResumeResult;
 }
 export interface DSHResumeClaim {
@@ -1053,6 +1054,30 @@ export interface DSHResumeSettlement {
 export interface DSHResumeDecision {
   evidence_id: string;
   expected_link_revision: number;
+}
+export interface DSHFollowupDecision {
+  evidence_id: string;
+  expected_link_revision: number;
+  input_sha256: string;
+  input: string;
+}
+export interface DSHFollowupReference {
+  confirmation_id: string;
+  input_sha256: string;
+}
+export interface DSHFollowupClaim {
+  confirmation_id: string;
+  input_sha256: string;
+  evidence: DSHResumeEvidence;
+}
+export interface DSHFollowupDelivery {
+  authorization: DSHResumeAuthorization;
+  input: string;
+}
+export interface DSHFollowupConfirmation {
+  id: string;
+  input_sha256: string;
+  state: string;
 }
 export interface DSHResumeEvidence {
   link_revision: number;
