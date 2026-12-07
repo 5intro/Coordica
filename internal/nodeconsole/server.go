@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"mime"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -75,6 +76,10 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回了无效数据，请稍后重试")
 			return
 		}
+		// The workbench displays the newest Center receipt first. Preserve snapshot order for equal instants.
+		slices.SortStableFunc(snapshot.Requirements, func(a, b domain.Requirement) int {
+			return b.CreatedAt.Compare(a.CreatedAt)
+		})
 		respond(w, http.StatusOK, snapshot)
 	}
 }
