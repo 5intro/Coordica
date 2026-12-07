@@ -28,6 +28,9 @@ func (s *Service) RequestDSHResumeExecution(ctx context.Context, a Actor, key, r
 			(record.State != domain.DSHResumeAuthorized && record.State != domain.DSHResumeRequested) {
 			return domain.Fail("conflict", "需要未领取的原 DSH 续接授权及准确映射版本")
 		}
+		if err := requireFreeDSHSlot(tx, record.Evidence.Scope.NodeID); err != nil {
+			return err
+		}
 		return requireDSHWorkbenchRunner(tx, record.Evidence.Scope.NodeID)
 	}
 	return s.mutateWithCheck(ctx, a, key, "dsh.resume_requested."+runID, decision, check, func(tx *store.Tx) (any, error) {
@@ -107,6 +110,9 @@ func dshWorkbenchRunner(node domain.Node) bool {
 
 // The pilot takes an idle node before crossing the one-time execution fence.
 func requireDSHWorkbenchIdle(tx *store.Tx, nodeID string) error {
+	if err := requireFreeDSHSlot(tx, nodeID); err != nil {
+		return err
+	}
 	blocked, err := unknownConsultation(tx)
 	if err != nil {
 		return err

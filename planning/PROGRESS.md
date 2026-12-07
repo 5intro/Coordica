@@ -1119,3 +1119,14 @@
 - T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）。`apps/server/src/orchestration-v2/CommandReceiptStore.ts`、`Orchestrator.receipt-race.test.ts`、`ProviderTurnControlService.ts` 及对应测试区分单次命令归属、取消请求与终态。采用一次赢家和明确回执，正文不支持幂等重放。
 - Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）。`src/renderer/src/components/native-chat/session/structured/delivery/structured-agent-session-message-sender.ts` 及同目录 `.test.ts` 区分发出前到期及发出后无确认；这里由 Center 时限和原 Runner 的 SQLite 记录共同判定，不使用浏览器内存作为事实来源。
 - DSH `841f76d3c51966375ebed9b25512ebce4ac02079`（MIT，DeepSeek）。`packages/acp/acp/src/index.ts`、`packages/acp/acp/tests/bridge.spec.ts` 与 `apps/cli/tests/profiles/acp/tests/control-surface.e2e.ts` 将 resume 与 prompt 作为不同请求。不能从同一会话 ID 或 resume 成功推断第二问已执行。实现独立编写。
+
+## DSH 第二问的限时资源预留（2026-12-07）
+
+基线为 #81 的 `93521fd49dff3ac54ebbae6276a9504e9d7ee8f8`。Owner 可在原任务的第二问准备回执下选择预留 1–60 秒。Center 在同一笔 SQLite 事务中核对原会话授权、输入摘要、配对节点、任务与目标的可用额度和独占资源，登记原节点的一个槽位及独立资源锁。截止时间受原准备授权限制。普通任务领取也会检查这些锁与槽位。
+
+隔离 Linux 上，Chromium 经编译版工作台与原配对 Runner 分别验证了手动释放与到期归还。任务、项目、目标的已用秒数保持原值。重启 Runner 和 Center 后，新浏览器仍读到同一份回执。两案各保留原 Run 和原 Binding，第二问准备之后本地 ACP 对端收到零条原生请求。SQLite 回归覆盖预留与普通领取的竞争、额度不足、独占冲突、撤配、过期及重复释放。对注入的不确定原生状态，手动释放与过期处理均保留资源待核对。
+
+预留只授权占用资源。#81 的 Runner 登记后已丢弃正文。实际发送仍需明确到具体正文的发送授权，将持久发送意图绑定到下一代 Binding，按可核验的执行回执结算。此次验收未运行官方 DSH 第二轮或模型。
+
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）。`apps/server/src/orchestration-v2/ProviderTurnStartService.ts` 和同目录的 `ProviderTurnStartService.test.ts` 展示工作区租约竞争及开始新尝试前的检查。此处沿用事务内核准单一占用者的语义，继续使用 Center 的秒数记账。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）。`src/main/runtime/rpc/methods/orchestration/worker/follow-up/worker-follow-up-admission.ts` 核对原运行与调用者。`src/main/runtime/agent-session/ownership/agent-session-reservation-admission.ts` 和 `src/main/runtime/rpc/orchestration/callers/retained-worker-follow-up.test.ts` 涵盖独占准入与相互竞争的后续输入。此处采用一次准入，并单独保留原任务的资源锁。两项目均仅作行为参考。

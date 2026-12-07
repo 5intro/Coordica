@@ -15,7 +15,7 @@ func requireDSHResumeQuiescence(tx *store.Tx, taskID, resumeRunID string) error 
 	}
 	for _, record := range records {
 		if (taskID == "" || record.TaskID == taskID) && record.Evidence.Scope.RunID != resumeRunID &&
-			(record.State == domain.DSHResumeDispatchPending || record.State == domain.DSHResumeUnknown) {
+			(record.State == domain.DSHResumeDispatchPending || record.State == domain.DSHResumeUnknown || record.Followup.ResourceHold.State == domain.DSHResourcesHeld) {
 			return domain.Fail("conflict", "原 DSH 续接尚无确认的停止或未发送回执")
 		}
 	}

@@ -1078,10 +1078,26 @@ export interface DSHFollowupDelivery {
   input: string;
 }
 export interface DSHFollowupConfirmation {
+  resource_hold?: DSHFollowupResourceHold;
   expires_at_ms?: number;
   id: string;
   input_sha256: string;
   state: string;
+}
+export interface DSHFollowupResourceHold {
+  id: string;
+  state: string;
+  seconds: number;
+  until_ms: number;
+}
+export interface DSHFollowupResourceRequest {
+  confirmation_id: string;
+  input_sha256: string;
+  seconds: number;
+}
+export interface DSHFollowupResourceRelease {
+  confirmation_id: string;
+  hold_id: string;
 }
 export interface DSHResumeEvidence {
   link_revision: number;

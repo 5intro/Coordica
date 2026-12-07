@@ -71,6 +71,13 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				count++
 			}
 		}
+		held, err := hasDSHReservation(tx, dshFollowupSlot, n.ID)
+		if err != nil {
+			return nil, err
+		}
+		if held {
+			count++
+		}
 		if count >= n.Capacity {
 			return nil, nil
 		}
