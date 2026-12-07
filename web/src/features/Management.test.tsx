@@ -68,6 +68,7 @@ describe('management records', () => {
     fireEvent.change(screen.getByLabelText('Agent 可用性'), { target: { value: 'revoked' } });
     fireEvent.change(screen.getByLabelText('Agent 节点'), { target: { value: 'node_local' } });
     expect(screen.getByText('已撤销', { selector: 'span' })).toBeTruthy();
+    expect(screen.getByText(/Owner 签发新的一次性配对码/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: '撤销节点' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /失联 · 未确认静止/ }));
     expect(navigate).toHaveBeenCalledWith('runs', localRun.id);

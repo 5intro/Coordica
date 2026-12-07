@@ -19,5 +19,15 @@ export function NodeManagement({ client, refresh }: { client: ApiClient; refresh
 
 export function RevokeNode({ node, client, refresh }: { node: Node; client: ApiClient; refresh: () => void }) {
   const action = useAction(refresh);
-  return <><Feedback {...action} />{!node.revoked && <button className="text-button danger" disabled={action.busy} onClick={() => { if (window.confirm(`撤销“${node.name}”的节点凭据？`)) void action.execute(() => client.write(`/nodes/${encodeURIComponent(node.id)}/revoke`, {}), '节点凭据已撤销。'); }}>撤销节点</button>}</>;
+  function revoke() {
+    if (window.confirm(`撤销“${node.name}”的节点凭据？`)) {
+      void action.execute(() => client.write(`/nodes/${encodeURIComponent(node.id)}/revoke`, {}), '节点凭据已撤销。');
+    }
+  }
+  return <>
+    <Feedback {...action} />
+    {node.revoked
+      ? <p className="muted">如需让这台电脑再次接入，请由 Owner 签发新的一次性配对码，交给队友在本机重新配对。</p>
+      : <button className="text-button danger" disabled={action.busy} onClick={revoke}>撤销节点</button>}
+  </>;
 }
