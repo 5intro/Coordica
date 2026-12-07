@@ -39,7 +39,7 @@ type intentFixture struct {
 	w                                                    *app.PlanningWorker
 	record                                               spool
 	base                                                 gitops.OID
-	inputBundle                                          string
+	inputBundle, dbPath                                  string
 	scopeCalls, blockCalls, completeCalls, artifactCalls int
 	scopeBodies, scopeKeys, scopeReplies                 []string
 	lostScopeACK, rejectScope                            bool

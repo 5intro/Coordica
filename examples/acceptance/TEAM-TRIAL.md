@@ -10,13 +10,16 @@
 | 第二个 Runner 在线，但打开的页面属于第一个节点 | 查看第二个 Runner 的启动输出。出现 `Runner console unavailable; execution continues` 时，保留它原来的 `--data` 目录，单独重启它并加 `--console-listen 127.0.0.1:8082`（先确认端口空闲）。从 `Runner console ready` 打印的地址进入，核对原 Node ID 后再提交。 |
 | Windows 能探测 Codex 版本，批准前仍不确定能否启动 | 用运行 Runner 的 Windows 用户核对配对时指定或发现的实际可执行路径和扩展名。固定试用版的 `.cmd/.bat` 与显式 effort 组合会在启动前失败。若已有经核实的原生 EXE，可在新隔离配对时用 `--tool-executable "codex=C:\实际目录\codex.exe"` 明确选择。工作区命令和审批另需验证。 |
 
-**离线复跑一项断线故障。** 在包含本页和新用例的源码根目录运行下列命令，先备好 Go、Git、Python 及项目依赖。旧试用提交不含此用例，保留原试用安装即可。
+**离线复跑两个断线时点。** 在包含本页和新用例的源码根目录运行下列命令，先备好 Go、Git、Python 及项目依赖。旧试用提交不含此用例，保留原试用安装即可。
 
 ```sh
 python3 scripts/test-go.py -- -count=1 -v -run "^TestTeamRunnerRecoversReceiptWhilePeerCompletes$" ./internal/runner
 ```
 
-Windows 可将 `python3` 换成 `py -3`。成功输出须出现 `--- PASS: TestTeamRunnerRecoversReceiptWhilePeerCompletes`。用例在进程内复用 Center、SQLite、Git 和两个独立 Runner 的回执处理，执行器写入不同的样例文件，无需模型账号。它截住 A 已落盘的完成请求，让 B 完成，再重开原 A。断言包括 A 在交付前零候选、B 的候选不变、A 用相同正文和幂等键交回同一 Run/代次；两节点各只执行、上传、领取一次，各有一份候选。
+Windows 可将 `python3` 换成 `py -3`。若用例启动前测试临时目录有冲突，可先建一个仅自己可用的空目录，在 `--` 前加 `--temp-parent "<已有目录>"`。成功时两个子用例均显示 `PASS`。它们在进程内使用真实 Center、SQLite、Git 和两个独立 Runner，合成执行器分别写入两个文件。
+
+- `request_lost_before_commit`：A 的完成请求未抵达 Center，A 暂无候选，B 正常完成。A 重启后用原回执交付候选。
+- `response_lost_after_commit`：Center 已保存 A 的候选，但成功应答丢失。B 照常完成。重开原 SQLite 和 A 的数据目录，核对重交的正文、幂等键和原 Run/代次；应答成功后 A 的队列清空。两节点各领取、执行和上传一次，候选 ID、SHA、审计事件与项目用量保持提交时的值。
 
 **实机要看哪些证据？** 两台 Runner 各设容量 1、使用独立数据目录，在同一隔离项目领取两项允许路径互不重叠的任务。
 

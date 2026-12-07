@@ -30,13 +30,14 @@ func newIntentFixtureWithPolicy(t *testing.T, bare, progressManaged bool) *inten
 	t.Helper()
 	dir := t.TempDir()
 	source, bundle, base := intentRepository(t, dir, bare)
-	db, err := store.Open(filepath.Join(dir, "center.db"))
+	dbPath := filepath.Join(dir, "center.db")
+	db, err := store.Open(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
 	f := &intentFixture{
-		s: app.New(db, filepath.Join(dir, "center")), owner: app.Actor{ID: "owner", Role: "owner"}, base: base, inputBundle: bundle,
+		dbPath: dbPath, s: app.New(db, filepath.Join(dir, "center")), owner: app.Actor{ID: "owner", Role: "owner"}, base: base, inputBundle: bundle,
 	}
 	requirement, doc := prepareIntentGoal(t, f, source)
 	admitIntentTask(t, f, requirement, doc)
