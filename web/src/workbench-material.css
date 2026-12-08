@@ -61,6 +61,9 @@ button, a, input, textarea, select { touch-action:manipulation; }
 .inspection-content p { font-size:13px; line-height:1.8; }
 .inspection-content .inspection-pool { color:var(--muted); font-size:11px; margin:0 0 12px; }
 .inspection-meta { color:var(--muted); font-size:11px !important; margin:8px 0 16px; }
+.inspection-task-nodes { display:grid; grid-template-columns:auto minmax(0,1fr); gap:5px 12px; align-items:baseline; font-size:13px; }
+.inspection-task-nodes dt { color:var(--muted); }
+.inspection-task-nodes dd { margin:0; overflow-wrap:anywhere; }
 .inspection-tabs { display:flex; flex-direction:row; gap:5px; padding:4px; border-radius:11px; background:#ebe3d6a6; margin:24px 0 20px; }
 .inspection-tabs > button { flex:1; background:transparent; color:var(--muted); padding:7px 9px; border-radius:8px; font-size:12px; }
 .inspection-tabs > [aria-selected=true] { color:var(--ink); background:white; box-shadow:0 2px 5px -2px #302d271a; }

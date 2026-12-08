@@ -7,6 +7,23 @@ export const terminalTask = (state: string) => completedTask(state) || state ===
 export const awaitingFirstClaim = (task: Task) => task.state === 'ready' && task.approved_version > 0 &&
   task.generation === 0 && !task.current_run_id && !task.current_candidate_id;
 
+type SnapshotRuns = readonly Run[] | null;
+
+export function awaitingFirstClaimInSnapshot(task: Task, runs: SnapshotRuns): boolean {
+  return awaitingFirstClaim(task) && Boolean(runs && !runs.some((run) => run.task_id === task.id));
+}
+
+function matchesRunAuthorization(task: Task, run: Run): boolean {
+  return run.task_id === task.id && run.generation === task.generation
+    && run.authorization_version === task.authorization_version && run.goal_authorization_version === task.goal_authorization_version
+    && run.goal_version === task.goal_version && run.baseline_version === task.baseline_version && run.baseline_digest === task.baseline_digest;
+}
+
+export function currentTaskRun(task: Task, runs: SnapshotRuns): Run | undefined {
+  if (!task.current_run_id || task.generation <= 0 || task.authorization_version <= 0) return;
+  return runs?.find((run) => run.id === task.current_run_id && matchesRunAuthorization(task, run));
+}
+
 export function firstClaimLabel(task: Task, nodes: readonly Node[] | null): string {
   const id = task.codex_pilot_node_id;
   if (task.hold_reason || task.tool !== 'codex' || !id) return '已批准，尚未领取';
@@ -22,11 +39,9 @@ export function taskExecutionState(task: Task, runs: readonly Run[]): string | u
   if (task.state !== 'executing' || (!pinned && !pausedClaude) || task.current_candidate_id) return task.state;
   const unknown = pausedClaude ? 'execution_unknown' : undefined;
   if (task.generation <= 0 || task.authorization_version <= 0) return unknown;
-  const matches = runs.filter((run) => run.task_id === task.id && run.generation === task.generation
+  const matches = runs.filter((run) => matchesRunAuthorization(task, run)
     && run.kind === 'implement' && run.tool === task.tool
     && (pinned ? run.node_id === pinned : Boolean(run.node_id) && run.node_id !== 'center')
-    && run.authorization_version === task.authorization_version && run.goal_authorization_version === task.goal_authorization_version
-    && run.goal_version === task.goal_version && run.baseline_version === task.baseline_version && run.baseline_digest === task.baseline_digest
     && (!task.current_run_id || run.id === task.current_run_id));
   if (matches.length !== 1) return unknown;
   const [run] = matches;

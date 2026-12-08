@@ -6,9 +6,15 @@ import { DetailPanel } from '../components/material/DetailPanel';
 import { Glass } from '../components/material/Glass';
 import { blockRecords } from './management';
 import { taskDisplayState } from './taskState';
+import { recordedNodeName, TaskPreviewNodes } from './TaskPreviewNodes';
 
 export type WorkTarget = { page: Page; id: string };
-export function WorkItemPanel({ snapshot, target, onClose, open, back, navigate }: { snapshot: Snapshot; target: WorkTarget; onClose: () => void; open: (target: WorkTarget) => void; back?: () => void; navigate: (page: Page, id?: string) => void }) {
+type Props = {
+  snapshot: Snapshot; target: WorkTarget; snapshotStale?: boolean; onClose: () => void;
+  open: (target: WorkTarget) => void; back?: () => void; navigate: (page: Page, id?: string) => void;
+};
+
+export function WorkItemPanel({ snapshot, snapshotStale = false, target, onClose, open, back, navigate }: Props) {
   const [tab, setTab] = useState('overview');
   useEffect(() => setTab('overview'), [target.page, target.id]);
   const requirement = target.page === 'requirements' ? snapshot.requirements?.find((r) => r.id === target.id) : undefined;
@@ -38,6 +44,10 @@ export function WorkItemPanel({ snapshot, target, onClose, open, back, navigate 
     <p className="inspection-pool">{label}</p>{status && <Status value={status}/>}<h2>{title}</h2>
     {run && <p className="inspection-meta">{run.tool} · {snapshot.nodes?.find((n) => n.id === run.node_id)?.name || (run.node_id === 'center' ? '中心程序执行' : '主机未命名')} · {duration(run.elapsed_seconds)}</p>}
     {requirement && <p className="inspection-meta">{time(requirement.created_at)}</p>}
+    {requirement?.source_node_id && <dl className="inspection-task-nodes">
+      <dt>提交需求的节点</dt><dd>{recordedNodeName(snapshot.nodes, requirement.source_node_id)}</dd>
+    </dl>}
+    {target.page === 'tasks' && task && <TaskPreviewNodes task={task} snapshot={snapshot} snapshotStale={snapshotStale}/>}
     {candidate?.commit && <p className="inspection-meta">固定版本 {candidate.commit.slice(0, 12)}</p>}
     {exists && <div className="inspection-tabs" role="tablist" aria-label="工作详情">{[['overview','概览'],['activity','动态'],['related',`关联 ${related.length}`]].map(([id,name]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>{name}</button>)}</div>}
     {!exists ? <p className="muted">记录可能已更新。可打开完整页面核对。</p> : tab === 'overview' ? <>
