@@ -50,6 +50,33 @@ describe('GitHub publication', () => {
     await waitFor(() => expect(write).toHaveBeenCalledWith('/candidates/candidate-1/sync', { expected_version: 7 }));
   });
 
+  it('distinguishes a landed PR receipt without check or review details from outstanding gates', () => {
+    const pr = { ...candidate.pull_request!, state: 'merged', merge_commit: 'merge-commit',
+      ci: 'pending', review: 'pending', checks: [], reviews: [], detail: '' };
+    const landed = { ...candidate, state: 'landed', pull_request: pr };
+    const props = { client: new ApiClient('fixture'), refresh: vi.fn() };
+    const view = render(<PullRequestStatus {...props} candidate={landed} />);
+    expect(screen.getByText('已合并')).toBeTruthy();
+    expect(screen.getByText('合并回执未附检查结果')).toBeTruthy();
+    expect(screen.getByText('合并回执未附评审结论')).toBeTruthy();
+    expect(screen.queryByText('等待检查')).toBeNull();
+    expect(screen.queryByText('等待评审')).toBeNull();
+    expect(screen.getByRole('link', { name: '在 GitHub 查看' }).getAttribute('href')).toBe(pr.url);
+
+    view.rerender(<PullRequestStatus {...props} candidate={{ ...landed, pull_request: { ...pr, ci: 'failure', review: 'changes_requested' } }} />);
+    expect(screen.getByText('失败')).toBeTruthy();
+    expect(screen.getByText('要求修改')).toBeTruthy();
+
+    for (const unsettled of [
+      { ...landed, state: 'reconciling' },
+      { ...candidate, pull_request: { ...pr, state: 'open', merge_commit: '' } },
+    ]) {
+      view.rerender(<PullRequestStatus {...props} candidate={unsettled} />);
+      expect(screen.getByText('等待检查')).toBeTruthy();
+      expect(screen.getByText('等待评审')).toBeTruthy();
+    }
+  });
+
   it('identifies historical evidence and blocks unsafe external links', () => {
     render(<PullRequestStatus candidate={{ ...candidate, pull_request: { ...candidate.pull_request!, head: 'old-commit', ci: 'success', url: 'javascript:alert(1)' } }} client={new ApiClient('fixture')} refresh={vi.fn()} />);
     expect(screen.getByText(/历史版本/)).toBeTruthy();
