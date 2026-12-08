@@ -370,7 +370,11 @@ func pair(ctx context.Context, args []string) error {
 			}
 		}
 	}
-	r, e := runner.New(runner.Config{CenterURL: *center, DataDir: *dir, Name: *name, TLSCA: *ca, Capacity: *capacity, Executables: executables, Tools: tools})
+	caPath, e := pairingCAPath(*ca)
+	if e != nil {
+		return e
+	}
+	r, e := runner.New(runner.Config{CenterURL: *center, DataDir: *dir, Name: *name, TLSCA: caPath, Capacity: *capacity, Executables: executables, Tools: tools})
 	if e != nil {
 		return e
 	}

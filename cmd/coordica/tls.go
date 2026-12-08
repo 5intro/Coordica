@@ -19,6 +19,33 @@ import (
 	"time"
 )
 
+// Anchor a new pairing to the CA selected from the caller's directory.
+func pairingCAPath(name string) (string, error) {
+	if name == "" || filepath.IsAbs(name) {
+		return name, nil
+	}
+	absolute, err := filepath.Abs(name)
+	if err != nil {
+		return "", err
+	}
+	if filepath.Clean(name) != name {
+		// Abs cleans the path. For example, link/../ca can select a different
+		// file after cleaning. Never change which certificate the caller trusts.
+		selected, err := os.Stat(name)
+		if err != nil {
+			return "", err
+		}
+		anchored, err := os.Stat(absolute)
+		if err != nil {
+			return "", err
+		}
+		if !os.SameFile(selected, anchored) {
+			return "", errors.New("CA path resolves to a different file after cleaning; specify the absolute path to the selected CA")
+		}
+	}
+	return absolute, nil
+}
+
 func certificate(args []string) error {
 	f := flag.NewFlagSet("tls", flag.ContinueOnError)
 	dir := f.String("out", ".coordica-tls", "New certificate directory")
