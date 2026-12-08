@@ -70,3 +70,39 @@ describe('assignment evidence for a linked pilot task', () => {
     expect(taskExecutionState(released, [{ ...stoppedRun, state: 'succeeded' }])).toBeUndefined();
   });
 });
+
+describe('paused ordinary Claude implementation', () => {
+  const paused = { ...localTask, tool: 'claude', hold_reason: 'paused' };
+  const claudeRun = { ...localRun, tool: 'claude' };
+  const stopped = { ...claudeRun, state: 'stopped', quiescent: true };
+  const released = { ...paused, current_run_id: '' };
+
+  it('shows a pending stop or a disconnected Run without claiming its process stopped', () => {
+    expect(taskDisplayState(paused, [{ ...claudeRun, state: 'cancel_requested' }])).toBe('cancel_requested');
+    expect(taskDisplayState(paused, [{ ...claudeRun, state: 'lost' }])).toBe('lost');
+    expect(taskDisplayState(paused, [{ ...stopped, quiescent: false }])).toBe('execution_unknown');
+    expect(taskDisplayState(paused)).toBe('execution_unknown');
+  });
+
+  it('retains confirmed stop on readback after the task releases its current Run', () => {
+    expect(taskDisplayState(paused, [stopped])).toBe('stopped');
+    expect(taskDisplayState(released, [stopped])).toBe('stopped');
+    expect(taskDisplayState(released, [stopped, { ...stopped, id: 'ambiguous-run' }])).toBe('execution_unknown');
+    expect(taskDisplayState(paused, [{ ...stopped, id: 'wrong-current-run' }])).toBe('execution_unknown');
+  });
+
+  it.each([
+    { task_id: 'another-task' }, { generation: 0 }, { tool: 'codex' }, { kind: 'review' },
+    { node_id: 'center' }, { node_id: '' }, { authorization_version: 2 },
+    { goal_authorization_version: 2 }, { baseline_digest: 'another-baseline' },
+    { state: 'succeeded' }, { state: 'failed' },
+  ])('keeps stale or different execution evidence unknown (%#)', (change) => {
+    expect(taskDisplayState(released, [{ ...stopped, ...change }])).toBe('execution_unknown');
+  });
+
+  it('keeps the normal task stage outside an Owner pause', () => {
+    expect(taskDisplayState({ ...paused, hold_reason: '' }, [stopped])).toBe('executing');
+    expect(taskDisplayState({ ...paused, tool: 'dsh' }, [stopped])).toBe('executing');
+    expect(taskDisplayState({ ...paused, state: 'ready' }, [stopped])).toBe('ready');
+  });
+});

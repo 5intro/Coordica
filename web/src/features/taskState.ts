@@ -14,25 +14,30 @@ export function firstClaimLabel(task: Task, nodes: readonly Node[] | null): stri
   return `等待指定节点 ${name} 领取`;
 }
 
-// After a stopped pilot releases current_run_id, its claim generation still identifies the assignment.
-// An absent or ambiguous receipt cannot establish the state of its process.
+// A released Run can explain the task label only when it uniquely matches
+// the same assignment generation and authorization.
 export function taskExecutionState(task: Task, runs: readonly Run[]): string | undefined {
-  if (task.state !== 'executing' || task.tool !== 'codex' || !task.codex_pilot_node_id || task.current_candidate_id) return task.state;
-  if (task.generation <= 0 || task.authorization_version <= 0) return;
+  const pinned = task.tool === 'codex' ? task.codex_pilot_node_id : undefined;
+  const pausedClaude = task.tool === 'claude' && !task.codex_pilot_node_id && task.hold_reason === 'paused';
+  if (task.state !== 'executing' || (!pinned && !pausedClaude) || task.current_candidate_id) return task.state;
+  const unknown = pausedClaude ? 'execution_unknown' : undefined;
+  if (task.generation <= 0 || task.authorization_version <= 0) return unknown;
   const matches = runs.filter((run) => run.task_id === task.id && run.generation === task.generation
-    && run.kind === 'implement' && run.tool === task.tool && run.node_id === task.codex_pilot_node_id
+    && run.kind === 'implement' && run.tool === task.tool
+    && (pinned ? run.node_id === pinned : Boolean(run.node_id) && run.node_id !== 'center')
     && run.authorization_version === task.authorization_version && run.goal_authorization_version === task.goal_authorization_version
     && run.goal_version === task.goal_version && run.baseline_version === task.baseline_version && run.baseline_digest === task.baseline_digest
     && (!task.current_run_id || run.id === task.current_run_id));
-  if (matches.length !== 1) return;
+  if (matches.length !== 1) return unknown;
   const [run] = matches;
   if (run.quiescent) {
-    if (run.state === 'stopped' || run.state === 'failed') return run.state;
-    return;
+    if (run.state === 'stopped' || (pinned && run.state === 'failed')) return run.state;
+    return unknown;
   }
-  if (task.current_run_id !== run.id) return;
+  if (task.current_run_id !== run.id) return unknown;
   if (run.state === 'running') return 'executing';
   if (run.state === 'lost' || run.state === 'cancel_requested') return run.state;
+  return unknown;
 }
 
 // The Task view retains the workflow stage when its execution evidence is incomplete.
