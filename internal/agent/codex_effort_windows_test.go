@@ -42,7 +42,7 @@ func TestCodexWindowsExplicitEffortThroughPATHShim(t *testing.T) {
 	}
 
 	req.Executable = ""
-	assertConfig := func(req Request, want string) {
+	assertConfig := func(req Request, want string) []string {
 		t.Helper()
 		result, err := registry.Execute(ctx, req, nil)
 		if err != nil || result.ExitCode != 0 || !result.TreeStopped {
@@ -56,16 +56,44 @@ func TestCodexWindowsExplicitEffortThroughPATHShim(t *testing.T) {
 		if index < 0 || index+1 == len(args) || args[index+1] != want || slices.Contains(args[index+2:], "--config") {
 			t.Fatalf("configuration argv = %q, want one --config followed by %q", args, want)
 		}
+		return args
 	}
 	assertConfig(req, "model_reasoning_effort='high'")
 	native := req
 	native.Executable = exe
 	assertConfig(native, `model_reasoning_effort="high"`)
 
+	assertRejected := func(req Request) {
+		t.Helper()
+		started := false
+		_, err := registry.Execute(ctx, req, func(event Event) { started = started || event.Type == "process.started" })
+		if !errors.Is(err, process.ErrUnsafeBatchCommand) || started {
+			t.Fatalf("unsafe batch argument must fail before execution: started=%t, err=%v", started, err)
+		}
+	}
 	req.OutputSchemaPath = `invalid"schema.json`
-	started := false
-	_, err := registry.Execute(ctx, req, func(event Event) { started = started || event.Type == "process.started" })
-	if !errors.Is(err, process.ErrUnsafeBatchCommand) || started {
-		t.Fatalf("quoted batch argument must fail before execution: started=%t, err=%v", started, err)
+	assertRejected(req)
+
+	// The same executable passes its version probe above. The private
+	// workspace parent is valid as cwd, but its absolute name is unsafe in argv.
+	parent := filepath.Join(t.TempDir(), "Coordica (pilot)")
+	req.WorkDir, req.Prompt = filepath.Join(parent, "workspace"), "schema args"
+	if err := os.MkdirAll(req.WorkDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	req.OutputSchemaPath = filepath.Join(parent, "execution.schema.json")
+	if err := os.WriteFile(req.OutputSchemaPath, []byte(`{"type":"object"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	assertRejected(req)
+	native = req
+	native.Executable = exe
+	assertConfig(native, `model_reasoning_effort="high"`)
+
+	req.OutputSchemaPath = filepath.Join("..", "execution.schema.json")
+	args := assertConfig(req, "model_reasoning_effort='high'")
+	index := slices.Index(args, "--output-schema")
+	if index < 0 || index+1 == len(args) || args[index+1] != req.OutputSchemaPath {
+		t.Fatalf("schema did not cross the shim argv boundary: %q", args)
 	}
 }

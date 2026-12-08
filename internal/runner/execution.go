@@ -182,13 +182,16 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	request := agent.Request{Tool: assignment.Run.Tool, Executable: r.config.Executables[assignment.Run.Tool], WorkDir: record.WorkDir, Prompt: prompt, Role: assignment.Run.Kind, AllowedTools: []string{"Read", "Edit", "Write", "Glob", "Grep", "Bash"}, Model: assignment.Run.Model, ReasoningEffort: assignment.Run.ReasoningEffort}
 	nativeIntent := assignment.GoalContext != nil && assignment.Run.Kind == "implement"
 	if nativeIntent {
-		schemaPath := filepath.Join(dir, "execution.schema.json")
+		const schemaName = "execution.schema.json"
+		schemaPath := filepath.Join(dir, schemaName)
 		if err = os.WriteFile(schemaPath, executionOutputSchema, 0600); err != nil {
 			finish(err)
 			return
 		}
 		if definition.Protocol == agent.ProtocolCodex {
-			request.OutputSchemaPath = schemaPath
+			// The schema is beside the clone. Keep the private parent path out
+			// of the Windows shim's argv; Codex opens this from WorkDir.
+			request.OutputSchemaPath = filepath.Join("..", schemaName)
 		} else {
 			// Development uses an exact terminal JSON contract for Claude/RPC
 			// tools. A native --json-schema output tool is not available on all

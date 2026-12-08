@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,7 +103,17 @@ func fakeCodex(scenario string) {
 		}
 	}
 	text := "done"
-	if scenario == "args" {
+	if scenario == "schema args" {
+		index := slices.Index(os.Args, "--output-schema")
+		if index < 0 || index+1 == len(os.Args) {
+			return
+		}
+		data, err := os.ReadFile(os.Args[index+1])
+		if err != nil || string(data) != `{"type":"object"}` {
+			return
+		}
+	}
+	if scenario == "args" || scenario == "schema args" {
 		raw, _ := json.Marshal(os.Args[1:])
 		text = string(raw)
 	}
