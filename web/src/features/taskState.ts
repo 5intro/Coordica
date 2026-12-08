@@ -4,6 +4,9 @@ import type { Run, Task } from '../api.generated';
 export const completedTask = (state: string) => ['integrated', 'verified'].includes(state);
 export const terminalTask = (state: string) => completedTask(state) || state === 'cancelled';
 
+export const awaitingFirstClaim = (task: Task) => task.state === 'ready' && task.approved_version > 0 &&
+  task.generation === 0 && !task.current_run_id && !task.current_candidate_id;
+
 // After a stopped pilot releases current_run_id, its claim generation still identifies the assignment.
 // An absent or ambiguous receipt cannot establish the state of its process.
 export function taskExecutionState(task: Task, runs: readonly Run[]): string | undefined {
