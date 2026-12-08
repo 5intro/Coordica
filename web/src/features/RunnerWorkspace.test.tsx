@@ -271,6 +271,47 @@ describe('local Runner workbench', () => {
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
+  it('copies a history card’s own ID beside a same-title POST receipt and after a failed refresh', async () => {
+    const writeText = vi.fn().mockRejectedValueOnce(new Error('clipboard denied')).mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const client = new LocalClient();
+    const first = { id: 'req-first', version: 1, title: '同名需求', body: '原需求正文', source_node_id: 'node_local',
+      created_at: '2026-12-05T00:00:00Z' };
+    const second = { ...first, id: 'req-second', body: '较新需求正文', created_at: '2026-12-05T00:01:00Z' };
+    const state = { ...nodeSnapshot, requirements: [second, first] };
+    const read = vi.spyOn(client, 'snapshot').mockResolvedValue(state);
+    const submit = vi.spyOn(client, 'submitRequirement').mockResolvedValue(second);
+    render(<RunnerWorkspace client={client} />);
+    await screen.findByText(second.id);
+    fireEvent.click(screen.getByRole('button', { name: '提交需求' }));
+    fireEvent.change(screen.getByLabelText('需求标题'), { target: { value: second.title } });
+    fireEvent.change(screen.getByLabelText('原始需求与成功条件'), { target: { value: second.body } });
+    fireEvent.click(screen.getByRole('button', { name: '提交到中心' }));
+    const receipt = within(await screen.findByRole('region', { name: '本次提交回执' }));
+    expect(receipt.getByText(second.id)).toBeTruthy();
+
+    const oldCard = within(screen.getByText(first.body).closest('article')!);
+    const newCard = within(screen.getByText(second.body).closest('article')!);
+    const details = oldCard.getByText(first.id).closest('details')!;
+    expect(details.open).toBe(false);
+    fireEvent.click(oldCard.getByRole('button', { name: '复制需求 ID' }));
+    await oldCard.findByRole('alert');
+    expect(details.open).toBe(true);
+    expect(newCard.queryByRole('alert')).toBeNull();
+    expect(receipt.queryByRole('alert')).toBeNull();
+
+    read.mockRejectedValue(new Error('中心离线'));
+    fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
+    await screen.findByText(/上次成功取得的状态/);
+    fireEvent.click(oldCard.getByRole('button', { name: '复制需求 ID' }));
+    await oldCard.findByText('需求 ID 已复制。');
+    fireEvent.click(newCard.getByRole('button', { name: '复制需求 ID' }));
+    await newCard.findByText('需求 ID 已复制。');
+    expect(writeText.mock.calls).toEqual([[first.id], [first.id], [second.id]]);
+    expect(receipt.getByText(second.id)).toBeTruthy();
+    expect(submit).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps the draft and withholds a receipt that names another node', async () => {
     const client = new LocalClient();
     vi.spyOn(client, 'snapshot').mockResolvedValue(nodeSnapshot);
