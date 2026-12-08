@@ -6,7 +6,7 @@ import { localConsoleURL } from '../api/connection';
 import { Empty, Feedback, Field, SectionTitle, Status, duration, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
 import { useSnapshot } from '../hooks/useSnapshot';
-import { RunnerRequirementReceipt } from './RunnerRequirementReceipt';
+import { RunnerRequirementID, RunnerRequirementReceipt } from './RunnerRequirementReceipt';
 
 const activeStates = new Set(['starting', 'running', 'cancel_requested']);
 const stages: Record<string, string> = { implement: '实现', review: '独立评审', repair: '修复' };
@@ -146,11 +146,11 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
               {requirements.length ? <div className="requirement-grid">{requirements.map((requirement) =>
                 <article className="panel" key={requirement.id}>
                   <div className="record-meta">
-                    <details><summary>技术详情</summary><code>{requirement.id}</code></details>
                     <span>{requirement.state === 'withdrawn' ? (error ? '上次确认已撤回' : '已撤回') : '已记录'} · v{requirement.version}</span>
                   </div>
                   <h2>{requirement.title}</h2><p className="preserve-lines">{requirement.body}</p>
                   <small className="muted">提交于 {time(requirement.created_at)}</small>
+                  <RunnerRequirementID id={requirement.id} inHistory />
                 </article>)}</div> : <div className="panel"><Empty title="尚未提交需求">本机提交的需求及中心回执会保存在这里。</Empty></div>}
             </section>
           </>}

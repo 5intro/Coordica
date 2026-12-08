@@ -44,6 +44,8 @@ main#main-content { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
 .runner-receipt p { margin: 0 0 4px; }
 .runner-receipt-id { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
 .runner-receipt-id code { overflow-wrap: anywhere; user-select: all; }
+.runner-submissions .runner-receipt-id { margin-top: 10px; }
+.runner-receipt-id details { min-width: 0; }
 .task-approval-evidence { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 10px; }
 .task-approval-evidence h3 { font-size: 15px; margin-bottom: 10px; }
 .task-approval-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; }
