@@ -15,9 +15,17 @@ export function PullRequestStatus({ candidate, client, refresh }: { candidate: C
   if (!pr) return null;
   const current = pr.head === candidate.commit;
   const url = safeGitHubURL(pr.url);
+  const landedReceipt = current && candidate.state === 'landed' && pr.state === 'merged' && Boolean(pr.merge_commit);
+  const ci = landedReceipt && pr.ci === 'pending' && !pr.checks?.length ? '合并回执未附检查结果' : ciLabel(pr.ci);
+  const review = landedReceipt && pr.review === 'pending' && !pr.reviews?.length ? '合并回执未附评审结论' : reviewLabel(pr.review);
   return <section className="detail-section" aria-label="GitHub 合并状态">
     <div className="subheading"><h3>{pr.number ? `PR #${pr.number}` : 'GitHub PR'}</h3>{url && <a href={url} target="_blank" rel="noreferrer">在 GitHub 查看</a>}</div>
-    <dl className="facts"><dt>PR</dt><dd>{({ open: '进行中', closed: '已关闭', merged: '已合并' }[pr.state] ?? '等待同步')}{!current && ' · 历史版本'}</dd><dt>CI</dt><dd>{ciLabel(pr.ci)}</dd><dt>GitHub 评审</dt><dd>{reviewLabel(pr.review)}</dd><dt>同步时间</dt><dd>{time(pr.synced_at)}</dd></dl>
+    <dl className="facts">
+      <dt>PR</dt><dd>{({ open: '进行中', closed: '已关闭', merged: '已合并' }[pr.state] ?? '等待同步')}{!current && ' · 历史版本'}</dd>
+      <dt>CI</dt><dd>{ci}</dd>
+      <dt>GitHub 评审</dt><dd>{review}</dd>
+      <dt>同步时间</dt><dd>{time(pr.synced_at)}</dd>
+    </dl>
     {pr.detail && <p className="hold preserve-lines">{pr.detail}</p>}
     {pr.number > 0 && !['landed', 'invalidated', 'cancelled', 'rejected'].includes(candidate.state) && <button className="secondary" disabled={action.busy} onClick={() => void action.execute(() => client.write<Candidate>(`/candidates/${encodeURIComponent(candidate.id)}/sync`, { expected_version: candidate.version }), '已请求同步 PR。')}>同步 PR 状态</button>}
     <Feedback {...action} />
