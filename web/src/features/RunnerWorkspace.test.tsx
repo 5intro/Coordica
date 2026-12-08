@@ -190,7 +190,7 @@ describe('local Runner workbench', () => {
     await waitFor(() => expect(title.value).toBe(''));
     expect(submit).toHaveBeenCalledTimes(2);
     expect(submit).toHaveBeenLastCalledWith({ title: '新增搜索', body: '按名称搜索' });
-    expect(screen.getByRole('status').textContent).toContain('等待形成获批任务');
+    expect(screen.getByRole('status').textContent).toContain('需求已提交到中心需求池');
     expect(within(screen.getByRole('region', { name: '本次提交回执' })).getByText('req_1')).toBeTruthy();
   });
 
@@ -224,12 +224,13 @@ describe('local Runner workbench', () => {
   it('keeps the exact POST receipt while history shows a later submission from the same node', async () => {
     const client = new LocalClient();
     const posted = { id: 'first', version: 1, title: '同题', body: '第一条', source_node_id: 'node_local', created_at: '2026-01-01T05:00:01Z' };
-    const later = { ...posted, id: 'second', body: '第二条', created_at: '2026-01-01T05:00:01.5Z' };
+    const later = { ...posted, id: 'second', state: 'withdrawn', body: '第二条', created_at: '2026-01-01T05:00:01.5Z' };
     vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, requirements: [later, posted] });
     const submit = vi.spyOn(client, 'submitRequirement').mockResolvedValue(posted);
     render(<RunnerWorkspace client={client} />);
     const latest = within(await screen.findByRole('region', { name: '最新本机提交记录' }));
     await latest.findByText(later.id);
+    expect(latest.getByText('已撤回。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /提交需求/ }));
     fireEvent.change(screen.getByLabelText('需求标题'), { target: { value: posted.title } });
     fireEvent.change(screen.getByLabelText('原始需求与成功条件'), { target: { value: posted.body } });
@@ -237,6 +238,17 @@ describe('local Runner workbench', () => {
     const receipt = within(await screen.findByRole('region', { name: '本次提交回执' }));
     expect(receipt.getByText(posted.id)).toBeTruthy();
     expect(receipt.queryByText(later.id)).toBeNull();
+    expect(receipt.queryByText('已撤回。')).toBeNull();
+    vi.mocked(client.snapshot).mockResolvedValue({ ...nodeSnapshot, requirements: [later, { ...posted, state: 'withdrawn', version: 2 }] });
+    fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
+    await receipt.findByText('已撤回。');
+    expect(screen.getByText('已撤回 · v2')).toBeTruthy();
+    expect(receipt.getByText(posted.id)).toBeTruthy();
+    vi.mocked(client.snapshot).mockRejectedValue(new Error('中心未连接'));
+    fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
+    await screen.findByText(/当前显示上次成功取得的状态/);
+    expect(receipt.getByText(posted.id)).toBeTruthy();
+    expect(receipt.queryByText('已撤回。')).toBeNull();
     expect(submit).toHaveBeenCalledTimes(1);
   });
 
