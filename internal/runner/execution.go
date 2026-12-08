@@ -49,12 +49,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			r.report("run.failed", assignment.Run.ID, completion.Detail)
 		}
 		if evidenceLog != nil {
-			evidenceLog.value("runner.completion", completion, true)
-			if logErr := evidenceLog.close(); logErr != nil {
-				if completion.Status != "stopped" {
-					completion.Status = "failed"
-				}
-				completion.Detail = r.safeText("local evidence persistence failed: " + shortDetail(logErr))
+			if logErr := r.closeRunEvidence(evidenceLog, &completion); logErr != nil {
 				r.report("evidence.failed", assignment.Run.ID, completion.Detail)
 			}
 		}

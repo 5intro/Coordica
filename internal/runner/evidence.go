@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"coordica/internal/agent"
+	"coordica/internal/domain"
 	"coordica/internal/localfile"
 )
 
@@ -77,6 +78,26 @@ func (e *evidence) close() error {
 	err := e.file.Sync()
 	return errors.Join(e.err, err, e.file.Close())
 }
+func (r *Runner) closeRunEvidence(log *evidence, completion *domain.CompleteRequest) error {
+	log.value("runner.completion", completion, true)
+	err := log.close()
+	if err == nil {
+		return nil
+	}
+	detail := "local evidence persistence failed: " + shortDetail(err)
+	switch completion.Status {
+	case domain.CompletionTerminalFailure:
+		// Keep the explicit no-replay outcome even when the separate
+		// diagnostics log cannot be persisted.
+		detail = completion.Detail + "; " + detail
+	case "stopped":
+	default:
+		completion.Status = "failed"
+	}
+	completion.Detail = r.safeText(detail)
+	return err
+}
+
 func boundedText(text string, limit int) (string, bool) {
 	text = strings.ToValidUTF8(text, "�")
 	if len(text) <= limit {
