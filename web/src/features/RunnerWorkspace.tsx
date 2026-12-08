@@ -27,10 +27,10 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
   const centerActivity = activeRuns.length ? `中心记录 ${activeRuns.length} 项执行或待确认活动` : '中心暂无进行中的执行记录';
   const requirements = snapshot?.requirements ?? [];
   const currentReceipt = page === 'requirements' && receipt?.source_node_id === node?.id ? receipt : undefined;
-  const snapshotRecord = error ? undefined : currentReceipt
-    ? requirements.find((item) => item.id === currentReceipt.id)
+  const snapshotRecord = currentReceipt
+    ? requirements.find((item) => item.id === currentReceipt.id && item.source_node_id === currentReceipt.source_node_id)
     : requirements[0];
-  const record = currentReceipt ?? snapshotRecord;
+  const record = currentReceipt ?? (error ? undefined : snapshotRecord);
   const recordLabel = currentReceipt ? '本次提交回执' : '最新本机提交记录';
   const confirmedID = currentReceipt?.id;
   useEffect(() => {
@@ -78,7 +78,7 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
           <section ref={receiptPanel} className="runner-receipt" aria-label={recordLabel}>
             {record ? <>
               <h2>{recordLabel}</h2>
-              <RunnerRequirementReceipt key={record.id} requirement={record} withdrawn={snapshotRecord?.state === 'withdrawn'} />
+              <RunnerRequirementReceipt key={record.id} requirement={record} centerRecord={snapshotRecord} refreshFailed={Boolean(error)} />
             </> : <p className="muted">{error ? '暂时无法读取最新本机提交记录。' : '尚无本机提交记录。'}</p>}
           </section>
           {snapshot.project_paused && <p className="hold">中心项目已暂停，新的执行等待中心恢复。</p>}
@@ -147,7 +147,7 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
                 <article className="panel" key={requirement.id}>
                   <div className="record-meta">
                     <details><summary>技术详情</summary><code>{requirement.id}</code></details>
-                    <span>{requirement.state === 'withdrawn' ? '已撤回' : '已记录'} · v{requirement.version}</span>
+                    <span>{requirement.state === 'withdrawn' ? (error ? '上次确认已撤回' : '已撤回') : '已记录'} · v{requirement.version}</span>
                   </div>
                   <h2>{requirement.title}</h2><p className="preserve-lines">{requirement.body}</p>
                   <small className="muted">提交于 {time(requirement.created_at)}</small>
