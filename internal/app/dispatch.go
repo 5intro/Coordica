@@ -2,9 +2,14 @@ package app
 
 import (
 	"context"
-	"coordica/internal/domain"
-	"coordica/internal/store"
 	"encoding/json"
+	"errors"
+	"fmt"
+
+	"coordica/internal/domain"
+	"coordica/internal/gitops"
+	"coordica/internal/process"
+	"coordica/internal/store"
 )
 
 // Claim resolves a Git baseline only when implementable work is waiting. Polling
@@ -16,7 +21,7 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 	if err := domain.ValidateCapabilities(req.Capabilities); err != nil {
 		return nil, err
 	}
-	needed := false
+	var readyTask *domain.Task
 	e := w.Service.DB.View(ctx, func(tx *store.Tx) error {
 		p, e := getProject(tx)
 		if e != nil {
@@ -83,7 +88,7 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 				if !dependenciesReady {
 					continue
 				}
-				needed = true
+				readyTask = &t
 				break
 			}
 		}
@@ -93,13 +98,31 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 		return nil, e
 	}
 	var base string
-	if needed {
+	if readyTask != nil {
 		base, e = w.Base(ctx)
 		if e != nil {
-			return nil, e
+			return nil, claimCloneDiagnostic(e, a.NodeID, *readyTask)
 		}
 	}
 	// The transactional use case independently revalidates all authority. The
 	// preceding read is an I/O optimization, never a reservation or permission.
 	return w.Service.Claim(ctx, a, key, req, base)
+}
+
+func claimCloneDiagnostic(err error, nodeID string, readyTask domain.Task) error {
+	var gitFailure *gitops.Error
+	if !errors.As(err, &gitFailure) || gitFailure.Op != "clone" || gitFailure.ExitCode <= 0 || !errors.Is(err, gitops.ErrGit) ||
+		errors.Is(err, process.ErrTreeNotStopped) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return err
+	}
+	// The clone returned before the claim transaction for this attempt. A
+	// prior request with a lost response may have already obtained a Run.
+	message := fmt.Sprintf("中心未能克隆执行仓库。本次请求未新建 Run。请联系 Owner 核对中心配置的 Git 仓库和目标分支。节点 %s。", nodeID)
+	if readyTask.CodexPilotNodeID == nodeID {
+		message += fmt.Sprintf("待核对任务 %s。", readyTask.ID)
+	}
+	// Keep the preflight task ID in the Center log for unpinned work.
+	// Do not forward the Git error, whose stderr may contain private paths.
+	return fmt.Errorf("claim repository clone (preflight task %s): %w", readyTask.ID,
+		domain.Fail("claim_repository_unavailable", message))
 }
