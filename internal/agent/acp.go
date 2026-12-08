@@ -9,6 +9,10 @@ import (
 	"time"
 )
 
+// ErrDSHPromptRejected identifies an explicit error reply to the active DSH prompt.
+// The caller must still verify process shutdown independently.
+var ErrDSHPromptRejected = errors.New("DSH rejected the ACP prompt")
+
 // One shared ACP driver owns the session state machine. Optional resume,
 // close, authentication and review modes are negotiated, not brand guesses.
 func executeACP(ctx context.Context, def Definition, req Request, onEvent func(Event)) (Result, error) {
@@ -57,7 +61,7 @@ func executeACP(ctx context.Context, def Definition, req Request, onEvent func(E
 	}()
 	canLoad, canResume, canClose := false, false, false
 	calls := map[string]acpMetadata{}
-	promptStarted := false
+	promptStarted, promptRejected := false, false
 	outputBytes := 0
 	diagnosticLines, diagnosticBytes := 0, 0
 	cancelRun := func() {
@@ -152,15 +156,20 @@ func executeACP(ctx context.Context, def Definition, req Request, onEvent func(E
 			if !ok {
 				status, waitErr := s.Wait()
 				result.ExitCode, result.TreeStopped = status.ExitCode, status.TreeStopped
-				if cancelled {
+				if cancelled || (promptRejected && ctx.Err() != nil) {
 					return result, errors.Join(ctx.Err(), waitErr, protocolErr)
+				}
+				if promptRejected {
+					// The supervisor's stop after the reply is cleanup, not a
+					// cancelled turn. Preserve any independent cleanup error.
+					return result, errors.Join(ErrDSHPromptRejected, protocolErr, withoutControlledCancellation(waitErr))
 				}
 				if !complete || result.SessionID == "" {
 					protocolErr = errors.Join(protocolErr, ErrProtocol)
 				}
 				return result, errors.Join(rpcFinished(status, waitErr, teardown), protocolErr)
 			}
-			if output.Stream != "stdout" {
+			if output.Stream != "stdout" || promptRejected {
 				continue
 			}
 			if !json.Valid(output.Line) {
@@ -281,6 +290,18 @@ func executeACP(ctx context.Context, def Definition, req Request, onEvent func(E
 				continue
 			}
 			if len(message.Error) > 0 && string(message.Error) != "null" {
+				if def.ID == "dsh" && req.Role == "implement" && pendingMethod == "session/prompt" &&
+					!complete && protocolErr == nil && len(message.Result) == 0 {
+					var rejection struct {
+						Code    *int    `json:"code"`
+						Message *string `json:"message"`
+					}
+					promptRejected = json.Unmarshal(message.Error, &rejection) == nil &&
+						rejection.Code != nil && rejection.Message != nil
+					if promptRejected {
+						cancelInput = nil
+					}
+				}
 				protocolErr = rpcError(message.Error)
 				s.Stop()
 				continue

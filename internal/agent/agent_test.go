@@ -245,6 +245,21 @@ func fakeACP() {
 				respond(map[string]string{"stopReason": "refusal"})
 				continue
 			}
+			switch scenario {
+			case "prompt-error", "prompt-error-wrong-id", "prompt-error-with-result", "prompt-error-malformed":
+				reply := map[string]any{"jsonrpc": "2.0", "id": msg.ID,
+					"error": map[string]any{"code": -32603, "message": "synthetic prompt failure"}}
+				switch scenario {
+				case "prompt-error-wrong-id":
+					reply["id"] = 9999
+				case "prompt-error-with-result":
+					reply["result"] = map[string]string{"stopReason": "end_turn"}
+				case "prompt-error-malformed":
+					reply["error"] = map[string]any{"message": "synthetic prompt failure"}
+				}
+				printJSON(reply)
+				continue
+			}
 			if scenario == "cancel" {
 				continue
 			}

@@ -536,10 +536,11 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 			t.HoldReason = "offline"
 		}
 		if !valid || req.Status == "stopped" {
-			// A native scope/block stop is not an offline retry. If its receipt
-			// was unavailable, preserve finite spend and hold for inspection.
-			// This flag creates no scope request, approval, or stop proof.
-			if req.IntentStatus != "" && t.State != "cancelled" && (t.HoldReason == "" || t.HoldReason == "offline") {
+			// An explicit native disposition needs Owner attention even if
+			// authority expired or a stop receipt is missing. Preserve stronger
+			// holds and require independent evidence of process shutdown.
+			noReplay := req.IntentStatus != "" || req.Status == domain.CompletionTerminalFailure
+			if noReplay && t.State != "cancelled" && (t.HoldReason == "" || t.HoldReason == "offline") {
 				t.HoldReason = "human_decision"
 			}
 			if _, e = s.recoverStopped(tx, p, &t, r); e != nil {

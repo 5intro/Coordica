@@ -264,6 +264,9 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		err = errors.Join(err, persistErr)
 	}
 	if err != nil {
+		if assignment.Run.Kind == "implement" && ctx.Err() == nil && errors.Is(err, agent.ErrDSHPromptRejected) {
+			completion.Status = domain.CompletionTerminalFailure
+		}
 		if assignment.Run.Kind == "review" && persistErr == nil && errors.Is(err, agent.ErrProtocol) {
 			err = r.reviewProtocolFailure(ctx, record.WorkDir, base, result, &completion, err)
 		}
