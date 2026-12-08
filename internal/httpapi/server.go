@@ -699,6 +699,8 @@ func respond(w http.ResponseWriter, value any, err error) {
 				status = 400
 			case "not_found":
 				status = 404
+			case "claim_repository_unavailable":
+				status = 500
 			default:
 				status = 409
 			}
