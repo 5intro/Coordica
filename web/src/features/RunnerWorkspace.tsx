@@ -27,7 +27,10 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
   const centerActivity = activeRuns.length ? `中心记录 ${activeRuns.length} 项执行或待确认活动` : '中心暂无进行中的执行记录';
   const requirements = snapshot?.requirements ?? [];
   const currentReceipt = page === 'requirements' && receipt?.source_node_id === node?.id ? receipt : undefined;
-  const record = currentReceipt ?? (error ? undefined : requirements[0]);
+  const snapshotRecord = error ? undefined : currentReceipt
+    ? requirements.find((item) => item.id === currentReceipt.id)
+    : requirements[0];
+  const record = currentReceipt ?? snapshotRecord;
   const recordLabel = currentReceipt ? '本次提交回执' : '最新本机提交记录';
   const confirmedID = currentReceipt?.id;
   useEffect(() => {
@@ -47,7 +50,7 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
         throw new Error('无法核对本机提交回执，请先查看本机提交记录。');
       }
       setReceipt({ id: result.id, title: result.title, created_at: result.created_at, source_node_id: result.source_node_id });
-    }, '需求已提交到中心需求池，等待形成获批任务。')) form.reset();
+    }, '需求已提交到中心需求池。')) form.reset();
   }
 
   return <div className="workspace runner-workspace">
@@ -75,7 +78,7 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
           <section ref={receiptPanel} className="runner-receipt" aria-label={recordLabel}>
             {record ? <>
               <h2>{recordLabel}</h2>
-              <RunnerRequirementReceipt key={record.id} requirement={record} />
+              <RunnerRequirementReceipt key={record.id} requirement={record} withdrawn={snapshotRecord?.state === 'withdrawn'} />
             </> : <p className="muted">{error ? '暂时无法读取最新本机提交记录。' : '尚无本机提交记录。'}</p>}
           </section>
           {snapshot.project_paused && <p className="hold">中心项目已暂停，新的执行等待中心恢复。</p>}
@@ -129,8 +132,27 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
             </section>
           </> : <>
             <SectionTitle title="向中心提交需求" />
-            <form className="panel form-stack runner-requirement-form" onSubmit={submit}><Field label="需求标题"><input name="title" required maxLength={200} /></Field><Field label="原始需求与成功条件"><textarea name="body" required rows={6} /></Field><div className="form-footer"><small>提交会保留本机来源。需求记录完成后，中心仍按授权、预算和门禁规则推进开发。</small><button className="primary" disabled={action.busy || !snapshot.project_name}>提交到中心</button></div>{!snapshot.project_name && <p className="muted">中心尚未创建项目，请先在中心电脑完成项目设置。</p>}</form>
-            <section className="runner-submissions"><div className="subheading"><h2>本机提交记录</h2><span className="count">{requirements.length} 项</span></div>{requirements.length ? <div className="requirement-grid">{requirements.map((requirement) => <article className="panel" key={requirement.id}><div className="record-meta"><details><summary>技术详情</summary><code>{requirement.id}</code></details><span>已记录 · v{requirement.version}</span></div><h2>{requirement.title}</h2><p className="preserve-lines">{requirement.body}</p><small className="muted">提交于 {time(requirement.created_at)}</small></article>)}</div> : <div className="panel"><Empty title="尚未提交需求">本机提交的需求及中心回执会保存在这里。</Empty></div>}</section>
+            <form className="panel form-stack runner-requirement-form" onSubmit={submit}>
+              <Field label="需求标题"><input name="title" required maxLength={200} /></Field>
+              <Field label="原始需求与成功条件"><textarea name="body" required rows={6} /></Field>
+              <div className="form-footer">
+                <small>提交后可在下方「本机提交记录」查看。由 Owner 在中心需求池核对需求，决定是否创建和批准任务。</small>
+                <button className="primary" disabled={action.busy || !snapshot.project_name}>提交到中心</button>
+              </div>
+              {!snapshot.project_name && <p className="muted">中心尚未创建项目，请先在中心电脑完成项目设置。</p>}
+            </form>
+            <section className="runner-submissions">
+              <div className="subheading"><h2>本机提交记录</h2><span className="count">{requirements.length} 项</span></div>
+              {requirements.length ? <div className="requirement-grid">{requirements.map((requirement) =>
+                <article className="panel" key={requirement.id}>
+                  <div className="record-meta">
+                    <details><summary>技术详情</summary><code>{requirement.id}</code></details>
+                    <span>{requirement.state === 'withdrawn' ? '已撤回' : '已记录'} · v{requirement.version}</span>
+                  </div>
+                  <h2>{requirement.title}</h2><p className="preserve-lines">{requirement.body}</p>
+                  <small className="muted">提交于 {time(requirement.created_at)}</small>
+                </article>)}</div> : <div className="panel"><Empty title="尚未提交需求">本机提交的需求及中心回执会保存在这里。</Empty></div>}
+            </section>
           </>}
         </>}
         <footer className="workbench-footer"><span>Coordica · 本机Runner</span></footer>

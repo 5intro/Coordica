@@ -2,7 +2,9 @@ import { useState } from 'react';
 import type { Requirement } from '../api.generated';
 import { Feedback, time } from '../components/ui';
 
-export function RunnerRequirementReceipt({ requirement }: { requirement: Pick<Requirement, 'id' | 'title' | 'created_at'> }) {
+type Props = { requirement: Pick<Requirement, 'id' | 'title' | 'created_at'>; withdrawn: boolean };
+
+export function RunnerRequirementReceipt({ requirement, withdrawn }: Props) {
   const [copy, setCopy] = useState<'copied' | 'failed'>();
 
   async function copyID() {
@@ -16,6 +18,7 @@ export function RunnerRequirementReceipt({ requirement }: { requirement: Pick<Re
 
   return <>
     <p>{requirement.title} <small className="muted">· 已记录 {time(requirement.created_at)}</small></p>
+    {withdrawn && <p><strong>已撤回。</strong>无需重新提交。可把原需求 ID 提供给 Owner，在中心需求池的「版本历史」核对原因。</p>}
     <div className="runner-receipt-id">
       <code>{requirement.id}</code>
       <button type="button" className="secondary" onClick={() => void copyID()}>复制需求 ID</button>
