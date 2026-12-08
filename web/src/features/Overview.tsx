@@ -12,7 +12,7 @@ import type { Page } from '../App';
 import { Status, duration, time } from '../components/ui';
 import { blockRecords, currentWork, protectedCandidate } from './management';
 import './overview.css';
-import { awaitingFirstClaim, completedTask, taskDisplayState, terminalTask } from './taskState';
+import { awaitingFirstClaim, completedTask, firstClaimLabel, taskDisplayState, terminalTask } from './taskState';
 import { platformLabel } from '../components/ui';
 
 type Entry = { id: string; title: string; detail: string; status: ReactNode; page: Page; target: string };
@@ -27,7 +27,7 @@ function taskRowDetail(task: Task, snapshot: Snapshot, run?: Run): string {
     const node = snapshot.nodes?.find((item) => item.id === run.node_id);
     return `执行主机：${node?.name ?? '主机未命名'}`;
   }
-  if (awaitingFirstClaim(task) && !snapshot.runs?.some((item) => item.task_id === task.id)) return '已批准，尚未领取';
+  if (awaitingFirstClaim(task) && !snapshot.runs?.some((item) => item.task_id === task.id)) return firstClaimLabel(task, snapshot.nodes);
   if (task.state !== 'awaiting_integration') return '尚未分配运行实例';
 
   const candidate = snapshot.candidates?.find((item) => item.id === task.current_candidate_id && item.task_id === task.id);
