@@ -361,6 +361,11 @@ type HeartbeatResponse struct {
 	Reason     string    `json:"reason"`
 	LeaseUntil time.Time `json:"lease_until"`
 }
+
+// CompletionTerminalFailure records an explicit execution failure for Owner
+// intervention. Neither automatic repair nor automatic retry is authorized.
+const CompletionTerminalFailure = "terminal_failure"
+
 type CompleteRequest struct {
 	Generation     int64  `json:"generation"`
 	ElapsedSeconds int64  `json:"elapsed_seconds"`

@@ -49,12 +49,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			r.report("run.failed", assignment.Run.ID, completion.Detail)
 		}
 		if evidenceLog != nil {
-			evidenceLog.value("runner.completion", completion, true)
-			if logErr := evidenceLog.close(); logErr != nil {
-				if completion.Status != "stopped" {
-					completion.Status = "failed"
-				}
-				completion.Detail = r.safeText("local evidence persistence failed: " + shortDetail(logErr))
+			if logErr := r.closeRunEvidence(evidenceLog, &completion); logErr != nil {
 				r.report("evidence.failed", assignment.Run.ID, completion.Detail)
 			}
 		}
@@ -264,6 +259,9 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		err = errors.Join(err, persistErr)
 	}
 	if err != nil {
+		if assignment.Run.Kind == "implement" && ctx.Err() == nil && errors.Is(err, agent.ErrDSHPromptRejected) {
+			completion.Status = domain.CompletionTerminalFailure
+		}
 		if assignment.Run.Kind == "review" && persistErr == nil && errors.Is(err, agent.ErrProtocol) {
 			err = r.reviewProtocolFailure(ctx, record.WorkDir, base, result, &completion, err)
 		}
