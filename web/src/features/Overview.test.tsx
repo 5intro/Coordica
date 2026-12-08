@@ -111,6 +111,9 @@ describe('Overview factual work lists', () => {
     const view = render(rows(first));
     const pool = within(screen.getByRole('region', { name: '任务池' }));
     expect(pool.getByText('已批准，尚未领取')).toBeTruthy();
+    const pinned = { ...first, tool: 'codex', codex_pilot_node_id: nodeSnapshot.node.id };
+    view.rerender(<Overview snapshot={{ ...centerSnapshot, nodes: [nodeSnapshot.node], tasks: [pinned], runs: [] }} navigate={vi.fn()} />);
+    expect(pool.getByText(`等待指定节点 ${nodeSnapshot.node.name} 领取`)).toBeTruthy();
 
     view.rerender(rows(delivered, [{ ...candidate, state: 'accepted', commit: '' }]));
     expect(pool.getByText('等待构建候选')).toBeTruthy();

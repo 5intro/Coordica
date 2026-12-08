@@ -1,4 +1,4 @@
-import type { Run, Task } from '../api.generated';
+import type { Node, Run, Task } from '../api.generated';
 
 // Verification completes without creating or integrating a code candidate.
 export const completedTask = (state: string) => ['integrated', 'verified'].includes(state);
@@ -6,6 +6,13 @@ export const terminalTask = (state: string) => completedTask(state) || state ===
 
 export const awaitingFirstClaim = (task: Task) => task.state === 'ready' && task.approved_version > 0 &&
   task.generation === 0 && !task.current_run_id && !task.current_candidate_id;
+
+export function firstClaimLabel(task: Task, nodes: readonly Node[] | null): string {
+  const id = task.codex_pilot_node_id;
+  if (task.hold_reason || task.tool !== 'codex' || !id) return '已批准，尚未领取';
+  const name = nodes?.find((node) => node.id === id)?.name || id;
+  return `等待指定节点 ${name} 领取`;
+}
 
 // After a stopped pilot releases current_run_id, its claim generation still identifies the assignment.
 // An absent or ambiguous receipt cannot establish the state of its process.

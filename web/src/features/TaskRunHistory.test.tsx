@@ -18,6 +18,14 @@ it('shows a first claim as pending only for an approved task with no assignment 
   const view = render(<TaskRunHistory {...props} />);
   expect(screen.getByText(/已批准，尚未领取/)).toBeTruthy();
   expect(view.container.querySelector('time')?.dateTime).toBe(approval.time);
+  const pinned = { ...task, tool: 'codex', codex_pilot_node_id: nodeSnapshot.node.id };
+  view.rerender(<TaskRunHistory {...props} task={pinned} />);
+  expect(screen.getByText(new RegExp(`等待指定节点 ${nodeSnapshot.node.name} 领取`))).toBeTruthy();
+  view.rerender(<TaskRunHistory {...props} task={pinned} snapshot={{ ...props.snapshot, nodes: [] }} />);
+  expect(screen.getByText(new RegExp(`等待指定节点 ${pinned.codex_pilot_node_id} 领取`))).toBeTruthy();
+  view.rerender(<TaskRunHistory {...props} task={{ ...pinned, hold_reason: 'paused' }} />);
+  expect(screen.getByText(/已批准，尚未领取/)).toBeTruthy();
+  expect(screen.queryByText(/等待指定节点/)).toBeNull();
   view.rerender(<TaskRunHistory {...props} task={{ ...task, generation: 1 }} />);
   expect(screen.queryByText(/尚未领取/)).toBeNull();
 });
