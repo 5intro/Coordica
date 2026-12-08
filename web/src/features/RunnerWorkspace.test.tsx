@@ -225,7 +225,7 @@ describe('local Runner workbench', () => {
     const client = new LocalClient();
     const posted = { id: 'first', version: 1, title: '同题', body: '第一条', source_node_id: 'node_local', created_at: '2026-01-01T05:00:01Z' };
     const later = { ...posted, id: 'second', state: 'withdrawn', body: '第二条', created_at: '2026-01-01T05:00:01.5Z' };
-    vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, requirements: [later, posted] });
+    const read = vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, requirements: [later] });
     const submit = vi.spyOn(client, 'submitRequirement').mockResolvedValue(posted);
     render(<RunnerWorkspace client={client} />);
     const latest = within(await screen.findByRole('region', { name: '最新本机提交记录' }));
@@ -239,16 +239,35 @@ describe('local Runner workbench', () => {
     expect(receipt.getByText(posted.id)).toBeTruthy();
     expect(receipt.queryByText(later.id)).toBeNull();
     expect(receipt.queryByText('已撤回。')).toBeNull();
-    vi.mocked(client.snapshot).mockResolvedValue({ ...nodeSnapshot, requirements: [later, { ...posted, state: 'withdrawn', version: 2 }] });
-    fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
+    const unknown = '尚未核实中心对这条需求的最新处置。';
+    expect(receipt.getByText(unknown)).toBeTruthy();
+    const withdrawn = { ...nodeSnapshot, requirements: [later, { ...posted, state: 'withdrawn', version: 2 }] };
+    const refresh = () => fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
+    read.mockResolvedValue(withdrawn);
+    refresh();
     await receipt.findByText('已撤回。');
     expect(screen.getByText('已撤回 · v2')).toBeTruthy();
     expect(receipt.getByText(posted.id)).toBeTruthy();
-    vi.mocked(client.snapshot).mockRejectedValue(new Error('中心未连接'));
-    fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
-    await screen.findByText(/当前显示上次成功取得的状态/);
+    read.mockRejectedValue(new Error('中心未连接'));
+    refresh();
+    await receipt.findByText('上次确认已撤回，当前无法刷新。');
+    expect(screen.getByText('上次确认已撤回 · v2')).toBeTruthy();
     expect(receipt.getByText(posted.id)).toBeTruthy();
     expect(receipt.queryByText('已撤回。')).toBeNull();
+    read.mockResolvedValue(withdrawn);
+    refresh();
+    await receipt.findByText('已撤回。');
+
+    // A newer authoritative read omits the POST's ID. A later outage cannot revive its old disposition.
+    read.mockResolvedValue({ ...nodeSnapshot, requirements: [later] });
+    refresh();
+    await receipt.findByText(unknown);
+    read.mockRejectedValue(new Error('中心未连接'));
+    refresh();
+    await screen.findByText(/当前显示上次成功取得的状态/);
+    expect(receipt.getByText(unknown)).toBeTruthy();
+    expect(receipt.queryByText(/已撤回/)).toBeNull();
+    expect(receipt.getByText(posted.id)).toBeTruthy();
     expect(submit).toHaveBeenCalledTimes(1);
   });
 

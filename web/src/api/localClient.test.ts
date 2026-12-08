@@ -34,10 +34,11 @@ describe('local Runner client', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects another node’s work instead of displaying an expanded center snapshot', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...nodeSnapshot,
-      runs: [localRun, { ...localRun, id: 'run_other', node_id: 'node_other' }],
-    }))));
+  it.each([
+    { runs: [localRun, { ...localRun, id: 'run_other', node_id: 'node_other' }] },
+    { requirements: [{ id: 'req_local', source_node_id: 'node_other', state: 'withdrawn', created_at: '' }] },
+  ])('rejects another node’s work instead of displaying an expanded center snapshot', async (foreignRecords) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...nodeSnapshot, ...foreignRecords }))));
     await expect(new LocalClient().snapshot()).rejects.toThrow('不属于此节点');
   });
 
