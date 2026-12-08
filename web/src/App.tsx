@@ -105,7 +105,9 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
                 {page === 'overview' && <Overview snapshot={snapshot} snapshotStale={Boolean(error)} navigate={navigate}
                   onNewRequirement={() => { setRequirementNotice(''); setComposer(true); }} />}
                 {visited.has('requirements') && <div hidden={page !== 'requirements'}><Requirements runs={snapshot.runs ?? []} nodes={snapshot.nodes ?? []} requirements={snapshot.requirements ?? []} tasks={snapshot.tasks ?? []} navigate={navigate} client={client} refresh={refresh} /></div>}
-                {visited.has('tasks') && <div hidden={page !== 'tasks'}><Tasks snapshot={snapshot} client={client} refresh={refresh} /></div>}
+                {visited.has('tasks') && <div hidden={page !== 'tasks'}>
+                  <Tasks snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} />
+                </div>}
                 {visited.has('blocks') && <div hidden={page !== 'blocks'}><Blocks snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} /></div>}
                 {page === 'agents' && <Agents snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} />}
                 {page === 'runs' && <Runs snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
