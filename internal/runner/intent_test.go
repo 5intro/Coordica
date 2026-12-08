@@ -91,7 +91,10 @@ func (f *intentFixture) perform(ctx context.Context) {
 func TestNativeScopeIntentStopsAndAutomaticallyExtendsOriginalTask(t *testing.T) {
 	f := newIntentFixture(t)
 	f.r.execute = func(_ context.Context, req agent.Request, _ func(agent.Event)) (agent.Result, error) {
-		b, err := os.ReadFile(req.OutputSchemaPath)
+		if req.OutputSchemaPath != filepath.Join("..", "execution.schema.json") {
+			t.Fatalf("expected the schema beside the run workspace, got %q", req.OutputSchemaPath)
+		}
+		b, err := os.ReadFile(filepath.Join(req.WorkDir, req.OutputSchemaPath))
 		if err != nil || !bytes.Equal(b, executionOutputSchema) || !strings.Contains(req.Prompt, nativeIntentPrompt) || strings.Contains(req.Prompt, f.r.config.Token) {
 			t.Fatal("native schema/prompt boundary lost", err)
 		}
@@ -302,6 +305,7 @@ func TestNativeJSONLExecutorCarriesSchemaAndScopeIntentThroughRealStoppedProcess
 		t.Skip("Unix native-protocol CLI fixture")
 	}
 	f := newIntentFixture(t)
+	f.record.WorkDir = filepath.Join(f.r.config.DataDir, "Coordica (pilot)", "workspace")
 	cli := filepath.Join(t.TempDir(), "fixture-codex")
 	event, err := json.Marshal(map[string]any{"type": "item.completed", "item": map[string]string{"type": "agent_message", "text": scopeIntentText()}})
 	if err != nil {
@@ -318,7 +322,7 @@ for arg in "$@"; do
   if [ "$arg" = '--ignore-user-config' ]; then isolated=1; fi
   previous="$arg"
 done
-if [ ! -r "$schema" ] || [ "$model$isolated" != '11' ]; then exit 42; fi
+if [ "$schema" != '../execution.schema.json' ] || [ ! -r "$schema" ] || [ "$model$isolated" != '11' ]; then exit 42; fi
 cat >/dev/null
 printf '%s\n' '{"type":"thread.started","thread_id":"native-jsonl-fixture"}'
 printf '%s\n' '` + string(event) + `'
