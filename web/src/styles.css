@@ -390,3 +390,18 @@ pre { font: 11px/1.8 'SF Mono', 'Consolas', monospace; white-space: pre-wrap; ov
   .management-layout > .table-scroll tr, .management-layout > .panel > .table-scroll tr { border-bottom: 1px solid var(--border); padding: 8px 0; }
   .management-layout > .table-scroll td, .management-layout > .panel > .table-scroll td { padding: 4px 8px; border: 0; }
 }
+
+@media (max-width: 680px) {
+  .owner-run-history table { min-width: 0; }
+  .owner-run-history :is(table, tbody) { display: block; }
+  .owner-run-history thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .owner-run-history tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    border-top: 1px solid var(--border);
+    padding: 12px;
+  }
+  .owner-run-history td { display: block; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+  .owner-run-history td:first-child, .owner-run-history td:last-child { grid-column: 1 / -1; }
+}
