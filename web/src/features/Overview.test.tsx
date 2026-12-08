@@ -131,6 +131,73 @@ describe('Overview factual work lists', () => {
     expect(pool.queryByText('候选已提交，待独立评审结论')).toBeNull();
   });
 
+  it('keeps the original requirement source separate from the designated executor in the preview', () => {
+    const source = { ...nodeSnapshot.node, id: 'submitter', name: '提单演示机' };
+    const executor = { ...nodeSnapshot.node, id: 'executor', name: '指定执行机', last_seen: '2020-01-01T00:00:00Z' };
+    const requirement = { id: 'req', version: 1, title: '原始需求', body: '使用原提单内容', source_node_id: source.id, created_at: '' };
+    const task = { ...localTask, state: 'ready', tool: 'codex', codex_pilot_node_id: executor.id, generation: 0,
+      current_run_id: '', requirement_ids: [requirement.id] };
+    const snapshot = { ...centerSnapshot, nodes: [source, executor], requirements: [requirement], tasks: [task] };
+    const navigate = vi.fn();
+    const view = render(<Overview snapshot={snapshot} navigate={navigate}/>);
+    const requirementPool = within(screen.getByRole('region', { name: '需求池' }));
+    fireEvent.click(requirementPool.getByRole('button', { name: /原始需求/ }));
+    const origin = within(screen.getByRole('dialog', { name: requirement.title }));
+    expect(origin.getByText(requirement.body)).toBeTruthy();
+    expect(origin.getByText(source.name)).toBeTruthy();
+    expect(origin.queryByText(executor.name)).toBeNull();
+    fireEvent.click(origin.getByRole('tab', { name: '关联 1' }));
+    fireEvent.click(origin.getByRole('button', { name: new RegExp(task.title) }));
+    const panel = within(screen.getByRole('dialog', { name: task.title }));
+    expect(panel.getByText('提交需求的节点').nextElementSibling?.textContent).toBe(source.name);
+    expect(panel.getByText('指定执行节点').nextElementSibling?.textContent).toBe(executor.name);
+    expect(panel.getByText('尚未领取')).toBeTruthy();
+    expect(panel.queryByText(/在线/)).toBeNull();
+
+    const renamed = { ...executor, name: '同一执行机改名' };
+    view.rerender(<Overview snapshot={{ ...snapshot, nodes: [source, renamed] }} navigate={navigate} snapshotStale />);
+    expect(panel.queryByText(executor.name)).toBeNull();
+    expect(panel.getByText('指定执行节点').nextElementSibling?.textContent).toBe(renamed.name);
+    expect(panel.getByText('中心状态未刷新，领取状态待核对')).toBeTruthy();
+    expect(panel.queryByText('尚未领取')).toBeNull();
+    view.rerender(<Overview snapshot={{ ...snapshot, nodes: [source] }} navigate={navigate} />);
+    expect(panel.getByText('指定执行节点').nextElementSibling?.textContent).toBe('节点名称暂缺（executor）');
+    expect(panel.getByText('提交需求的节点').nextElementSibling?.textContent).toBe(source.name);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('reports a normal claim without pinning it and leaves mismatched or unavailable claim evidence unknown', () => {
+    const runner = { ...nodeSnapshot.node, name: '普通领取主机' };
+    const task = { ...localTask, tool: 'codex' };
+    const run = { ...localRun, tool: task.tool };
+    const snapshot = { ...centerSnapshot, nodes: [runner], tasks: [task], runs: [run] };
+    const props = { navigate: vi.fn() };
+    const view = render(<Overview snapshot={snapshot} {...props}/>);
+    fireEvent.click(within(screen.getByRole('region', { name: '任务池' })).getByRole('button', { name: new RegExp(task.title) }));
+    const panel = within(screen.getByRole('dialog', { name: task.title }));
+    expect(panel.getByText('指定执行节点').nextElementSibling?.textContent).toBe('未指定');
+    expect(panel.getByText(`已领取 · ${runner.name}`)).toBeTruthy();
+    expect(panel.queryByText('尚未领取')).toBeNull();
+
+    for (const evidence of [null, [{ ...run, task_id: 'other' }], [{ ...run, id: 'old-run' }],
+      [{ ...run, generation: 0 }], [{ ...run, authorization_version: 2 }], [{ ...run, kind: 'review' }]]) {
+      view.rerender(<Overview snapshot={{ ...snapshot, runs: evidence }} {...props}/>);
+      expect(panel.getByText('领取状态待核对')).toBeTruthy();
+      expect(panel.queryByText(/已领取|尚未领取/)).toBeNull();
+    }
+    const designated = { ...task, codex_pilot_node_id: 'different-node' };
+    view.rerender(<Overview snapshot={{ ...snapshot, tasks: [designated] }} {...props}/>);
+    expect(panel.getByText('领取状态待核对')).toBeTruthy();
+    expect(panel.getByText('指定执行节点').nextElementSibling?.textContent).toBe('节点名称暂缺（different-node）');
+    expect(panel.queryByText(runner.name)).toBeNull();
+    const waiting = { ...task, state: 'ready', generation: 0, current_run_id: '' };
+    view.rerender(<Overview snapshot={{ ...snapshot, tasks: [waiting] }} {...props}/>);
+    expect(panel.getByText('领取状态待核对')).toBeTruthy();
+    expect(panel.queryByText('尚未领取')).toBeNull();
+    view.rerender(<Overview snapshot={{ ...snapshot, tasks: [waiting], runs: [] }} {...props}/>);
+    expect(panel.getByText('尚未领取')).toBeTruthy();
+  });
+
   it('distinguishes prechecks from Agent review and only requests protected approval when ready', () => {
     const snapshot: Snapshot = { ...centerSnapshot, tasks: [{ ...localTask, state: 'awaiting_integration', current_candidate_id: candidate.id }], candidates: [{ ...candidate, protected: true, state: 'prechecking' }] };
     const view = render(<Overview snapshot={snapshot} navigate={vi.fn()} />);

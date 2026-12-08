@@ -12,7 +12,7 @@ import type { Page } from '../App';
 import { Status, duration, time } from '../components/ui';
 import { blockRecords, currentWork, protectedCandidate } from './management';
 import './overview.css';
-import { awaitingFirstClaim, completedTask, firstClaimLabel, taskDisplayState, terminalTask } from './taskState';
+import { awaitingFirstClaimInSnapshot, completedTask, currentTaskRun, firstClaimLabel, taskDisplayState, terminalTask } from './taskState';
 import { platformLabel } from '../components/ui';
 
 type Entry = { id: string; title: string; detail: string; status: ReactNode; page: Page; target: string };
@@ -21,14 +21,18 @@ const candidateLabels: Record<string, string> = {
 };
 const roles: Record<string, string> = { implement: '开发', review: '独立审查', repair: '修复', verification: '测试验证' };
 
-function taskRowDetail(task: Task, snapshot: Snapshot, run?: Run): string {
+function taskRowDetail(task: Task, snapshot: Snapshot, snapshotStale: boolean, run?: Run): string {
   if (task.hold_reason) return `阻断原因：${reasonLabel(task.hold_reason)}`;
-  if (run) {
+  if (run && !snapshotStale) {
     const node = snapshot.nodes?.find((item) => item.id === run.node_id);
     return `执行主机：${node?.name ?? '主机未命名'}`;
   }
-  if (awaitingFirstClaim(task) && !snapshot.runs?.some((item) => item.task_id === task.id)) return firstClaimLabel(task, snapshot.nodes);
-  if (task.state !== 'awaiting_integration') return '尚未分配运行实例';
+  if (awaitingFirstClaimInSnapshot(task, snapshot.runs)) {
+    return snapshotStale ? '领取状态待核对' : firstClaimLabel(task, snapshot.nodes);
+  }
+  if (task.state !== 'awaiting_integration') {
+    return task.current_run_id || task.state === 'ready' ? '运行详情待核对' : '尚未分配运行实例';
+  }
 
   const candidate = snapshot.candidates?.find((item) => item.id === task.current_candidate_id && item.task_id === task.id);
   if (!candidate) return '当前候选详情待核对';
@@ -42,7 +46,9 @@ function taskRowDetail(task: Task, snapshot: Snapshot, run?: Run): string {
   return `当前候选 · ${stateLabel(candidate.state)}`;
 }
 
-export function Overview({ snapshot, navigate, onNewRequirement }: { snapshot: Snapshot; navigate: (page: Page, id?: string) => void; onNewRequirement?: () => void }) {
+type Props = { snapshot: Snapshot; snapshotStale?: boolean; navigate: (page: Page, id?: string) => void; onNewRequirement?: () => void };
+
+export function Overview({ snapshot, snapshotStale = false, navigate, onNewRequirement }: Props) {
   const [selection, setSelection] = useState<WorkTarget[]>([]);
   const [showTodos, setShowTodos] = useState(false);
   function inspect(page: Page, id: string) {
@@ -64,9 +70,9 @@ export function Overview({ snapshot, navigate, onNewRequirement }: { snapshot: S
   const pools: { title: string; page: Page; entries: Entry[]; empty: string }[] = [
     { title: '需求池', page: 'requirements', empty: '暂无活动需求', entries: requirements.map((requirement) => ({ id: requirement.id, title: requirement.title, detail: `${snapshot.nodes?.find((node) => node.id === requirement.source_node_id)?.name || (requirement.source_node_id ? '节点来源' : requirement.source ? '聊天' : '中心记录')}`, status: tasks.some((task) => task.requirement_ids?.includes(requirement.id)) ? '推进中' : '待规划', page: 'requirements', target: requirement.id })) },
     { title: '任务池', page: 'tasks', empty: '暂无活动任务', entries: pending.map((task) => {
-      const run = live.find((item) => item.id === task.current_run_id && item.task_id === task.id);
+      const run = currentTaskRun(task, live);
       return {
-        id: task.id, title: task.title, detail: taskRowDetail(task, snapshot, run),
+        id: task.id, title: task.title, detail: taskRowDetail(task, snapshot, snapshotStale, run),
         status: <Status value={taskDisplayState(task, runs)} />, page: 'tasks', target: task.id,
       };
     }) },
@@ -101,7 +107,11 @@ export function Overview({ snapshot, navigate, onNewRequirement }: { snapshot: S
     </div>
     <div className="overview-bottom"><span>{completed} 项工作已完成</span>{link('testing', '查看测试概况 →')}</div>
     <details className="overview-management"><summary>项目管理</summary><nav className="overview-tools" aria-label="项目管理入口">{link('initialization', '初始化')}{link('planning', 'Leader 规划与咨询')}{link('automation', '自动化')}{link('runs', '运行与恢复')}{link('audit', '审计历史')}{link('settings', '项目设置')}</nav></details>
-    {selection.length > 0 && <WorkItemPanel snapshot={snapshot} target={selection.at(-1)!} onClose={() => setSelection([])} open={(target) => setSelection((previous) => [...previous, target])} back={selection.length > 1 ? () => setSelection((previous) => previous.slice(0,-1)) : undefined} navigate={(page,id) => { setSelection([]); navigate(page,id); }}/>}
+    {selection.length > 0 && <WorkItemPanel snapshot={snapshot} snapshotStale={snapshotStale} target={selection.at(-1)!}
+      onClose={() => setSelection([])}
+      open={(target) => setSelection((previous) => [...previous, target])}
+      back={selection.length > 1 ? () => setSelection((previous) => previous.slice(0, -1)) : undefined}
+      navigate={(page, id) => { setSelection([]); navigate(page, id); }}/>}
     {showTodos && <DetailPanel title="需要你处理" onClose={() => setShowTodos(false)}><h2>需要你处理</h2><ul className="overview-todo-list">{todos.map((entry) => <li key={entry.id}><Glass className="work-card" radius={14}><button onClick={() => { setShowTodos(false); navigate(entry.page,entry.target); }}><strong>{entry.title}</strong><span>{entry.status}</span><small>{entry.detail}</small></button></Glass></li>)}</ul></DetailPanel>}
   </div>;
 }
