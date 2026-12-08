@@ -55,6 +55,10 @@ export function InitializationOperations({ project, current, client, action }: P
     <section className="panel" aria-labelledby="initialization-status">
       <h2 id="initialization-status">{labels[current?.status ?? 'draft']}</h2>
       <p role="status">{guidance[current?.status ?? 'draft']}</p>
+      {kind === 'existing' && <p className="muted">
+        只读分析读取固定提交的源码。这里尚未验证中心能否从项目仓库克隆。
+        {!project.repository_url.includes('://') && '本地项目仓库请使用完整克隆，确认 Git 对象齐全后再批准执行。'}
+      </p>}
       {current?.leader && <p className="muted">本轮 Leader：{current.leader.tool} · {leaderModelLabel(current.leader.model)}
         {current.leader.reasoning_effort ? ` · ${current.leader.reasoning_effort}` : ''}</p>}
       {!project.checks?.length && <p role="status">当前尚无有效检查：可以先访谈，确认项目约定前请配置真实检查。</p>}
