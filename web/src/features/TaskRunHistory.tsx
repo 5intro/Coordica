@@ -1,6 +1,6 @@
 import type { Event, Run, Snapshot, Task } from '../api.generated';
 import { roleLabel, Status, time } from '../components/ui';
-import { completedTask } from './taskState';
+import { awaitingFirstClaim, completedTask } from './taskState';
 
 type Props = { run: Run; events: readonly Event[]; nodeName: string };
 
@@ -39,8 +39,7 @@ function EmptyHistory({ task, snapshot, approvedAfterGoalChange }: Omit<HistoryP
   if (completedTask(task.state)) return '任务已完成，快照未提供运行历史。';
   if (approvedAfterGoalChange) return '尚无运行。';
   if (task.state === 'draft') return '尚无运行，等待批准。';
-  if (task.state === 'ready' && task.approved_version > 0 && task.generation === 0 &&
-      !task.current_run_id && !task.current_candidate_id) {
+  if (awaitingFirstClaim(task)) {
     const approval = snapshot.events?.find((e) => e.kind === 'task.approve' && e.object_id === task.id);
     return <>已批准，尚未领取。{approval && <>中心记录批准 <time dateTime={approval.time} title={approval.time}>{time(approval.time)}</time></>}</>;
   }

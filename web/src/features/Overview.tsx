@@ -1,18 +1,18 @@
 import { LeaderEntry } from './leader/LeaderEntry';
 import { activeRequirement } from './requirementState';
-import { reasonLabel } from '../components/ui';
+import { reasonLabel, stateLabel } from '../components/ui';
 import { useId, useState, type ReactNode } from 'react';
 import { PoolRow } from '../components/material/PoolRow';
 import { Glass } from '../components/material/Glass';
 import { Icon } from '../components/material/icons';
 import { DetailPanel } from '../components/material/DetailPanel';
 import { WorkItemPanel, type WorkTarget } from './WorkItemPanel';
-import type { Snapshot } from '../api.generated';
+import type { Run, Snapshot, Task } from '../api.generated';
 import type { Page } from '../App';
 import { Status, duration, time } from '../components/ui';
 import { blockRecords, currentWork, protectedCandidate } from './management';
 import './overview.css';
-import { completedTask, taskDisplayState, terminalTask } from './taskState';
+import { awaitingFirstClaim, completedTask, taskDisplayState, terminalTask } from './taskState';
 import { platformLabel } from '../components/ui';
 
 type Entry = { id: string; title: string; detail: string; status: ReactNode; page: Page; target: string };
@@ -20,6 +20,27 @@ const candidateLabels: Record<string, string> = {
   reviewing: '待审 / 审中', ready_to_land: '审查通过 · 待集成',
 };
 const roles: Record<string, string> = { implement: '开发', review: '独立审查', repair: '修复', verification: '测试验证' };
+
+function taskRowDetail(task: Task, snapshot: Snapshot, run?: Run): string {
+  if (task.hold_reason) return `阻断原因：${reasonLabel(task.hold_reason)}`;
+  if (run) {
+    const node = snapshot.nodes?.find((item) => item.id === run.node_id);
+    return `执行主机：${node?.name ?? '主机未命名'}`;
+  }
+  if (awaitingFirstClaim(task) && !snapshot.runs?.some((item) => item.task_id === task.id)) return '已批准，尚未领取';
+  if (task.state !== 'awaiting_integration') return '尚未分配运行实例';
+
+  const candidate = snapshot.candidates?.find((item) => item.id === task.current_candidate_id && item.task_id === task.id);
+  if (!candidate) return '当前候选详情待核对';
+  if (candidate.state === 'accepted') return '等待构建候选';
+  if (candidate.state === 'reviewing') {
+    if (!candidate.commit) return '当前候选的固定版本待核对';
+    const review = candidate.review;
+    if (review?.candidate === candidate.commit) return `当前候选 · ${stateLabel(review.verdict)}`;
+    return '候选已提交，待独立评审结论';
+  }
+  return `当前候选 · ${stateLabel(candidate.state)}`;
+}
 
 export function Overview({ snapshot, navigate, onNewRequirement }: { snapshot: Snapshot; navigate: (page: Page, id?: string) => void; onNewRequirement?: () => void }) {
   const [selection, setSelection] = useState<WorkTarget[]>([]);
@@ -43,9 +64,11 @@ export function Overview({ snapshot, navigate, onNewRequirement }: { snapshot: S
   const pools: { title: string; page: Page; entries: Entry[]; empty: string }[] = [
     { title: '需求池', page: 'requirements', empty: '暂无活动需求', entries: requirements.map((requirement) => ({ id: requirement.id, title: requirement.title, detail: `${snapshot.nodes?.find((node) => node.id === requirement.source_node_id)?.name || (requirement.source_node_id ? '节点来源' : requirement.source ? '聊天' : '中心记录')}`, status: tasks.some((task) => task.requirement_ids?.includes(requirement.id)) ? '推进中' : '待规划', page: 'requirements', target: requirement.id })) },
     { title: '任务池', page: 'tasks', empty: '暂无活动任务', entries: pending.map((task) => {
-      const run = live.find((item) => item.id === task.current_run_id);
-      const node = snapshot.nodes?.find((item) => item.id === run?.node_id);
-      return { id: task.id, title: task.title, detail: (task.hold_reason ? `阻断原因：${reasonLabel(task.hold_reason)}` : '') || (run ? `执行主机：${node?.name ?? '主机未命名'}` : '尚未分配运行实例'), status: <Status value={taskDisplayState(task, runs)} />, page: 'tasks', target: task.id };
+      const run = live.find((item) => item.id === task.current_run_id && item.task_id === task.id);
+      return {
+        id: task.id, title: task.title, detail: taskRowDetail(task, snapshot, run),
+        status: <Status value={taskDisplayState(task, runs)} />, page: 'tasks', target: task.id,
+      };
     }) },
     { title: '审查池', page: 'candidates', empty: '暂无活动候选', entries: candidates.map((candidate) => ({ id: candidate.id, title: taskTitle(candidate.task_id), detail: `固定版本 ${candidate.commit.slice(0, 12)}`, status: candidateLabels[candidate.state], page: 'candidates', target: candidate.id })) },
     { title: '阻断池', page: 'blocks', empty: '暂无阻断', entries: blocks.map((block) => ({ id: block.id, title: block.task?.title || reasonLabel(block.reason), detail: reasonLabel(block.reason), status: block.decision ? '待决策' : reasonLabel(block.source), page: 'blocks', target: block.id })) },

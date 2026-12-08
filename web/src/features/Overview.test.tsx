@@ -103,6 +103,31 @@ describe('Overview factual work lists', () => {
     expect(navigate).toHaveBeenCalledWith('requirements', undefined);
   });
 
+  it('separates a first unclaimed task from its delivered candidate on the task card', () => {
+    const first = { ...localTask, state: 'ready', generation: 0, approved_version: 1, current_run_id: '', current_candidate_id: '', hold_reason: '' };
+    const delivered = { ...first, state: 'awaiting_integration', generation: 1, current_candidate_id: candidate.id };
+    const rows = (task: typeof first, candidates: Candidate[] = []) =>
+      <Overview snapshot={{ ...centerSnapshot, tasks: [task], candidates, runs: [] }} navigate={vi.fn()} />;
+    const view = render(rows(first));
+    const pool = within(screen.getByRole('region', { name: '任务池' }));
+    expect(pool.getByText('已批准，尚未领取')).toBeTruthy();
+
+    view.rerender(rows(delivered, [{ ...candidate, state: 'accepted', commit: '' }]));
+    expect(pool.getByText('等待构建候选')).toBeTruthy();
+    view.rerender(rows(delivered, [{ ...candidate, commit: '' }]));
+    expect(pool.getByText('当前候选的固定版本待核对')).toBeTruthy();
+    const past = { candidate: 'superseded', verdict: 'approve', findings: [], summary: '', run_id: 'previous-review' };
+    view.rerender(rows(delivered, [{ ...candidate, review: past }]));
+    expect(pool.getByText('候选已提交，待独立评审结论')).toBeTruthy();
+    view.rerender(rows(delivered, [{ ...candidate, review: { ...past, candidate: candidate.commit } }]));
+    expect(pool.getByText('当前候选 · 评审通过')).toBeTruthy();
+    view.rerender(rows(delivered, [{ ...candidate, task_id: 'another-task' }, { ...candidate, id: 'old-candidate' }]));
+    expect(pool.getByText('当前候选详情待核对')).toBeTruthy();
+    view.rerender(rows({ ...delivered, hold_reason: 'human_decision' }, [candidate]));
+    expect(pool.getByText(/阻断原因/)).toBeTruthy();
+    expect(pool.queryByText('候选已提交，待独立评审结论')).toBeNull();
+  });
+
   it('distinguishes prechecks from Agent review and only requests protected approval when ready', () => {
     const snapshot: Snapshot = { ...centerSnapshot, tasks: [{ ...localTask, state: 'awaiting_integration', current_candidate_id: candidate.id }], candidates: [{ ...candidate, protected: true, state: 'prechecking' }] };
     const view = render(<Overview snapshot={snapshot} navigate={vi.fn()} />);
