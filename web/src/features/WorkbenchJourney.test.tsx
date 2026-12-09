@@ -91,6 +91,35 @@ it('从可复制需求深链接重开工作台，保留筛选和原文/摘要边
   expect(screen.getByText('独立摘要证据')).toBeTruthy();
 });
 
+it.each([
+  { route: '#requirements?id=journey-requirement&sort=oldest', label: '搜索需求', title: '黄金旅程需求', id: 'journey-requirement' },
+  { route: `#tasks?id=${task.id}&sort=oldest`, label: '搜索任务', title: task.title, id: task.id },
+])('keeps the selected record explicit and groups typing into one Back step ($label)', async ({ route, label, title, id }) => {
+  const request = start(snapshot, route);
+  const search = await screen.findByRole('searchbox', { name: label });
+  for (const value of ['n', 'no', 'no match']) fireEvent.change(search, { target: { value } });
+  const inspection = screen.getByRole('complementary', { name: title });
+  expect(within(inspection).getByText('所选记录不在当前筛选结果中')).toBeTruthy();
+  expect(within(within(inspection).getByText('所选记录不在当前筛选结果中').parentElement!).getByText(id)).toBeTruthy();
+  window.history.back();
+  await waitFor(() => expect(window.location.hash).toBe(route));
+  expect(search).toHaveProperty('value', '');
+  expect(within(inspection).queryByText('所选记录不在当前筛选结果中')).toBeNull();
+  expect(request.mock.calls.every(([, options]) => !options?.method || options.method === 'GET')).toBe(true);
+});
+
+it('opens the withdrawn receipt by exact ID even when results contain a newer same-title requirement', async () => {
+  const item = snapshot.requirements![0];
+  start({ ...snapshot, requirements: [
+    { ...item, source_node_id: 'node-a', body: '其他节点的记录' },
+    { ...item, id: 'withdrawn-receipt', state: 'withdrawn', source_node_id: 'node-b', body: '已撤回的原文' },
+  ] }, '#requirements?id=withdrawn-receipt&source=node-a&history=active');
+  const inspection = await screen.findByRole('complementary', { name: item.title });
+  expect(within(inspection).getByText('已撤回的原文')).toBeTruthy();
+  expect(within(inspection).queryByText('其他节点的记录')).toBeNull();
+  expect(within(inspection).getByRole('link', { name: '需求永久链接' }).getAttribute('href')).toBe('#requirements?id=withdrawn-receipt');
+});
+
 it.each(['missing', 'skipped', 'running'] as const)('测试中心不把 %s 当作当前版本通过，审查也不把缺失检查当通过', async (state) => {
   const runs = state === 'missing' ? [] : [{ ...localRun, kind: 'verification', tool: 'program', node_id: 'center', state, test_report: { commit: sha, suite_id: suite.id, suite_version: 1, digest: 'fixed', platform: 'darwin', checks: [] } }];
   const request = start({ ...snapshot, test_suites: [suite], runs });

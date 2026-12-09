@@ -13,15 +13,21 @@ export function useRouteField(page: string, name: string, fallback = '') {
     for (const event of ['hashchange', 'popstate', routeEvent]) window.addEventListener(event, restore);
     return () => { for (const event of ['hashchange', 'popstate', routeEvent]) window.removeEventListener(event, restore); };
   }, [page, name, fallback]);
-  function update(next: string, remove: string[] = []) {
+  function update(next: string, remove: string[] = [], mode: 'push' | 'replace' = 'push') {
     setValue(next);
     if (routeName() !== page) return;
     const params = routeParams();
     remove.forEach((key) => params.delete(key));
     if (next === fallback && name !== 'id') params.delete(name); else params.set(name, next);
     const query = params.toString();
-    window.history.replaceState({ ...window.history.state, scroll: window.scrollY }, '');
-    window.history.pushState({ scroll: window.scrollY }, '', `#${page}${query ? `?${query}` : ''}`);
+    const hash = `#${page}${query ? `?${query}` : ''}`;
+    const scroll = window.scrollY;
+    if (mode === 'replace') {
+      window.history.replaceState({ ...window.history.state, scroll }, '', hash);
+    } else {
+      window.history.replaceState({ ...window.history.state, scroll }, '');
+      window.history.pushState({ scroll }, '', hash);
+    }
     window.dispatchEvent(new Event(routeEvent));
   }
   return [value, update] as const;
