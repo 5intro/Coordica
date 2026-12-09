@@ -46,10 +46,8 @@ describe('Overview factual work lists', () => {
     view.rerender(<Overview snapshot={{ ...centerSnapshot, tasks: [{ ...localTask, state: 'draft' }], runs: [{ ...localRun, state: 'lost' }] }} navigate={navigate} />);
     const todos = within(screen.getByRole('region', { name: '人工待办' }));
     expect(todos.getAllByRole('button')).toHaveLength(2);
-    fireEvent.click(todos.getByRole('button', { name: '查看全部' }));
-    const all = within(screen.getByRole('dialog', { name: '需要你处理' }));
-    expect(all.getAllByRole('button').filter((button) => button.textContent?.includes('规范化'))).toHaveLength(2);
-    fireEvent.click(all.getByRole('button', { name: /未确认静止/ }));
+    fireEvent.click(todos.getByRole('button', { name: /未确认静止/ }));
+    fireEvent.click(screen.getByRole('button', { name: '打开运行页面 →' }));
     expect(navigate).toHaveBeenCalledWith('runs', localRun.id);
     fireEvent.click(todos.getByRole('button', { name: /待批准/ }));
     expect(screen.getByRole('dialog', { name: localTask.title })).toBeTruthy();
@@ -57,6 +55,20 @@ describe('Overview factual work lists', () => {
     expect(navigate).toHaveBeenCalledWith('tasks', localTask.id);
     view.rerender(<Overview snapshot={{ ...centerSnapshot, runs: [{ ...localRun, state: 'lost', quiescent: true }] }} navigate={navigate} />);
     expect(screen.queryByRole('region', { name: '人工待办' })).toBeNull();
+  });
+
+  it('places a stop without a receipt above drafts and keeps overflow reachable', () => {
+    const drafts = Array.from({ length: 5 }, (_, i) => ({ ...localTask, id: `draft-${i}`, title: `草稿 ${i}`, state: 'draft' }));
+    const stopping = { ...localRun, state: 'cancel_requested', quiescent: false };
+    const navigate = show({ ...centerSnapshot, tasks: drafts, runs: [stopping] });
+    const attention = within(screen.getByRole('region', { name: '人工待办' }));
+    const rows = attention.getAllByRole('button').filter((button) => button.classList.contains('overview-attention-row'));
+    expect(rows[0].textContent).toContain('停止未确认');
+    expect(rows).toHaveLength(4);
+    fireEvent.click(attention.getByRole('button', { name: '查看全部' }));
+    const all = within(screen.getByRole('dialog', { name: '需要你处理' }));
+    fireEvent.click(all.getByRole('button', { name: /草稿 4/ }));
+    expect(navigate).toHaveBeenCalledWith('tasks', 'draft-4');
   });
 
   it('deduplicates open decisions and removes resolved decisions from human work', () => {
@@ -67,8 +79,6 @@ describe('Overview factual work lists', () => {
     const todos = within(screen.getByRole('region', { name: '人工待办' }));
     expect(todos.getAllByRole('button')).toHaveLength(1);
     fireEvent.click(todos.getByRole('button'));
-    expect(within(screen.getByRole('dialog')).getByText('累计预算已用尽')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '打开阻断页面 →' }));
     expect(navigate).toHaveBeenCalledWith('blocks', decision.id);
     expect(within(screen.getByRole('region', { name: '阻断池' })).getByLabelText('阻断池活动总数').textContent).toBe('1');
     view.rerender(<Overview snapshot={{ ...snapshot, decisions: [{ ...decision, status: 'resolved' }] }} navigate={navigate} />);
@@ -218,6 +228,8 @@ describe('Overview factual work lists', () => {
     const hosts = within(screen.getByRole('complementary', { name: '主机运行动态' }));
     const active = within(hosts.getByRole('region', { name: nodeSnapshot.node.name }));
     expect(active.getAllByRole('button')).toHaveLength(2);
+    expect(active.getAllByText('已领取 · 执行待核对')).toHaveLength(2);
+    expect(active.queryByText(/正在执行/)).toBeNull();
     expect(active.getByRole('button', { name: /dsh.*独立审查.*12 秒/ })).toBeTruthy();
     fireEvent.click(active.getByRole('button', { name: /独立审查/ }));
     expect(screen.getByRole('dialog', { name: localTask.title })).toBeTruthy();
@@ -232,9 +244,30 @@ describe('Overview factual work lists', () => {
     expect(hosts.queryByText(/实例 finished/)).toBeNull();
   });
 
+  it('uses the current requirement revision and keeps an active fourth node visible', () => {
+    const nodes = Array.from({ length: 4 }, (_, i) => ({ ...nodeSnapshot.node, id: `node-${i}`, name: `主机 ${i}` }));
+    const oldRequirement = { id: 'revised', version: 2, content_revision: 2, title: '已修订需求', body: 'v2', created_at: '' };
+    const draftRequirement = { ...oldRequirement, id: 'with-draft', title: '本版有草稿的需求' };
+    const old = { ...localTask, id: 'old', state: 'integrated', requirement_ids: ['revised'], requirement_revisions: { revised: 1 } };
+    const draft = { ...localTask, id: 'draft', state: 'draft', requirement_ids: ['with-draft'], requirement_revisions: { 'with-draft': 2 } };
+    const run = { ...localRun, node_id: nodes[3].id, state: 'running', quiescent: false, progress: {
+      state: 'activity_observed', checked_at: '2026-12-09T02:00:00Z',
+      observation: { sequence: 1, messages: 1, tool_started: 0, tool_completed: 0, plans: 0 },
+    } };
+    const snapshot = { ...centerSnapshot, nodes, requirements: [oldRequirement, draftRequirement], tasks: [old, draft, localTask], runs: [run] };
+    const view = render(<Overview snapshot={snapshot} navigate={vi.fn()} />);
+    const reqs = within(screen.getByRole('region', { name: '需求池' }));
+    expect(reqs.getByRole('button', { name: /已修订需求.*本版待规划/ })).toBeTruthy();
+    expect(reqs.getByRole('button', { name: /本版有草稿的需求.*本版待批准/ })).toBeTruthy();
+    const hosts = within(screen.getByRole('complementary', { name: '主机运行动态' }));
+    expect(within(hosts.getByRole('region', { name: nodes[3].name })).getByText('正在执行 · 已上报活动')).toBeTruthy();
+    view.rerender(<Overview snapshot={snapshot} snapshotStale navigate={vi.fn()} />);
+    expect(within(hosts.getByRole('region', { name: nodes[3].name })).getByText('运行状态待核对')).toBeTruthy();
+  });
+
   it('shows truthful empty pools, idle hosts and unknown goals', () => {
     show({ ...centerSnapshot, nodes: [nodeSnapshot.node] });
-    for (const text of ['暂无活动需求', '暂无活动任务', '暂无活动候选', '暂无阻断', '尚未记录目标', '空闲 · 无活动运行记录']) expect(screen.getByText(text)).toBeTruthy();
+    for (const text of ['暂无活动需求', '暂无活动任务', '暂无活动候选', '暂无阻断', '尚未记录目标', '无活动运行记录']) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.queryByRole('region', { name: '人工待办' })).toBeNull();
   });
 
