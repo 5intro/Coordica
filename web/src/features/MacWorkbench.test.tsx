@@ -70,7 +70,7 @@ it('uses task names in the default list and retains original identifiers in tech
 
 it('keeps grouped backup actions bound to the real API and shows success or failure', async () => {
   const write = vi.spyOn(client, 'write').mockResolvedValueOnce({ path: '/center/backup' }).mockRejectedValueOnce(new Error('backup denied'));
-  render(<Settings project={centerSnapshot.project!} client={client} refresh={vi.fn()} />);
+  render(<Settings section="backup" project={centerSnapshot.project!} client={client} refresh={vi.fn()} />);
   const group = screen.getByRole('region', { name: '备份与导出' });
   fireEvent.click(within(group).getByRole('button', { name: '创建一致备份' }));
   await waitFor(() => expect(write).toHaveBeenCalledWith('/backups', {}));

@@ -42,11 +42,31 @@ describe('local page selection', () => {
     window.history.replaceState(null, '', '/#requirements');
     fireEvent(window, new HashChangeEvent('hashchange'));
     await screen.findByRole('heading', { name: '需求池' });
-    if (!screen.queryByRole('button', { name: '接入' })) fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    fireEvent.click(screen.getByRole('button', { name: '接入' }));
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Runner 配对与接入' }));
     await screen.findByRole('heading', { name: '中心配置与接入' });
     expect(window.location.hash).toBe('#connection');
     expect(screen.getAllByRole('link', { name: '本机 Runner ↗' })[0].getAttribute('href')).toBe('http://127.0.0.1:8081/');
+  });
+
+  it('resolves a settings category on cold entry and changes categories via browser history without writes', async () => {
+    window.history.replaceState(null, '', '/#settings?id=backup');
+    sessionStorage.setItem(TOKEN_KEY, 'owner-session');
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    vi.spyOn(LocalClient.prototype, 'info').mockResolvedValue({ mode: 'center' });
+    vi.spyOn(ApiClient.prototype, 'snapshot').mockResolvedValue(centerSnapshot);
+    vi.spyOn(ApiClient.prototype, 'read').mockResolvedValue(connectionInfo);
+    const write = vi.spyOn(ApiClient.prototype, 'write');
+    render(<App />);
+    await screen.findByRole('button', { name: '导出状态 JSON' });
+    expect(screen.queryByRole('heading', { name: '项目控制' })).toBeNull();
+    expect(screen.getByRole('link', { name: '备份与导出' }).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(screen.getByRole('link', { name: '政策与检查' }));
+    await screen.findByRole('heading', { name: '政策与检查' });
+    expect(screen.queryByRole('button', { name: '导出状态 JSON' })).toBeNull();
+    window.history.back();
+    await screen.findByRole('button', { name: '导出状态 JSON' });
+    expect(write).not.toHaveBeenCalled();
   });
 
   it('preserves Blocks login and task source selection through hash history', async () => {
@@ -91,8 +111,8 @@ describe('local page selection', () => {
     fireEvent.click(setup);
     await screen.findByRole('heading', { name: '建立第一个项目' });
     expect(window.location.hash).toBe('#overview');
-    if (!screen.queryByRole('button', { name: '系统' })) fireEvent.click(screen.getByRole('button', { name: '设置' }));
-    fireEvent.click(screen.getByRole('button', { name: '系统' }));
+    fireEvent.click(screen.getByRole('button', { name: '设置' }));
+    fireEvent.click(screen.getByRole('link', { name: '系统自动化' }));
     await screen.findByRole('button', { name: '保存系统自动化' });
     expect(screen.getByLabelText('自动化开关')).toHaveProperty('checked', false);
     fireEvent.click(screen.getByRole('button', { name: /Agent 管理/ }));
