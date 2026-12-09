@@ -14,9 +14,12 @@ it('gives Leader an independent Dock destination without settings navigation', (
   expect(navigate).toHaveBeenCalledWith('planning');
 });
 
-it('keeps project preparation and recovery in settings, excluding Leader', () => {
-  render(<SettingsNavigation page="settings" navigate={vi.fn()} />);
-  const menu = within(screen.getByRole('navigation', { name: '更多项目设置' }));
-  expect(menu.getByRole('button', { name: '项目准备' })).toBeTruthy();
-  expect(menu.queryByRole('button', { name: /Leader/ })).toBeNull();
+it('locates pairing and model administration in their existing pages and marks the active category', () => {
+  render(<SettingsNavigation page="settings" section="backup" hasProject navigate={vi.fn()} />);
+  const menu = within(screen.getByRole('navigation', { name: '设置分类' }));
+  expect(menu.getByRole('link', { name: '备份与导出' }).getAttribute('aria-current')).toBe('page');
+  expect(menu.getByRole('link', { name: 'Runner 配对与接入' }).getAttribute('href')).toBe('#connection');
+  expect(menu.getByRole('link', { name: /工具与模型/ }).getAttribute('href')).toBe('#agents');
+  expect(menu.getByRole('link', { name: '项目准备' }).getAttribute('href')).toBe('#initialization');
+  expect(menu.queryByRole('link', { name: /Leader/ })).toBeNull();
 });

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../App';
 import { ApiClient } from '../api/client';
@@ -29,21 +29,19 @@ it.each([false, true])('keeps the compact login session choice %s and clears it 
   expect(sessionStorage.getItem(TOKEN_KEY)).toBeNull();
   expect(screen.getByLabelText('Owner token')).toHaveProperty('value', '');
 });
-it('offers three primary settings segments and three additional management routes', async () => {
+it('preserves related management routes and return to settings', async () => {
   sessionStorage.setItem(TOKEN_KEY, 'owner');
   window.history.replaceState(null, '', '/#settings');
   setup();
   await screen.findByRole('heading', { name: '项目设置' });
-  expect(within(screen.getByRole('navigation', { name: '管理与设置' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['项目', '系统', '接入']);
-  const links = within(screen.getByRole('navigation', { name: '更多项目设置' }));
-  expect(links.getAllByRole('button')).toHaveLength(3);
   for (const [label, hash] of [
     ['项目准备', 'initialization'], ['运行与恢复', 'runs'], ['审计记录', 'audit'],
   ]) {
-    fireEvent.click(screen.getByRole('button', { name: label }));
-    expect(window.location.hash).toBe(`#${hash}`);
+    const links = within(screen.getByRole('navigation', { name: '设置分类' }));
+    fireEvent.click(links.getByRole('link', { name: label }));
+    await waitFor(() => expect(window.location.hash).toBe(`#${hash}`));
     expect(screen.getByRole('button', { name: '设置' }).getAttribute('aria-current')).toBe('page');
-    fireEvent.click(screen.getByRole('button', { name: '返回设置' }));
+    fireEvent.click(await screen.findByRole('button', { name: '返回设置' }));
   }
 });
 it('keeps connection failures and stale snapshot visible above the current page', async () => {

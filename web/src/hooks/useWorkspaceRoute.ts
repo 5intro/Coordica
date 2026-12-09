@@ -25,7 +25,7 @@ export function useWorkspaceRoute(pages: readonly { id: Page }[]) {
       setPage(next); setFocusId(hashFocus());
       setVisited((previous) => new Set([...previous, next]));
       frame = requestAnimationFrame(() => window.scrollTo({
-        top: window.history.state?.scroll ?? positions.current[next] ?? 0, behavior: 'auto',
+        top: window.history.state?.scroll ?? (next === 'settings' ? 0 : positions.current[next] ?? 0), behavior: 'auto',
       }));
     }
     function remember() {
@@ -44,7 +44,10 @@ export function useWorkspaceRoute(pages: readonly { id: Page }[]) {
     positions.current[page] = window.scrollY;
     window.history.replaceState({ ...window.history.state, scroll: window.scrollY }, '');
     const hash = !id && locations.current[next] ? locations.current[next]! : `#${next}${id ? `?id=${encodeURIComponent(id)}` : ''}`;
-    if (window.location.hash !== hash) window.history.pushState({ scroll: positions.current[next] ?? 0 }, '', hash);
+    if (window.location.hash !== hash) {
+      const scroll = next === 'settings' && id ? 0 : positions.current[next] ?? 0;
+      window.history.pushState({ scroll }, '', hash);
+    }
     // The dock can be clicked before the first passive route listener mounts.
     // Apply local navigation immediately; the event still restores URL fields
     // and scroll through the same shell path used by browser history.

@@ -3,8 +3,21 @@
 .workspace .main-shell { width: 100%; }
 main#main-content { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
 .workspace-status { display: flex; justify-content: flex-end; align-items: center; gap: 16px; color: var(--muted); font-size: 12px; margin-bottom: 20px; flex-wrap: wrap; }
-.settings-links { margin-bottom: 24px; max-width: 1000px; }
-.settings-links button { width: 100%; text-align: left; border-radius: 0; }
+.settings-layout { display: grid; grid-template-columns: minmax(180px, 220px) minmax(0, 1fr); gap: 32px; align-items: start; }
+.settings-layout > .workspace-page-content { min-width: 0; }
+.settings-categories { position: sticky; top: 20px; min-width: 0; display: grid; gap: 16px; }
+.settings-category-group { display: grid; gap: 4px; }
+.settings-category-group p { margin: 0; padding: 0 12px 4px; color: var(--muted); font-size: 12px; }
+.settings-category-group a { display: block; padding: 8px 12px; border-radius: 8px; color: var(--ink); text-decoration: none; }
+.settings-category-group a:hover { background: var(--subtle); }
+.settings-category-group a[aria-current=page] { background: var(--surface); font-weight: 650; box-shadow: inset 3px 0 var(--primary); }
+.settings-category-group small { display: block; color: var(--muted); font-size: 12px; }
+@media (max-width: 760px) {
+  .settings-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .settings-categories { position: static; }
+  .settings-category-group { display: flex; flex-wrap: wrap; align-items: center; }
+  .settings-category-group p { width: 100%; }
+}
  .pool-switch, .settings-switch, .segmented { display: flex; flex-direction: row; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; padding: 3px; margin: 0 0 20px; border-radius: 7px; background: var(--subtle); }
 .pool-switch button, .settings-switch button, .segmented button { min-height: 32px; padding: 4px 12px; border-radius: 5px; background: transparent; color: var(--muted); font-size: 13px; }
 .pool-switch [aria-current=page], .settings-switch [aria-current=page], .segmented [aria-pressed=true] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 12%); }
