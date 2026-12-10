@@ -4,6 +4,7 @@ import { ApiClient } from '../api/client';
 import { Empty, Feedback, SectionTitle, Status, roleLabel, platformLabel, duration, time } from '../components/ui';
 import { NodeManagement, RevokeNode } from './NodeManagement';
 import { StopConfirmationForm } from './Recovery';
+import { runDetailState } from './taskState';
 
 export function Runs({ snapshot, client, refresh, initialId }: { snapshot: Snapshot; client: ApiClient; refresh: () => void; initialId?: string }) {
   const selectedRow = useRef<HTMLTableRowElement>(null);
@@ -43,7 +44,7 @@ export function Runs({ snapshot, client, refresh, initialId }: { snapshot: Snaps
               </details>}
             </td>
             <td role="cell">{run.node_id === 'center' ? '中心程序执行' : node?.name ?? '主机未命名'}</td>
-            <td role="cell"><Status value={run.state} /></td>
+            <td role="cell"><Status value={runDetailState(run)} /></td>
             <td role="cell">
               {duration(run.elapsed_seconds)}
               <small>{run.progress_version === 1 && run.kind === 'implement' && run.grant_seconds === 0
