@@ -8,6 +8,7 @@ import { Empty, Feedback, time } from './components/ui';
 import { useSnapshot } from './hooks/useSnapshot';
 import { useConnectionInfo } from './hooks/useConnectionInfo';
 import { Login, TOKEN_KEY } from './features/Login';
+import { ProjectDocuments } from './features/ProjectDocuments';
 import { ProjectInitialization } from './features/ProjectInitialization';
 import { ProjectSetup } from './features/ProjectSetup';
 import { Planning } from './features/leader/LeaderWorkspace';
@@ -31,9 +32,10 @@ import { Icon } from './components/material/icons';
 import { RequirementComposer } from './features/RequirementComposer';
 import { WorkspaceSearch } from './features/WorkspaceSearch';
 
-export type Page = 'initialization' | 'planning' | 'automation' | 'blocks' | 'agents' | 'overview' | 'requirements' | 'tasks' | 'runs' | 'candidates' | 'audit' | 'settings' | 'connection' | 'testing';
+export type Page = 'documents' | 'initialization' | 'planning' | 'automation' | 'blocks' | 'agents' | 'overview' | 'requirements' | 'tasks' | 'runs' | 'candidates' | 'audit' | 'settings' | 'connection' | 'testing';
 const pages: { id: Page; label: string; number: string }[] = [
   { id: 'testing', label: '测试中心', number: '' },
+  { id: 'documents', label: '项目文档', number: '' },
   { id: 'initialization', label: '项目准备', number: '00' },
   { id: 'planning', label: 'Leader 对话追踪', number: 'B1' }, { id: 'automation', label: '系统自动化', number: 'B2' },
   { id: 'overview', label: '项目概览', number: '01' }, { id: 'requirements', label: '需求池', number: '02' },
@@ -102,6 +104,7 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
               : !snapshot ? <div className="panel connection-panel"><Empty title={loading ? '正在读取中心状态' : '尚未取得中心状态'}>{loading ? '仅显示服务端实际记录。' : '确认 owner token 与中心连接后重试。'}</Empty>{!loading && <div className="actions"><button className="primary" onClick={refresh}>重新连接</button><button className="secondary" onClick={logout}>更换凭据</button></div>}</div>
                 : !project && !['agents', 'automation', 'planning'].includes(page) ? <ProjectSetup client={client} refresh={refresh} />
                   : <div className={`feature-page feature-${page}`}>
+                    {page === 'documents' && <ProjectDocuments snapshot={snapshot} snapshotStale={Boolean(error)} />}
                     {page === 'initialization' && <ProjectInitialization snapshot={snapshot} client={client} refresh={refresh} snapshotStale={Boolean(error)} />}
                     {page === 'planning' && <Planning snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
                     {page === 'automation' && <Automation settings={snapshot.automation} nodes={snapshot.nodes ?? []} client={client} refresh={refresh} />}

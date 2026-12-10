@@ -25,6 +25,7 @@ const dockPages: DockItem[] = [
   { id: 'overview', name: '总览', icon: 'home' }, { id: 'requirements', name: '需求池', icon: 'idea' },
   { id: 'tasks', name: '任务池', icon: 'task' }, { id: 'candidates', name: '审查池', icon: 'review' },
   { id: 'blocks', name: '阻断池', icon: 'block' }, { id: 'agents', name: 'Agent 管理', icon: 'agents' },
+  { id: 'documents', name: '文档', icon: 'document' },
   { id: 'planning', name: 'Leader 活动', icon: 'activity' },
   { id: 'testing', name: '测试中心', icon: 'test' }, { id: 'settings', name: '设置', icon: 'settings' },
 ];

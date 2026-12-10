@@ -20,21 +20,27 @@ export function BaselineView({ current }: { current: Initialization }) {
     <section className="panel" aria-labelledby="baseline-heading">
       <h2 id="baseline-heading">{title}</h2>
       {!confirmed && <p className="muted">草案尚未生效。新的回答可继续完善约定，只有 Owner 能确认。</p>}
-      {fields.map(([key, label]) => (
-        <details className="detail-section" key={key} open={key === 'requirements'}>
-          <summary>{label}</summary>
-          <p className="preserve-lines">{baseline[key] || '待补充'}</p>
-        </details>
-      ))}
-      <details className="detail-section">
-        <summary>执行边界与检查</summary>
-        <h3>允许目录</h3><p>{baseline.allowed_roots?.join('、')}</p>
-        <h3>受保护路径</h3><p>{baseline.protected_paths?.join('、')}</p>
-        <h3>有效检查</h3>
-        <ul>{baseline.checks?.map((check) => <li key={check.name}>{check.name} · {check.timeout_seconds} 秒</li>)}</ul>
-      </details>
+      <BaselineFields baseline={baseline} />
     </section>
   );
+}
+
+export function BaselineFields({ baseline }: { baseline: Baseline }) {
+  return <>
+    {fields.map(([key, label]) => (
+      <details className="detail-section" key={key} open={key === 'requirements'}>
+        <summary>{label}</summary>
+        <p className="preserve-lines">{baseline[key] || '待补充'}</p>
+      </details>
+    ))}
+    <details className="detail-section">
+      <summary>执行边界与检查</summary>
+      <h3>允许目录</h3><p>{baseline.allowed_roots?.join('、')}</p>
+      <h3>受保护路径</h3><p>{baseline.protected_paths?.join('、')}</p>
+      <h3>有效检查</h3>
+      <ul>{baseline.checks?.map((check) => <li key={check.name}>{check.name} · {check.timeout_seconds} 秒</li>)}</ul>
+    </details>
+  </>;
 }
 
 export function InitializationConfirmation({ current, project, client, action }: PreparationControls & {
