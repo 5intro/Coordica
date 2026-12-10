@@ -132,3 +132,32 @@ it('counts only this content revision and keeps historical work reachable withou
   expect(detail.queryByRole('link', { name: /打开新任务表单/ })).toBeNull();
   expect(detail.getByText('历史版本任务 · 2')).toBeTruthy();
 });
+
+
+it.each(['exact', 'mismatch', 'unavailable'])('reads the exact linked revision or shows it as unavailable (%s)', async (mode) => {
+  const current: Requirement = { id: 'req_source', version: 8, content_revision: 3, title: 'Current requirement',
+    body: 'Current body', created_at: '' };
+  const old: Requirement = { ...current, content_revision: 2, title: 'Old requirement', body: 'Confirmed source text' };
+  const other: Requirement = { ...current, id: 'req_other', content_revision: 1, title: 'Other request', body: 'Other text' };
+  const client = new ApiClient('owner');
+  const read = vi.spyOn(client, 'read');
+  if (mode === 'unavailable') read.mockRejectedValue(new Error('fixture unavailable'));
+  else read.mockResolvedValue({ requirement: current, revisions: [{ requirement: mode === 'mismatch' ? { ...old, id: other.id } : old }] });
+  const write = vi.spyOn(client, 'write');
+
+  window.history.replaceState(null, '', '/#requirements?id=req_source&revision=2');
+  try {
+    render(<Requirements requirements={[current, other]} client={client} refresh={vi.fn()} />);
+    expect(screen.getByRole('heading', { name: '需求记录 · 内容版本 v2' })).toBeTruthy();
+    expect(await screen.findByText(mode === 'exact' ? 'Confirmed source text' : '无法核对所选需求版本。')).toBeTruthy();
+    expect(read).toHaveBeenCalledWith('/requirements/req_source?before=3', expect.any(AbortSignal));
+    expect(screen.queryByText(current.body)).toBeNull();
+    expect(screen.queryByRole('button', { name: '修订需求' })).toBeNull();
+    fireEvent.click(within(screen.getByRole('region', { name: '需求列表' })).getByRole('button', { name: other.title }));
+    expect(window.location.hash).toBe('#requirements?id=req_other');
+    expect(screen.getByText(other.body)).toBeTruthy();
+    expect(write).not.toHaveBeenCalled();
+  } finally {
+    window.history.replaceState(null, '', '/');
+  }
+});

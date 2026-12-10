@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import type { Event, Initialization } from '../api.generated';
+import type { Event, Initialization, Requirement } from '../api.generated';
 import { ApiClient, ApiError } from '../api/client';
 import { ConfirmationAudit } from './Audit';
 import { centerSnapshot } from '../test/connectionInfo';
@@ -36,6 +36,31 @@ describe('project documents', () => {
     expect(within(confirmation).queryByText('different-version')).toBeNull();
     expect(screen.getByText(/内容版本 v2/)).toBeTruthy();
     expect(screen.getByText('已核对原需求版本')).toBeTruthy();
+  });
+
+  it('distinguishes the confirmed source from a later revision and withholds a stale current revision', () => {
+    const requirement: Requirement = { id: 'req_original', version: 7, content_revision: 2,
+      title: 'Requirement', body: 'Requirement text', created_at: '' };
+    const snapshot = { ...centerSnapshot, initialization, events: [receipt], initialization_source_verified: true };
+    const client = new ApiClient('');
+    const view = render(<ProjectDocuments client={client} snapshot={{ ...snapshot, requirements: [requirement] }} />);
+    const source = within(screen.getByRole('region', { name: '访谈来源' }));
+    const original = '#requirements?id=req_original&revision=2';
+    expect(source.getByText('当前需求版本为 v2。')).toBeTruthy();
+    expect(source.getByRole('link', { name: '查看确认时引用的需求 v2' }).getAttribute('href')).toBe(original);
+    expect(source.queryByRole('link', { name: /查看当前需求/ })).toBeNull();
+
+    const revised = { ...snapshot, requirements: [{ ...requirement, content_revision: 3, body: 'Later request' }] };
+    view.rerender(<ProjectDocuments client={client} snapshot={revised} />);
+    expect(source.getByText('需求已更新至 v3。现行约定仍引用 v2。')).toBeTruthy();
+    expect(source.getByRole('link', { name: '查看当前需求 v3' }).getAttribute('href')).toBe('#requirements?id=req_original&revision=3');
+    expect(screen.queryByText('Later request')).toBeNull();
+
+    view.rerender(<ProjectDocuments client={client} snapshot={revised} snapshotStale />);
+    expect(source.getByText('暂时无法核对当前需求版本。')).toBeTruthy();
+    expect(source.queryByRole('link', { name: /查看当前需求/ })).toBeNull();
+    expect(source.getByRole('link', { name: '查看确认时引用的需求 v2' }).getAttribute('href')).toBe(original);
+    expect(screen.getByText(contents.requirements)).toBeTruthy();
   });
 
   it('preserves the published text when the matching event or requirement evidence cannot be found', async () => {

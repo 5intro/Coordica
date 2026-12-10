@@ -4,6 +4,37 @@ import { ApiClient, messageOf } from '../api/client';
 import { Feedback, Field, Status, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
 
+export function RequirementRevisionReadback({ client, id, revision }: { client: ApiClient; id: string; revision: string }) {
+  const revisionNumber = Number(revision);
+  const valid = /^[1-9][0-9]*$/.test(revision) && Number.isSafeInteger(revisionNumber + 1);
+  const [result, setResult] = useState<Requirement | null>();
+  useEffect(() => {
+    if (!valid) return;
+    const controller = new AbortController();
+    // The existing history cursor is exclusive. Exact matching avoids
+    // substituting another revision when the requested record is missing.
+    const path = `/requirements/${encodeURIComponent(id)}?before=${revisionNumber + 1}`;
+    void client.read<RequirementDetail>(path, controller.signal).then(detail => {
+      if (controller.signal.aborted) return;
+      const matched = detail.requirement.id === id
+        ? detail.revisions?.find(({ requirement }) => requirement.id === id && (requirement.content_revision ?? 1) === revisionNumber)
+        : undefined;
+      setResult(matched?.requirement ?? null);
+    }).catch(() => { if (!controller.signal.aborted) setResult(null); });
+    return () => controller.abort();
+  }, [client, id, revisionNumber, valid]);
+  return <section className="requirement-evidence">
+    <h2>{valid ? `需求记录 · 内容版本 v${revisionNumber}` : '需求版本无效'}</h2>
+    <p><code>{id}</code></p>
+    {valid && (result ? <>
+      <h3>{result.title}</h3>
+      {result.state === 'withdrawn' && <p>此版本已撤回。</p>}
+      <p className="preserve-lines">{result.body}</p>
+    </> : <p role="status">{result === undefined ? '正在读取所选需求版本…' : '无法核对所选需求版本。'}</p>)}
+    <p><a href={`#requirements?id=${encodeURIComponent(id)}`}>打开当前需求</a></p>
+  </section>;
+}
+
 const changeLabels: Record<string, string> = { queued: '等待 Leader 规划', waiting_stop: '等待旧执行停止', assessing: 'Leader 评估中', applied: '已更新计划', blocked: '需要处理', superseded: '已被后续版本取代' };
 export function RequirementLifecycle({ requirement, client, refresh }: { requirement: Requirement; client: ApiClient; refresh: () => void }) {
   const [mode, setMode] = useState<'revise' | 'withdraw' | null>(null);
