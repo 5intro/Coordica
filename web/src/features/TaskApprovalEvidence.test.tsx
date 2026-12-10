@@ -29,3 +29,25 @@ it.each<[Node | undefined, string]>([
   expect(link?.getAttribute('href')).toBe(selected ? `#agents?nodeFilter=${encodeURIComponent(node.id)}` : undefined);
   expect(write).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['pinned Codex', pinned, true],
+  ['unpinned Codex', { ...pinned, codex_pilot_node_id: undefined }, true],
+  ['another tool', { ...pinned, tool: 'dsh', codex_pilot_node_id: undefined }, false],
+  ['already approved', { ...pinned, state: 'ready', approved_version: pinned.version }, false],
+] as const)('clarifies the task approval boundary for %s', (_name, task, describesApproval) => {
+  const client = new ApiClient('fixture');
+  const write = vi.spyOn(client, 'write');
+  render(<Tasks snapshot={{ ...centerSnapshot, tasks: [task], nodes: [other, node], runs: [] }}
+    client={client} refresh={() => undefined} />);
+  const hint = screen.queryByText('此处仅授权 Runner 启动任务。工作台无法处理 Codex 命令审批。');
+  const approve = screen.queryByRole('button', { name: '批准执行' });
+  if (describesApproval) {
+    expect(hint?.id).toBeTruthy();
+    expect(approve?.getAttribute('aria-describedby')).toBe(hint?.id);
+  } else {
+    expect(hint).toBeNull();
+    expect(approve?.hasAttribute('aria-describedby')).not.toBe(true);
+  }
+  expect(write).not.toHaveBeenCalled();
+});

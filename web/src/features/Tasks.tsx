@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Snapshot, Task } from '../api.generated';
 import { ApiClient } from '../api/client';
@@ -77,6 +77,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
 
 function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }: TaskViewProps & { task: Task; onSelect: (id: string) => void }) {
   const action = useAction(refresh);
+  const approvalScopeId = useId();
   const [scopeDraft, setScopeDraft] = useState<{ version: number; paths: string[] }>();
   const [budgetDraft, setBudgetDraft] = useState<Task>();
   const runs = (snapshot.runs ?? []).filter((run) => run.task_id === task.id);
@@ -95,6 +96,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   const explainPausedResources = !snapshotStale && !terminal && task.hold_reason === 'paused'
     && Boolean(task.hot_resources?.length) && runs.some((run) => run.kind === 'implement');
   const pendingApproval = task.state === 'draft';
+  const explainApprovalScope = pendingApproval && task.tool === 'codex';
   const goal = snapshot.planning_document;
   const approvedAfterGoalChange = task.hold_reason === 'goal_changed' && task.state === 'ready' &&
     task.approved_version > 0 && goal?.status === 'admitted' &&
@@ -121,7 +123,25 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     </p>}
     {explainPausedResources && <p className="muted">进程确认静止后，暂停任务仍保留已取得的排他资源。</p>}
     {pendingApproval && <TaskApprovalEvidence task={task} runner={pilotNode} />}
-    <div className="actions task-actions">{pendingApproval && <button className="primary" disabled={action.busy} onClick={() => transition('approve', '任务契约已批准。')}>批准执行</button>}{!terminal && (blocked ? <button className="secondary" disabled={action.busy || usedPilotClaim} onClick={() => transition('resume', '已请求恢复任务。')}>{resumeLabel}</button> : <button className="secondary" disabled={action.busy} onClick={() => transition('pause', '已请求暂停任务。')}>暂停</button>)}{!terminal && <button className="secondary" disabled={action.busy || Boolean(task.current_run_id)} onClick={() => setBudgetDraft(budgetDraft ? undefined : { ...task })}>调整预算</button>}{!terminal && <button className="secondary" disabled={action.busy} onClick={() => setScopeDraft(scopeDraft ? undefined : { version: task.version, paths: task.allowed_paths ?? [] })}>调整范围</button>}{!terminal && <button className="text-button danger" disabled={action.busy} onClick={() => { if (window.confirm(`撤销“${task.title}”的继续执行授权？已发生的集成不会自动撤回。`)) transition('cancel', '任务已取消。'); }}>取消任务</button>}</div><Feedback {...action} />
+    {explainApprovalScope && <p id={approvalScopeId} className="muted">此处仅授权 Runner 启动任务。工作台无法处理 Codex 命令审批。</p>}
+    <div className="actions task-actions">
+      {pendingApproval && <button className="primary" disabled={action.busy}
+        aria-describedby={explainApprovalScope ? approvalScopeId : undefined}
+        onClick={() => transition('approve', '任务契约已批准。')}>批准执行</button>}
+      {!terminal && (blocked
+        ? <button className="secondary" disabled={action.busy || usedPilotClaim}
+          onClick={() => transition('resume', '已请求恢复任务。')}>{resumeLabel}</button>
+        : <button className="secondary" disabled={action.busy}
+          onClick={() => transition('pause', '已请求暂停任务。')}>暂停</button>)}
+      {!terminal && <button className="secondary" disabled={action.busy || Boolean(task.current_run_id)}
+        onClick={() => setBudgetDraft(budgetDraft ? undefined : { ...task })}>调整预算</button>}
+      {!terminal && <button className="secondary" disabled={action.busy}
+        onClick={() => setScopeDraft(scopeDraft ? undefined : { version: task.version, paths: task.allowed_paths ?? [] })}>调整范围</button>}
+      {!terminal && <button className="text-button danger" disabled={action.busy} onClick={() => {
+        if (window.confirm(`撤销“${task.title}”的继续执行授权？已发生的集成不会自动撤回。`)) transition('cancel', '任务已取消。');
+      }}>取消任务</button>}
+    </div>
+    <Feedback {...action} />
     {dshRun && <DSHResume key={`${dshRun.id}:${dshRun.version}:${task.version}`} task={task} run={dshRun}
       client={client} nodeName={dshNode?.name} workbenchResume={workbenchResume} sendFollowup={workbenchResume && dshNode?.capabilities?.some((cap) => cap.tool === 'dsh' && cap.available && cap.dsh_followup_execution)} prepareFollowup={workbenchResume && dshNode?.capabilities?.some((cap) => cap.tool === 'dsh' && cap.available && cap.dsh_workbench_resume && cap.dsh_followup_preparation)} />}
     {!terminal && budgetDraft && <BudgetEditor task={budgetDraft} client={client} refresh={refresh} onClose={() => setBudgetDraft(undefined)} />}{!terminal && scopeDraft && <form className="scope-form form-stack" onSubmit={expand}><Field label="完整允许路径" hint="提交新范围版本，不修改已发生的授权事实。"><textarea name="paths" rows={4} required defaultValue={scopeDraft.paths.join('\n')} /></Field><Field label="变更理由"><textarea name="reason" rows={2} required /></Field><button className="primary align-end" disabled={action.busy}>批准新范围</button></form>}<WorkHistory client={client} anchor={{ kind: 'task', id: task.id }} />
