@@ -1,4 +1,5 @@
 import type { Capability, Node, Task, ToolScheduling } from '../api.generated';
+import { time } from '../components/ui';
 
 export function TaskAllowedPaths({ paths }: { paths: Task['allowed_paths'] }) {
   return <div className="code-list">
@@ -83,6 +84,9 @@ export function TaskApprovalEvidence({ task, runner, nodes, snapshotStale }: {
           ? <>
             <p>指定 Runner · {runner?.name ?? task.codex_pilot_node_id}</p>
             <p>{codexProbeSummary(runner)}</p>
+            {runner && !runner.revoked && <p>
+              {snapshotStale ? '中心状态未刷新。' : ''}最近上报：{time(runner.last_seen)}。当前是否在线和能否领取仍待确认。
+            </p>}
             {runner && <a href={`#agents?nodeFilter=${encodeURIComponent(runner.id)}`}>查看该主机的 Agent 报告</a>}
           </>
           : task.verification ? <p>未指定 Runner，按现有规则分配</p>
