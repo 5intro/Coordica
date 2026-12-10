@@ -211,6 +211,10 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 			return initErr
 		}
 		v.Initialization = &init
+		if init.SourceRequirement != nil {
+			verified := initializationSourceVerified(tx, init)
+			v.InitializationSourceVerified = &verified
+		}
 		if err = phaseBSnapshot(tx, &v); err != nil {
 			return err
 		}

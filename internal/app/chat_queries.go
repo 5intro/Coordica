@@ -260,6 +260,9 @@ func safeCapabilities(caps []domain.Capability) []domain.ChatAgentCapability {
 // All limited initialization replies, including durable replays, use this same
 // projection. Original evidence, answers and normative policy remain private.
 func safeInitialization(v domain.Initialization) domain.Initialization {
+	if v.SourceRequirement != nil {
+		return domain.Initialization{Version: v.Version, Status: v.Status, Detail: "此访谈在 Owner 项目准备页面审阅"}
+	}
 	if v.Leader != nil {
 		selection := *v.Leader
 		selection.Tool, selection.Model = redacted(selection.Tool), redacted(selection.Model)

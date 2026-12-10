@@ -46,6 +46,12 @@ type InitializationFeedback struct {
 	Source       ChatSource `json:"source"`
 	CreatedAt    time.Time  `json:"created_at"`
 }
+type InitializationRequirementSource struct {
+	ID              string `json:"id"`
+	ContentRevision int64  `json:"content_revision"`
+	ContentDigest   string `json:"content_digest"`
+	ScopeDigest     string `json:"scope_digest"`
+}
 type Initialization struct {
 	CheckInputPaths     []string                 `json:"check_input_paths,omitempty"`
 	Leader              *LeaderSelection         `json:"leader,omitempty"`
@@ -68,12 +74,16 @@ type Initialization struct {
 	OperationVersion    int64                    `json:"operation_version"`
 	OperationState      string                   `json:"operation_state"`
 	Detail              string                   `json:"detail"`
+
+	SourceRequirement *InitializationRequirementSource `json:"source_requirement,omitempty"`
 }
 type InitializationRequest struct {
 	ExpectedVersion int64            `json:"expected_version"`
 	Kind            string           `json:"kind"`
 	Leader          *LeaderSelection `json:"leader,omitempty"`
 	LeaderVersion   *int64           `json:"leader_version,omitempty"`
+
+	SourceRequirement *WorkReference `json:"source_requirement,omitempty"`
 }
 type InitializationAnswer struct {
 	ExpectedVersion int64      `json:"expected_version"`

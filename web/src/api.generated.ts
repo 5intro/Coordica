@@ -121,6 +121,12 @@ export interface InitializationFeedback {
   source: ChatSource;
   created_at: string;
 }
+export interface InitializationRequirementSource {
+  id: string;
+  content_revision: number;
+  content_digest: string;
+  scope_digest: string;
+}
 export interface Initialization {
   check_input_paths?: (string)[] | null;
   leader?: LeaderSelection | null;
@@ -143,12 +149,14 @@ export interface Initialization {
   operation_version: number;
   operation_state: string;
   detail: string;
+  source_requirement?: InitializationRequirementSource | null;
 }
 export interface InitializationRequest {
   expected_version: number;
   kind: string;
   leader?: LeaderSelection | null;
   leader_version?: number | null;
+  source_requirement?: WorkReference | null;
 }
 export interface InitializationAnswer {
   expected_version: number;
@@ -1219,6 +1227,7 @@ export interface Snapshot {
   candidates: (Candidate)[] | null;
   nodes: (Node)[] | null;
   events: (Event)[] | null;
+  initialization_source_verified?: boolean | null;
 }
 export interface VersionRequest {
   expected_version: number;

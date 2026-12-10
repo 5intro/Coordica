@@ -64,6 +64,7 @@ func publicPreparationTypes() []any {
 		domain.InitializationQuestion{},
 		domain.InitializationResult{},
 		domain.InitializationFeedback{},
+		domain.InitializationRequirementSource{},
 		domain.Initialization{},
 		domain.InitializationRequest{},
 		domain.InitializationAnswer{},
