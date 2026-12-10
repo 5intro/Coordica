@@ -45,10 +45,14 @@ describe('Overview factual work lists', () => {
     const navigate = vi.fn();
     view.rerender(<Overview snapshot={{ ...centerSnapshot, tasks: [{ ...localTask, state: 'draft' }], runs: [{ ...localRun, state: 'lost' }] }} navigate={navigate} />);
     const todos = within(screen.getByRole('region', { name: '人工待办' }));
-    expect(todos.getAllByRole('button')).toHaveLength(2);
-    fireEvent.click(todos.getByRole('button', { name: /未确认静止/ }));
-    fireEvent.click(screen.getByRole('button', { name: '打开运行页面 →' }));
+    expect(todos.getAllByRole('button')).toHaveLength(1);
+    const runLink = todos.getByRole('link', { name: /未确认静止/ });
+    expect(runLink.getAttribute('href')).toBe(`#runs?id=${localRun.id}`);
+    fireEvent.click(runLink, { ctrlKey: true });
+    expect(navigate).not.toHaveBeenCalled();
+    fireEvent.click(runLink);
     expect(navigate).toHaveBeenCalledWith('runs', localRun.id);
+    expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(todos.getByRole('button', { name: /待批准/ }));
     expect(screen.getByRole('dialog', { name: localTask.title })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '打开任务页面 →' }));
@@ -59,12 +63,14 @@ describe('Overview factual work lists', () => {
 
   it('places a stop without a receipt above drafts and keeps overflow reachable', () => {
     const drafts = Array.from({ length: 5 }, (_, i) => ({ ...localTask, id: `draft-${i}`, title: `草稿 ${i}`, state: 'draft' }));
-    const stopping = { ...localRun, state: 'cancel_requested', quiescent: false };
+    const stopping = { ...localRun, id: 'run:stopping', state: 'cancel_requested', quiescent: false };
     const navigate = show({ ...centerSnapshot, tasks: drafts, runs: [stopping] });
     const attention = within(screen.getByRole('region', { name: '人工待办' }));
-    const rows = attention.getAllByRole('button').filter((button) => button.classList.contains('overview-attention-row'));
-    expect(rows[0].textContent).toContain('停止未确认');
-    expect(rows).toHaveLength(4);
+    expect(attention.getAllByRole('listitem')).toHaveLength(4);
+    const first = within(attention.getAllByRole('listitem')[0]).getByRole('link', { name: /停止未确认/ });
+    expect(first.getAttribute('href')).toBe('#runs?id=run%3Astopping');
+    fireEvent.click(first);
+    expect(navigate).toHaveBeenCalledWith('runs', stopping.id);
     fireEvent.click(attention.getByRole('button', { name: '查看全部' }));
     const all = within(screen.getByRole('dialog', { name: '需要你处理' }));
     fireEvent.click(all.getByRole('button', { name: /草稿 4/ }));

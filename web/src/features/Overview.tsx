@@ -177,13 +177,24 @@ export function Overview({ snapshot, snapshotStale = false, navigate, onNewRequi
           <h2>需要你处理 <span>{todos.length}</span></h2>
           {todos.length > attentionPreview && <button className="text-button" onClick={() => setShowTodos(true)}>查看全部</button>}
         </div>
-        <ul>{todos.slice(0, attentionPreview).map((entry) => <li key={entry.id}>
-          <button className="overview-attention-row" onClick={() => entry.page === 'blocks' ? navigate(entry.page, entry.target) : inspect(entry.page, entry.target)}>
+        <ul>{todos.slice(0, attentionPreview).map((entry) => {
+          const content = <>
             <span className="overview-attention-status">{entry.status}</span>
             <span><strong>{entry.title}</strong><small>{entry.detail}</small></span>
             <span className="overview-attention-arrow" aria-hidden="true">→</span>
-          </button>
-        </li>)}</ul>
+          </>;
+          return <li key={entry.id}>{entry.page === 'runs'
+            ? <a className="overview-attention-row" href={`#runs?id=${encodeURIComponent(entry.target)}`} onClick={(event) => {
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              navigate('runs', entry.target);
+            }}>{content}</a>
+            : <button className="overview-attention-row"
+              onClick={() => entry.page === 'blocks' ? navigate(entry.page, entry.target) : inspect(entry.page, entry.target)}>
+              {content}
+            </button>}
+          </li>;
+        })}</ul>
       </section>}
       <aside className="overview-hosts" aria-label="主机运行动态">
         <header><h2>执行概况</h2>{link('agents', '管理主机')}</header>

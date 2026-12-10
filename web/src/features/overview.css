@@ -18,6 +18,7 @@
 .overview .overview-attention-row {
   display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%;
   min-height: 53px; background: transparent; color: var(--ink); text-align: start; padding: 5px 8px;
+  text-decoration: none;
 }
 .overview-attention-row strong { display: block; font-size: 14px; }
 .overview-attention-row small { display: block; color: var(--muted); font-size: 12px; }
