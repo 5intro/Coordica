@@ -256,6 +256,8 @@ type Snapshot struct {
 	Candidates          []Candidate           `json:"candidates"`
 	Nodes               []Node                `json:"nodes"`
 	Events              []Event               `json:"events"`
+
+	InitializationSourceVerified *bool `json:"initialization_source_verified,omitempty"`
 }
 type NodeSnapshot struct {
 	APIVersion    string        `json:"api_version"`

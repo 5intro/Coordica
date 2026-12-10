@@ -90,6 +90,22 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 		if op.InitializationVersion != v.Version || initializationPolicy(p) != v.PolicyDigest {
 			return domain.Fail("version_conflict", "初始化输入已变化")
 		}
+		if _, e = boundInitializationRequirement(tx, v.SourceRequirement); e != nil {
+			if !errors.Is(e, errInitializationRequirement) {
+				return e
+			}
+			discardInitializationResult(&v)
+			op.State, op.Settled, op.TreeStopped = "rejected", true, true // Never launched.
+			op.Version++
+			if e = tx.Put("initialization_operation", op.ID, op); e != nil {
+				return e
+			}
+			if e = tx.Put("initialization", "current", v); e != nil {
+				return e
+			}
+			op.ID = ""
+			return s.audit(tx, Actor{ID: "center"}, "initialization.rejected", v.OperationID, "source unavailable")
+		}
 		op.State = "running"
 		op.Version++
 		op.Attempt++
@@ -127,6 +143,7 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 		v.CheckInputPaths = r.CheckInputs
 	}
 	var dir string
+	var source *domain.RequirementContext
 	if e == nil {
 		dir, e = os.MkdirTemp("", "coordica-initialization-")
 	}
@@ -145,6 +162,11 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 			if current.State != "running" || current.Generation != op.Generation {
 				return domain.Fail("stale_run", "初始化已取消")
 			}
+			resolved, err := boundInitializationRequirement(tx, v.SourceRequirement)
+			if err != nil {
+				return err
+			}
+			source = resolved
 			current.WorkingDirectory = dir
 			return tx.Put("initialization_operation", current.ID, current)
 		})
@@ -153,7 +175,7 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 		e = errors.New("initialization executor unavailable")
 	}
 	if e == nil {
-		r.Outcome, e = executeInitializationLeader(callCtx, w, op, p, v, dir)
+		r.Outcome, e = executeInitializationLeader(callCtx, w, op, p, v, source, dir)
 	}
 	if e != nil {
 		r.Outcome.Error = planningErrorText(e)
@@ -244,7 +266,14 @@ func (w *InitializationWorker) apply(ctx context.Context, r initializationReceip
 			result, err := decodeInitialization(r.Outcome.Output, v)
 			cancelled := op.State == "cancel_requested"
 			valid := initializationIssuer(tx, op) == nil && err == nil && r.Outcome.Error == "" && r.InputUnchanged && v.OperationID == op.ID && v.Version == r.Version && p.Paused && initializationPolicy(p) == v.PolicyDigest && s.Now().Before(op.Deadline) && op.State != "cancel_requested"
-			if valid {
+			_, sourceErr := boundInitializationRequirement(tx, v.SourceRequirement)
+			if sourceErr != nil && !errors.Is(sourceErr, errInitializationRequirement) {
+				return sourceErr
+			}
+			if sourceErr != nil {
+				discardInitializationResult(&v)
+				op.State = "failed"
+			} else if valid {
 				v.CoveredPaths = result.InspectedPaths
 				for _, path := range v.AvailablePaths {
 					found := false

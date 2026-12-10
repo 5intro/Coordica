@@ -3458,6 +3458,16 @@
             }
           ]
         },
+        "source_requirement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InitializationRequirementSource"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "source_sha": {
           "type": "string"
         },
@@ -3709,11 +3719,45 @@
               "type": "null"
             }
           ]
+        },
+        "source_requirement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkReference"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "expected_version",
         "kind"
+      ],
+      "type": "object"
+    },
+    "InitializationRequirementSource": {
+      "additionalProperties": false,
+      "properties": {
+        "content_digest": {
+          "type": "string"
+        },
+        "content_revision": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "scope_digest": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "content_revision",
+        "content_digest",
+        "scope_digest"
       ],
       "type": "object"
     },
@@ -6420,6 +6464,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Initialization"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "initialization_source_verified": {
+          "anyOf": [
+            {
+              "type": "boolean"
             },
             {
               "type": "null"

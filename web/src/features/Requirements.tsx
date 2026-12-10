@@ -6,6 +6,7 @@ import { completedTask, taskExecutionState } from './taskState';
 import { matches } from './management';
 import { usePoolSearch } from '../hooks/usePoolSearch';
 import { useRouteField } from '../hooks/useRouteField';
+import { PrepareFromRequirement } from './initialization/PreparationRequirement';
 import { PoolInspection } from '../components/material/PoolInspection';
 import { Glass } from '../components/material/Glass';
 import { RequirementComposer } from './RequirementComposer';
@@ -13,7 +14,7 @@ import { RequirementLifecycle } from './RequirementLifecycle';
 import { WorkHistory } from './WorkHistory';
 import { activeRequirement, requirementTasks } from './requirementState';
 
-export function Requirements({ requirements, client, refresh, tasks = [], runs = [], nodes = [], navigate }: { nodes?: Node[]; tasks?: Task[]; runs?: Run[]; navigate?: (page: 'tasks' | 'requirements', id?: string) => void; requirements: Requirement[]; client: ApiClient; refresh: () => void }) {
+export function Requirements({ requirements, client, refresh, tasks = [], runs = [], nodes = [], navigate, canPrepare = false }: { canPrepare?: boolean; nodes?: Node[]; tasks?: Task[]; runs?: Run[]; navigate?: (page: 'tasks' | 'requirements', id?: string) => void; requirements: Requirement[]; client: ApiClient; refresh: () => void }) {
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const search = usePoolSearch('requirements');
@@ -79,6 +80,7 @@ export function Requirements({ requirements, client, refresh, tasks = [], runs =
           <summary>最初原文</summary><p className="preserve-lines">{requirement.original_text}</p>
         </details>}
         {requirement.assistant_summary && <><h3>助手摘要</h3><p className="preserve-lines">{requirement.assistant_summary}</p></>}
+        {canPrepare && <PrepareFromRequirement key={requirement.id + ':' + requirement.version} requirement={requirement} client={client} />}
       </section>
       <section className="requirement-evidence">
         <h3>第 {revision} 版关联任务 · {current.length}

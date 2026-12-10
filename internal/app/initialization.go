@@ -64,9 +64,11 @@ func initializationDigest(v domain.Initialization) string {
 		Available, Covered, Omissions []string
 		Result                        *domain.InitializationResult
 		Feedback                      []domain.InitializationFeedback
-		Leader                        *domain.LeaderSelection `json:"leader,omitempty"`
-		CheckInputs                   []string                `json:"check_inputs,omitempty"`
-	}{v.Version, v.Kind, v.SourceSHA, v.PolicyDigest, v.AvailablePaths, v.CoveredPaths, v.Omissions, v.Result, v.Feedback, v.Leader, v.CheckInputPaths})
+		Leader                        *domain.LeaderSelection                 `json:"leader,omitempty"`
+		CheckInputs                   []string                                `json:"check_inputs,omitempty"`
+		SourceRequirement             *domain.InitializationRequirementSource `json:"source_requirement,omitempty"`
+	}{v.Version, v.Kind, v.SourceSHA, v.PolicyDigest, v.AvailablePaths, v.CoveredPaths, v.Omissions,
+		v.Result, v.Feedback, v.Leader, v.CheckInputPaths, v.SourceRequirement})
 	return Hash(string(b))
 }
 func baselineGate(tx *store.Tx, t *domain.Task, bind bool) error {
@@ -192,6 +194,17 @@ func (s *Service) RequestInitialization(ctx context.Context, a Actor, key string
 	if req.Kind != "existing" && req.Kind != "new" {
 		return nil, domain.Fail("invalid_input", "kind must be existing or new")
 	}
+	if reference := req.SourceRequirement; reference != nil {
+		if err := owner(a); err != nil {
+			return nil, err
+		}
+		if req.Kind != "new" || reference.Kind != "requirement" || reference.Revision <= 0 {
+			return nil, domain.Fail("invalid_input", "新项目访谈需要明确的需求内容版本")
+		}
+		if err := domain.ValidateWorkReference(*reference, true); err != nil {
+			return nil, err
+		}
+	}
 	if (req.Leader == nil) != (req.LeaderVersion == nil) {
 		return nil, domain.Fail("invalid_input", "Leader selection requires its exact configuration version")
 	}
@@ -200,7 +213,19 @@ func (s *Service) RequestInitialization(ctx context.Context, a Actor, key string
 			return nil, err
 		}
 	}
-	if raw, found, err := replayMutation(ctx, s, a, key, "initialization.request", req, conversationCheck(a)); found || err != nil {
+	var binding *domain.InitializationRequirementSource
+	check := func(tx *store.Tx) error {
+		if err := conversationCheck(a)(tx); err != nil {
+			return err
+		}
+		if a.Role != "owner" {
+			return ownerForBoundInitialization(tx, a)
+		}
+		var err error
+		binding, err = selectInitializationRequirement(tx, a, req.SourceRequirement)
+		return err
+	}
+	if raw, found, err := replayMutation(ctx, s, a, key, "initialization.request", req, check); found || err != nil {
 		return initializationResponse(a, raw, err)
 	}
 	if req.Leader != nil {
@@ -235,7 +260,7 @@ func (s *Service) RequestInitialization(ctx context.Context, a Actor, key string
 		return nil, domain.Fail("analysis_input", e.Error())
 	}
 
-	raw, err := s.mutateWithCheck(ctx, a, key, "initialization.request", req, conversationCheck(a), func(tx *store.Tx) (any, error) {
+	raw, err := s.mutateWithCheck(ctx, a, key, "initialization.request", req, check, func(tx *store.Tx) (any, error) {
 		v, e := initialization(tx)
 		if e != nil {
 			return nil, e
@@ -269,6 +294,20 @@ func (s *Service) RequestInitialization(ctx context.Context, a Actor, key string
 				return nil, err
 			}
 		}
+		if binding != nil {
+			if e = requireInitialInterview(tx, v); e != nil {
+				return nil, e
+			}
+		}
+		if v.SourceRequirement != nil {
+			if e = tx.Put("initialization_analysis", fmt.Sprint(v.Version), v); e != nil {
+				return nil, e
+			}
+		}
+		if binding != nil || v.SourceRequirement != nil {
+			v.Feedback = []domain.InitializationFeedback{}
+		}
+		v.SourceRequirement = binding
 		v.Version++
 		v.AvailablePaths = []string{}
 		v.CheckInputPaths = nil
@@ -348,14 +387,23 @@ func (s *Service) AnswerInitialization(ctx context.Context, a Actor, key string,
 	if !boundedText(req.OriginalText, 16384, true) || !boundedText(req.QuestionID, 128, false) || domain.ValidateChatSource(req.Source) != nil {
 		return nil, domain.Fail("invalid_input", "需要原始反馈与来源标识")
 	}
-	raw, err := s.mutateWithCheck(ctx, a, key, "initialization.answer", req, conversationCheck(a), func(tx *store.Tx) (any, error) {
+	var v domain.Initialization
+	check := func(tx *store.Tx) error {
+		if e := conversationCheck(a)(tx); e != nil {
+			return e
+		}
+		var e error
+		v, e = initialization(tx)
+		if e != nil || v.SourceRequirement == nil {
+			return e
+		}
+		return checkBoundInitializationAnswer(tx, a, v, req)
+	}
+	raw, err := s.mutateWithCheck(ctx, a, key, "initialization.answer", req, check, func(tx *store.Tx) (any, error) {
 		if replay, ok, e := chatSourceReplay(tx, "initialization.answer", req.Source, req); e != nil || ok {
 			return replay, e
 		}
-		v, e := initialization(tx)
-		if e != nil {
-			return nil, e
-		}
+		var e error
 		if e = version(v.Version, req.ExpectedVersion); e != nil {
 			return nil, e
 		}
@@ -430,6 +478,10 @@ func (s *Service) ConfirmInitialization(ctx context.Context, a Actor, key string
 		}
 		if current.Version != req.ExpectedVersion || current.Digest != req.Digest || initializationPolicy(p) != current.PolicyDigest || current.SourceSHA != v.SourceSHA {
 			return domain.Fail("version_conflict", "confirmation no longer matches reviewed input")
+		}
+		if current.Status != "initialized" {
+			_, e = boundInitializationRequirement(tx, current.SourceRequirement)
+			return e
 		}
 		return nil
 	}, func(tx *store.Tx) (any, error) {

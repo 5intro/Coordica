@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { AutomationSettings, Initialization } from '../../api.generated';
+import type { AutomationSettings, Initialization, WorkReference } from '../../api.generated';
 import { Feedback, Field } from '../../components/ui';
 import type { PreparationControls, PreparationState } from './types';
 import { LeaderSelector } from './LeaderSelector';
@@ -18,23 +18,30 @@ const guidance: Record<string, string> = {
   initialized: '这里保留已确认约定。开发目标需另行授权，当前调度设置不变。',
 };
 
-export function InitializationOperations({ project, current, client, action }: PreparationState & PreparationControls) {
+export function InitializationOperations({ project, current, client, action,
+  sourceSelected = false, sourceReference, onSourceStarted,
+}: PreparationState & PreparationControls & {
+  sourceSelected?: boolean; sourceReference?: WorkReference; onSourceStarted?: () => void;
+}) {
   const [choice, setChoice] = useState<{ kind: 'new' | 'existing' }>();
-  const kind = choice?.kind ?? (current?.kind === 'new' ? 'new' : 'existing');
+  const kind = sourceSelected ? 'new' : choice?.kind ?? (current?.kind === 'new' ? 'new' : 'existing');
   const analyzing = current?.status === 'analyzing';
   const unknown = current?.operation_state === 'unknown_live';
   const [leaderOpened, setLeaderOpened] = useState(false);
   const leader = useLeaderConfiguration(client, leaderOpened);
   async function analyze() {
+    if (sourceSelected && !sourceReference) return;
     const submitted = choice;
     const selected = leader.draft;
     const accepted = await action.execute(() => client.write<Initialization>('/initialization/analyze', {
       expected_version: current?.version ?? 0, kind,
+      ...(sourceReference && { source_requirement: sourceReference }),
       ...(selected && { leader: selected, leader_version: leader.configuration?.version }),
-    }), '只读分析请求已登记。未授权任何开发任务。');
+    }), sourceReference ? '来源已绑定。访谈请求已登记，未授权开发任务。' : '只读分析请求已登记。未授权任何开发任务。');
     if (accepted) {
       setChoice((latest) => latest === submitted ? undefined : latest);
       if (selected) leader.accepted(selected);
+      if (sourceReference) onSourceStarted?.();
     }
   }
   async function saveLeader() {
@@ -54,7 +61,8 @@ export function InitializationOperations({ project, current, client, action }: P
   return (
     <section className="panel" aria-labelledby="initialization-status">
       <h2 id="initialization-status">{labels[current?.status ?? 'draft']}</h2>
-      <p role="status">{guidance[current?.status ?? 'draft']}</p>
+      <p role="status">{current?.source_requirement && current.status === 'interview'
+      ? '在此回答问题并继续当前访谈。' : guidance[current?.status ?? 'draft']}</p>
       {kind === 'existing' && <p className="muted">
         只读分析读取固定提交的源码。这里尚未验证中心能否从项目仓库克隆。
         {!project.repository_url.includes('://') && '本地项目仓库请使用完整克隆，确认 Git 对象齐全后再批准执行。'}
@@ -66,7 +74,7 @@ export function InitializationOperations({ project, current, client, action }: P
       <details open={!current?.kind}>
         <summary>{current?.status === 'initialized' ? '重新分析项目' : '分析选项'}</summary>
         <Field label="项目输入类型" hint="已有仓库分析固定提交；新项目通过访谈补齐需求与架构。">
-          <select value={kind} onChange={(event) => setChoice({ kind: event.target.value === 'new' ? 'new' : 'existing' })}>
+          <select value={kind} disabled={sourceSelected} onChange={(event) => setChoice({ kind: event.target.value === 'new' ? 'new' : 'existing' })}>
             <option value="existing">已有仓库 · 固定提交只读分析</option>
             <option value="new">新项目 · 需求与架构访谈</option>
           </select>
@@ -79,9 +87,12 @@ export function InitializationOperations({ project, current, client, action }: P
         </details>
       </details>
       <button className="primary" disabled={action.busy || !project.paused || analyzing || unknown ||
+        sourceSelected && (!sourceReference || !!current?.approved_version) ||
         !!leader.draft && (!leader.valid || leader.loading || !leader.configuration)}
         onClick={() => void analyze()}>
-        {current?.status === 'initialized' ? '暂停后重新初始化（使旧任务授权失效）' : '打开项目并请求只读初始化'}
+        {sourceSelected ? '用这版需求开始访谈' : current?.status === 'initialized'
+          ? '暂停后重新初始化（使旧任务授权失效）' : current?.source_requirement
+          ? '开始不关联需求的初始化' : '打开项目并请求只读初始化'}
       </button>
       {analyzing && !unknown && (
         <button className="secondary" disabled={action.busy} onClick={() => void action.execute(

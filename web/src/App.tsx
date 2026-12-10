@@ -102,12 +102,13 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
               : !snapshot ? <div className="panel connection-panel"><Empty title={loading ? '正在读取中心状态' : '尚未取得中心状态'}>{loading ? '仅显示服务端实际记录。' : '确认 owner token 与中心连接后重试。'}</Empty>{!loading && <div className="actions"><button className="primary" onClick={refresh}>重新连接</button><button className="secondary" onClick={logout}>更换凭据</button></div>}</div>
                 : !project && !['agents', 'automation', 'planning'].includes(page) ? <ProjectSetup client={client} refresh={refresh} />
                   : <div className={`feature-page feature-${page}`}>
-                    {page === 'initialization' && <ProjectInitialization snapshot={snapshot} client={client} refresh={refresh} />}
+                    {page === 'initialization' && <ProjectInitialization snapshot={snapshot} client={client} refresh={refresh} snapshotStale={Boolean(error)} />}
                     {page === 'planning' && <Planning snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
                     {page === 'automation' && <Automation settings={snapshot.automation} nodes={snapshot.nodes ?? []} client={client} refresh={refresh} />}
                     {page === 'overview' && <Overview snapshot={snapshot} snapshotStale={Boolean(error)} navigate={navigate}
                       onNewRequirement={() => { setRequirementNotice(''); setComposer(true); }} />}
-                    {visited.has('requirements') && <div hidden={page !== 'requirements'}><Requirements runs={snapshot.runs ?? []} nodes={snapshot.nodes ?? []} requirements={snapshot.requirements ?? []} tasks={snapshot.tasks ?? []} navigate={navigate} client={client} refresh={refresh} /></div>}
+                    {visited.has('requirements') && <div hidden={page !== 'requirements'}><Requirements canPrepare={Boolean(project?.paused && !error && !snapshot.initialization?.approved_version && !snapshot.tasks?.length)}
+                      runs={snapshot.runs ?? []} nodes={snapshot.nodes ?? []} requirements={snapshot.requirements ?? []} tasks={snapshot.tasks ?? []} navigate={navigate} client={client} refresh={refresh} /></div>}
                     {visited.has('tasks') && <div hidden={page !== 'tasks'}>
                       <Tasks snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} />
                     </div>}
