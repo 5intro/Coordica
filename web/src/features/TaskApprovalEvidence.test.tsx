@@ -2,6 +2,7 @@ import { render, screen, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Node } from '../api.generated';
 import { ApiClient } from '../api/client';
+import { time } from '../components/ui';
 import { centerSnapshot } from '../test/connectionInfo';
 import { localTask, nodeSnapshot } from '../test/nodeSnapshot';
 import { Tasks } from './Tasks';
@@ -50,6 +51,27 @@ it.each([
     expect(approve?.hasAttribute('aria-describedby')).not.toBe(true);
   }
   expect(write).not.toHaveBeenCalled();
+});
+
+it('shows the pinned Runner’s last report without inferring connectivity or dispatch', () => {
+  const selected = { ...node, last_seen: '2026-10-11T05:00:00Z', capabilities: [capability] };
+  const another = { ...other, last_seen: '2026-10-11T05:02:00Z' };
+  const client = new ApiClient('fixture');
+  const snapshot = { ...centerSnapshot, tasks: [pinned], nodes: [another, selected], runs: [] };
+  const view = render(<Tasks snapshot={snapshot} client={client} refresh={() => undefined} />);
+  const evidence = within(screen.getByRole('region', { name: '批准前核对' }));
+  const status = '当前是否在线和能否领取仍待确认。';
+  const report = `最近上报：${time(selected.last_seen)}。${status}`;
+  expect(evidence.getByText(report)).toBeTruthy();
+  expect(evidence.queryByText(`最近上报：${time(another.last_seen)}。${status}`)).toBeNull();
+
+  view.rerender(<Tasks snapshot={snapshot} client={client} refresh={() => undefined} snapshotStale />);
+  expect(evidence.getByText(`中心状态未刷新。${report}`)).toBeTruthy();
+
+  const returned = { ...selected, last_seen: '2026-10-11T05:03:00Z' };
+  view.rerender(<Tasks snapshot={{ ...snapshot, nodes: [another, returned] }} client={client} refresh={() => undefined} />);
+  expect(evidence.getByText(`最近上报：${time(returned.last_seen)}。${status}`)).toBeTruthy();
+  expect(evidence.queryByText(report)).toBeNull();
 });
 
 it('keeps reports and settings tied to the draft tool and the exact paired Runner', () => {
