@@ -45,6 +45,36 @@ func readyBoundInterview(t *testing.T, s *Service, initialization domain.Initial
 	return PlanningOutcome{Output: string(raw), TreeStopped: true, ElapsedSeconds: 2}
 }
 
+func TestBoundInterviewDistinguishesExistingSourceFromReadFailure(t *testing.T) {
+	for _, check := range []struct {
+		name string
+		err  error
+		code string
+	}{
+		{name: "fixed commit", code: "existing_source_required"},
+		{name: "read failed", err: errors.New("cannot read ref"), code: "analysis_input"},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			ctx := context.Background()
+			s, owner, requirement, request := boundInterviewFixture(t)
+			s.Source.(*analysisSourceFake).RevisionErr = check.err
+			_, err := s.RequestInitialization(ctx, owner, "start", request)
+			var problem *domain.Error
+			if !errors.As(err, &problem) || problem.Code != check.code {
+				t.Fatalf("expected %s, got %v", check.code, err)
+			}
+			snapshot, err := s.Snapshot(ctx, owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if snapshot.Initialization.Version != 0 || len(snapshot.Tasks) != 0 ||
+				len(snapshot.Requirements) != 1 || snapshot.Requirements[0].ID != requirement.ID {
+				t.Fatal("rejected interview changed the project or selected source")
+			}
+		})
+	}
+}
+
 func TestBoundInterviewRejectsStaleReviewAndReplay(t *testing.T) {
 	for _, change := range []string{"revise", "withdraw"} {
 		t.Run(change, func(t *testing.T) {

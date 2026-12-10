@@ -35,7 +35,7 @@ function ProjectPreparation({ snapshot, client, refresh, snapshotStale = false }
         <>
           <PreparationRequirementPreview selection={selected} />
           <InitializationOperations project={project} current={current} client={client} action={action}
-            sourceSelected={!!selected.requested} sourceReference={selected.reference} onSourceStarted={selected.clear} />
+            sourceSelected={!!selected.requested} sourceReference={selected.reference} onClearSource={selected.clear} />
           {current?.source_requirement && <InitializationRequirementReceipt source={current.source_requirement}
             verified={verified} confirmed={current.status === 'initialized'} />}
           {current && (

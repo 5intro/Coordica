@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { AutomationSettings, Initialization, WorkReference } from '../../api.generated';
+import { ApiError } from '../../api/client';
 import { Feedback, Field } from '../../components/ui';
 import type { PreparationControls, PreparationState } from './types';
 import { LeaderSelector } from './LeaderSelector';
@@ -19,12 +20,14 @@ const guidance: Record<string, string> = {
 };
 
 export function InitializationOperations({ project, current, client, action,
-  sourceSelected = false, sourceReference, onSourceStarted,
+  sourceSelected = false, sourceReference, onClearSource,
 }: PreparationState & PreparationControls & {
-  sourceSelected?: boolean; sourceReference?: WorkReference; onSourceStarted?: () => void;
+  sourceSelected?: boolean; sourceReference?: WorkReference; onClearSource?: () => void;
 }) {
   const [choice, setChoice] = useState<{ kind: 'new' | 'existing' }>();
+  const [existingSourceStamp, setExistingSourceStamp] = useState<string>();
   const kind = sourceSelected ? 'new' : choice?.kind ?? (current?.kind === 'new' ? 'new' : 'existing');
+  const needsExistingSource = !!sourceReference && sourceReference.stamp === existingSourceStamp;
   const analyzing = current?.status === 'analyzing';
   const unknown = current?.operation_state === 'unknown_live';
   const [leaderOpened, setLeaderOpened] = useState(false);
@@ -33,16 +36,29 @@ export function InitializationOperations({ project, current, client, action,
     if (sourceSelected && !sourceReference) return;
     const submitted = choice;
     const selected = leader.draft;
-    const accepted = await action.execute(() => client.write<Initialization>('/initialization/analyze', {
-      expected_version: current?.version ?? 0, kind,
-      ...(sourceReference && { source_requirement: sourceReference }),
-      ...(selected && { leader: selected, leader_version: leader.configuration?.version }),
-    }), sourceReference ? '来源已绑定。访谈请求已登记，未授权开发任务。' : '只读分析请求已登记。未授权任何开发任务。');
+    const accepted = await action.execute(async () => {
+      try {
+        await client.write<Initialization>('/initialization/analyze', {
+          expected_version: current?.version ?? 0, kind,
+          ...(sourceReference && { source_requirement: sourceReference }),
+          ...(selected && { leader: selected, leader_version: leader.configuration?.version }),
+        });
+      } catch (error) {
+        if (sourceReference && error instanceof ApiError && error.code === 'existing_source_required') {
+          setExistingSourceStamp(sourceReference.stamp);
+        }
+        throw error;
+      }
+    }, sourceReference ? '来源已绑定。访谈请求已登记，未授权开发任务。' : '只读分析请求已登记。未授权任何开发任务。');
     if (accepted) {
       setChoice((latest) => latest === submitted ? undefined : latest);
       if (selected) leader.accepted(selected);
-      if (sourceReference) onSourceStarted?.();
+      if (sourceReference) onClearSource?.();
     }
+  }
+  function openExistingSource() {
+    setChoice({ kind: 'existing' });
+    onClearSource?.();
   }
   async function saveLeader() {
     const submitted = leader.draft;
@@ -86,7 +102,7 @@ export function InitializationOperations({ project, current, client, action,
             onClick={() => void saveLeader()}>保存 Leader 供交互层使用</button>
         </details>
       </details>
-      <button className="primary" disabled={action.busy || !project.paused || analyzing || unknown ||
+      <button className="primary" disabled={action.busy || !project.paused || analyzing || unknown || needsExistingSource ||
         sourceSelected && (!sourceReference || !!current?.approved_version) ||
         !!leader.draft && (!leader.valid || leader.loading || !leader.configuration)}
         onClick={() => void analyze()}>
@@ -94,6 +110,9 @@ export function InitializationOperations({ project, current, client, action,
           ? '暂停后重新初始化（使旧任务授权失效）' : current?.source_requirement
           ? '开始不关联需求的初始化' : '打开项目并请求只读初始化'}
       </button>
+      {needsExistingSource && <button type="button" className="secondary" onClick={openExistingSource}>
+        前往已有仓库分析
+      </button>}
       {analyzing && !unknown && (
         <button className="secondary" disabled={action.busy} onClick={() => void action.execute(
           () => client.write('/initialization/cancel', { expected_version: current.version }),
