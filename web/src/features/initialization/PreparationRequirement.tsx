@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { InitializationRequirementSource, Requirement, WorkContext, WorkReference } from '../../api.generated';
 import type { ApiClient } from '../../api/client';
 import { routeEvent, useRouteField } from '../../hooks/useRouteField';
@@ -101,8 +101,8 @@ export function PreparationRequirementPreview({ selection }: { selection: Return
   </section>;
 }
 
-export function InitializationRequirementReceipt({ source, verified, confirmed }: {
-  source: InitializationRequirementSource; verified: boolean; confirmed: boolean;
+export function InitializationRequirementReceipt({ source, verified, confirmed, children }: {
+  source: InitializationRequirementSource; verified: boolean; confirmed: boolean; children?: ReactNode;
 }) {
   return <section className="panel" aria-labelledby="preparation-source-receipt">
     <h2 id="preparation-source-receipt">访谈来源</h2>
@@ -112,6 +112,6 @@ export function InitializationRequirementReceipt({ source, verified, confirmed }
       <summary>来源摘要</summary>
       <code>{source.content_digest || '未保留摘要'}</code>
     </details>
-    <p><a href={'#requirements?id=' + encodeURIComponent(source.id)}>打开需求及版本历史</a></p>
+    {children ?? <p><a href={'#requirements?id=' + encodeURIComponent(source.id)}>打开需求及版本历史</a></p>}
   </section>;
 }

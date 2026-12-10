@@ -7,10 +7,14 @@ import { confirmedInitialization, useInitializationConfirmation } from './initia
 import './project-documents.css';
 
 type Props = {
-  snapshot: Pick<Snapshot, 'project' | 'initialization' | 'initialization_source_verified' | 'events'>;
+  snapshot: Pick<Snapshot, 'project' | 'initialization' | 'initialization_source_verified' | 'events' | 'requirements'>;
   client: ApiClient;
   snapshotStale?: boolean;
 };
+
+function requirementRevisionLink(id: string, revision: number) {
+  return `#requirements?id=${encodeURIComponent(id)}&revision=${revision}`;
+}
 
 export function ProjectDocuments({ snapshot, client, snapshotStale = false }: Props) {
   const current = snapshot.initialization;
@@ -29,6 +33,8 @@ export function ProjectDocuments({ snapshot, client, snapshotStale = false }: Pr
   }
 
   const source = current.source_requirement;
+  const latest = snapshotStale ? undefined : snapshot.requirements?.find((requirement) => requirement.id === source?.id);
+  const latestRevision = latest && (latest.content_revision ?? 1);
   return <>
     <SectionTitle title="项目文档" actions={<a className="secondary" href="#initialization">查看项目准备</a>} />
     <div className="project-documents-layout">
@@ -53,7 +59,16 @@ export function ProjectDocuments({ snapshot, client, snapshotStale = false }: Pr
             <a href="#audit">查看近期审计</a>}
         </section>
         {source && <InitializationRequirementReceipt source={source} confirmed
-          verified={!snapshotStale && snapshot.initialization_source_verified === true} />}
+          verified={!snapshotStale && snapshot.initialization_source_verified === true}>
+          {latestRevision === undefined || latestRevision < source.content_revision
+            ? <p role="status">暂时无法核对当前需求版本。</p>
+            : latestRevision > source.content_revision
+              ? <p>需求已更新至 v{latestRevision}{latest?.state === 'withdrawn' && '（已撤回）'}。现行约定仍引用 v{source.content_revision}。</p>
+              : <p>当前需求版本为 v{latestRevision}{latest?.state === 'withdrawn' && '（已撤回）'}。</p>}
+          <p><a href={requirementRevisionLink(source.id, source.content_revision)}>查看确认时引用的需求 v{source.content_revision}</a></p>
+          {latestRevision !== undefined && latestRevision > source.content_revision &&
+            <p><a href={requirementRevisionLink(source.id, latestRevision)}>查看当前需求 v{latestRevision}</a></p>}
+        </InitializationRequirementReceipt>}
         <section className="panel" aria-labelledby="documents-source">
           <h2 id="documents-source">源码来源</h2>
           {current.source_sha ? <code>{current.source_sha}</code> :

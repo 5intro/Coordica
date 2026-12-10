@@ -5,12 +5,12 @@ import { Empty, Feedback, reasonLabel, SectionTitle, Status, time } from '../com
 import { completedTask, taskExecutionState } from './taskState';
 import { matches } from './management';
 import { usePoolSearch } from '../hooks/usePoolSearch';
-import { useRouteField } from '../hooks/useRouteField';
+import { routeName, useRouteField } from '../hooks/useRouteField';
 import { PrepareFromRequirement } from './initialization/PreparationRequirement';
 import { PoolInspection } from '../components/material/PoolInspection';
 import { Glass } from '../components/material/Glass';
 import { RequirementComposer } from './RequirementComposer';
-import { RequirementLifecycle } from './RequirementLifecycle';
+import { RequirementLifecycle, RequirementRevisionReadback } from './RequirementLifecycle';
 import { WorkHistory } from './WorkHistory';
 import { activeRequirement, requirementTasks } from './requirementState';
 
@@ -20,6 +20,8 @@ export function Requirements({ requirements, client, refresh, tasks = [], runs =
   const search = usePoolSearch('requirements');
   const [source, setSource] = useRouteField('requirements', 'source', 'all');
   const [selected, setSelected] = useRouteField('requirements', 'id', requirements[0]?.id ?? '');
+  const [linkedRevision] = useRouteField('requirements', 'revision');
+  const selectRequirement = (id: string) => setSelected(id, ['revision']);
   const [history, setHistory] = useRouteField('requirements', 'history', 'all');
   const [sort, setSort] = useRouteField('requirements', 'sort', 'newest');
   const shown = requirements.filter((r) =>
@@ -55,7 +57,7 @@ export function Requirements({ requirements, client, refresh, tasks = [], runs =
           <tbody>{shown.map((r) => {
             const { current: linked } = requirementTasks(r, tasks);
             return <tr key={r.id}><td><Glass className={`work-card ${selected === r.id ? 'selected-record' : ''}`} radius={14}>
-              <button className="collection-item" aria-label={r.title} aria-pressed={selected === r.id} onClick={() => setSelected(r.id)}>
+              <button className="collection-item" aria-label={r.title} aria-pressed={selected === r.id} onClick={() => selectRequirement(r.id)}>
                 <strong>{r.title}</strong>{r.state === 'withdrawn' && <small>已撤回</small>}
                 <span><small>{r.source_node_id ? nodes.find((node) => node.id === r.source_node_id)?.name || '节点来源' : r.source ? '聊天来源' : '中心记录'}</small>
                   <small>本版关联 / 已完成 <span>{linked.length} / {linked.filter((t) => completedTask(t.state)).length}</span></small></span>
@@ -66,7 +68,10 @@ export function Requirements({ requirements, client, refresh, tasks = [], runs =
       </div>
     <PoolInspection title={requirement?.title || '需求详情'}
       outsideResults={requirement && !shown.includes(requirement) ? requirement.id : undefined}>
-    <article className="panel">{requirement ? <>
+    <article className="panel">{requirement ? linkedRevision
+      ? routeName() === 'requirements' && <RequirementRevisionReadback key={`${requirement.id}:${linkedRevision}`}
+        client={client} id={requirement.id} revision={linkedRevision} />
+      : <>
       <h2>{requirement.title}</h2>
       {requirement.state === 'withdrawn' && <span className="status neutral">已撤回</span>}
       <p className="muted">
@@ -96,7 +101,7 @@ export function Requirements({ requirements, client, refresh, tasks = [], runs =
         </details>}
       </section>
       <h3>关联需求 · {linkedRequirements.length + missingLinks.length}</h3>
-      {linkedRequirements.map((r) => <button key={r.id} className="data-row" onClick={() => setSelected(r.id)}>{r.title} →</button>)}
+      {linkedRequirements.map((r) => <button key={r.id} className="data-row" onClick={() => selectRequirement(r.id)}>{r.title} →</button>)}
       {missingLinks.map((id) => <a key={id} className="data-row" href={`#requirements?id=${encodeURIComponent(id)}`}>关联需求 · 快照中未提供</a>)}
       <a className="pool-detail-link" href={`#requirements?id=${encodeURIComponent(requirement.id)}`}>需求永久链接</a>
       <details>
