@@ -1,11 +1,12 @@
 import type { CSSProperties } from 'react';
 
-export type IconName = 'home' | 'idea' | 'task' | 'review' | 'block' | 'agents' | 'test' | 'settings' | 'arrow' | 'close' | 'plus' | 'search' | 'play' | 'pause' | 'check' | 'chevron' | 'back' | 'more' | 'mac' | 'windows' | 'code' | 'spark' | 'clock' | 'link' | 'sun' | 'activity' | 'send' | 'volume';
+export type IconName = 'home' | 'idea' | 'task' | 'document' | 'review' | 'block' | 'agents' | 'test' | 'settings' | 'arrow' | 'close' | 'plus' | 'search' | 'play' | 'pause' | 'check' | 'chevron' | 'back' | 'more' | 'mac' | 'windows' | 'code' | 'spark' | 'clock' | 'link' | 'sun' | 'activity' | 'send' | 'volume';
 
 const paths: Record<IconName, React.ReactNode> = {
   home: <><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></>,
   idea: <><path d="M8 15.5C8 13 5.5 12.3 5.5 8.7a6.5 6.5 0 0 1 13 0c0 3.6-2.5 4.3-2.5 6.8Z"/><path d="M9 19h6m-5 3h4M9.5 9.5l2.5 2 2.5-2M12 11.5v4"/></>,
   task: <><rect x="5" y="3" width="14" height="18" rx="3"/><path d="m8.5 9 1.5 1.5 3-3m-4.5 8h7M13 10h2.5"/></>,
+  document: <><path d="M7 3h7l5 5v12a1 1 0 0 1-1 1H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M14 3v5h5M8 12h8m-8 4h8"/></>,
   review: <><path d="M12 2.5 20 6v6c0 4.2-3.9 7.8-8 9.5C7.9 19.8 4 16.2 4 12V6Z"/><path d="m8.5 11.5 2.5 2.5 4.5-5"/></>,
   block: <><path d="m9.4 4.4-7 12.1A2.4 2.4 0 0 0 4.5 20h15a2.4 2.4 0 0 0 2.1-3.5l-7-12.1a3 3 0 0 0-5.2 0Z"/><path d="M12 8v5.5m0 3v.1"/></>,
   agents: <><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-2a6.5 6.5 0 0 1 13 0v2m1-15.3a3.5 3.5 0 0 1 0 6.6M19 14a6 6 0 0 1 3 5"/></>,

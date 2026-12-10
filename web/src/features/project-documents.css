@@ -1,0 +1,15 @@
+.project-documents-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+  align-items: start;
+  gap: 24px;
+}
+.project-documents-layout > aside {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.project-documents-layout code { overflow-wrap: anywhere; }
+@media (max-width: 800px) {
+  .project-documents-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+}

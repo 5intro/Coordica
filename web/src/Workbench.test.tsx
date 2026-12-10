@@ -99,18 +99,20 @@ it('shows genuine system write failure and unsaved state without enabling automa
   expect(screen.getByText(/当前中心设置 v/).textContent).toContain('关闭');
 });
 
-it('keeps nine Dock destinations and arrow/Home/End keyboard focus', async () => {
+it('keeps the Dock destinations and arrow/Home/End keyboard focus', async () => {
   start('#overview');
   await screen.findByRole('heading', { name: centerSnapshot.project!.name });
   const dock = screen.getByRole('navigation', { name: '工作台页面' });
   const buttons = within(dock).getAllByRole('button');
-  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['总览', '需求池', '任务池', '审查池', '阻断池', 'Agent 管理', 'Leader 活动', '测试中心', '设置']);
+  expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['总览', '需求池', '任务池', '审查池', '阻断池', 'Agent 管理', '文档', 'Leader 活动', '测试中心', '设置']);
   // jsdom has no layout. Supply visibility for the keyboard handler only.
   buttons.forEach((button) => vi.spyOn(button, 'getClientRects').mockReturnValue([{}] as unknown as DOMRectList));
   buttons[0].focus(); fireEvent.keyDown(buttons[0], { key: 'ArrowRight' });
   expect(document.activeElement).toBe(buttons[1]);
-  fireEvent.keyDown(buttons[1], { key: 'End' }); expect(document.activeElement).toBe(buttons[8]);
-  fireEvent.keyDown(buttons[8], { key: 'Home' }); expect(document.activeElement).toBe(buttons[0]);
+  fireEvent.keyDown(buttons[1], { key: 'End' });
+  const settings = within(dock).getByRole('button', { name: '设置' });
+  expect(document.activeElement).toBe(settings);
+  fireEvent.keyDown(settings, { key: 'Home' }); expect(document.activeElement).toBe(buttons[0]);
   expect(buttons[0].getAttribute('aria-current')).toBe('page');
 });
 
@@ -119,7 +121,7 @@ it('keeps all pools reachable from the compact Dock without a duplicate pool swi
   start('#requirements?id=r1');
   await screen.findByRole('heading', { name: '原始需求甲' });
   const dock = within(screen.getByRole('navigation', { name: '工作台页面' }));
-  expect(dock.getAllByRole('button')).toHaveLength(9);
+  expect(dock.getAllByRole('button')).toHaveLength(10);
   expect(dock.getByRole('button', { name: '需求池' }).getAttribute('aria-current')).toBe('page');
   expect(screen.queryByRole('navigation', { name: '工作池切换' })).toBeNull();
   fireEvent.click(dock.getByRole('button', { name: '审查池' }));
