@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { describe, expect, it, vi } from 'vitest';
 import type { Candidate, Snapshot } from '../api.generated';
 import { ApiClient } from '../api/client';
-import { localTask } from '../test/nodeSnapshot';
+import { localRun, localTask } from '../test/nodeSnapshot';
 import { Candidates } from './Candidates';
 
 describe('protected candidate approval', () => {
@@ -108,5 +108,42 @@ describe('candidate progress visibility', () => {
     fireEvent.change(screen.getByLabelText('搜索审查'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: '进行中' }));
     expect(list.getAllByRole('button')).toHaveLength(activeStates.length);
+  });
+});
+
+describe('fixed candidate agreement evidence', () => {
+  const digest = 'a'.repeat(64);
+  const historical = {
+    ...pending, state: 'invalidated', task_id: localTask.id, source_run_id: localRun.id,
+    baseline_version: 2, baseline_digest: digest, commit: 'fixed',
+  };
+
+  it('keeps the historical agreement and identifies the matching source Run', () => {
+    const { rerender, props } = renderCandidates([historical]);
+    const snapshot = {
+      ...props.snapshot,
+      tasks: [{ ...localTask, baseline_version: 3, baseline_digest: 'b'.repeat(64) }],
+      runs: [{ ...localRun, baseline_version: 2, baseline_digest: digest }],
+    };
+    const write = vi.spyOn(props.client, 'write');
+    rerender(<Candidates {...props} snapshot={snapshot} />);
+    fireEvent.click(screen.getByText('技术详情：固定版本证据'));
+    expect(screen.getByText(/项目约定 v2/)).toBeTruthy();
+    expect(screen.getByText(digest)).toBeTruthy();
+    expect(screen.queryByText('b'.repeat(64))).toBeNull();
+    expect(screen.getByRole('link', { name: '查看来源 Run' }).getAttribute('href')).toBe('#runs?id=run_local');
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('does not infer a source from a different agreement or fill in a missing receipt', () => {
+    const { rerender, props } = renderCandidates([historical]);
+    const snapshot = { ...props.snapshot, runs: [{ ...localRun, baseline_version: 2, baseline_digest: 'b'.repeat(64) }] };
+    rerender(<Candidates {...props} snapshot={snapshot} />);
+    fireEvent.click(screen.getByText('技术详情：固定版本证据'));
+    expect(screen.getByText('当前记录无法核对来源 Run 的项目约定。')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '查看来源 Run' })).toBeNull();
+    rerender(<Candidates {...props} snapshot={{ ...snapshot, candidates: [{ ...historical, baseline_digest: '' }] }} />);
+    expect(screen.getByText('此候选缺少可核对的项目约定版本或摘要。')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '查看来源 Run' })).toBeNull();
   });
 });

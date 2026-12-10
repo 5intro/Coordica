@@ -12,6 +12,7 @@ type Props = { candidate: Candidate; snapshot: Snapshot; client: ApiClient; refr
 
 export function CandidateDetail({ candidate, snapshot, client, refresh }: Props) {
   const action = useAction(refresh);
+  const sourceRun = snapshot.runs?.find(run => run.id === candidate.source_run_id);
   const approve = () => {
     if (window.confirm(`特别批准固定候选 ${candidate.commit}？仍需通过当前门禁，批准不等于运行版本启用。`)) {
       void action.execute(() => client.write<Candidate>(`/candidates/${encodeURIComponent(candidate.id)}/approve`, {
@@ -23,7 +24,7 @@ export function CandidateDetail({ candidate, snapshot, client, refresh }: Props)
     <CandidateContext candidate={candidate} snapshot={snapshot} />
     {candidate.pull_request && <PullRequestStatus candidate={candidate} client={client} refresh={refresh} />}
     {candidate.detail && <p className="hold preserve-lines">{candidate.detail}</p>}
-    <CandidateVersions candidate={candidate} />
+    <CandidateVersions candidate={candidate} sourceRun={sourceRun} />
     <CandidateApproval candidate={candidate} busy={action.busy} approve={approve} />
     <Feedback {...action} />
     <CandidateReview candidate={candidate} />

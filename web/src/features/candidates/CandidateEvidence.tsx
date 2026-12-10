@@ -1,18 +1,25 @@
-import type { Candidate } from '../../api.generated';
+import type { Candidate, Run } from '../../api.generated';
 import { Status, duration, short } from '../../components/ui';
 
 type Props = { candidate: Candidate };
 
-export function CandidateVersions({ candidate }: Props) {
+export function CandidateVersions({ candidate, sourceRun }: Props & { sourceRun?: Run }) {
   const versions = [
     ['B', candidate.base, '开发基线'], ['H', candidate.head, '成员提交'],
     ['M', candidate.main, '主线旧值'], ['C', candidate.commit, '最终候选'],
   ];
+  const hasAgreement = candidate.baseline_version > 0 && /^[a-f0-9]{64}$/.test(candidate.baseline_digest);
+  const verifiedRun = hasAgreement && sourceRun?.task_id === candidate.task_id
+    && sourceRun.baseline_version === candidate.baseline_version && sourceRun.baseline_digest === candidate.baseline_digest;
   return <details>
     <summary>技术详情：固定版本证据</summary>
     <dl className="commit-grid">{versions.map(([label, value, explanation]) => <div key={label}>
       <dt>{label}<span>{explanation}</span></dt><dd><code>{value || '尚未生成'}</code></dd>
     </div>)}</dl>
+    {hasAgreement ? <p>项目约定 v{candidate.baseline_version} · 摘要 <code>{candidate.baseline_digest}</code></p>
+      : <p className="muted">此候选缺少可核对的项目约定版本或摘要。</p>}
+    {verifiedRun ? <a href={`#runs?id=${encodeURIComponent(sourceRun.id)}`}>查看来源 Run</a>
+      : <p className="muted">当前记录无法核对来源 Run 的项目约定。</p>}
   </details>;
 }
 
