@@ -31,6 +31,33 @@ describe('management records', () => {
     expect(list.getByText('没有匹配任务')).toBeTruthy();
   });
 
+  it('reveals the exact linked task in the list and respects a filter that excludes it', () => {
+    const past = { ...localTask, id: 'task:history', state: 'integrated', current_run_id: '' };
+    const view = { ...snapshot, tasks: [localTask, past] };
+    window.history.replaceState(null, '', '/#tasks');
+    try {
+      render(<Tasks snapshot={view} client={client} refresh={refresh} />);
+      const list = screen.getByRole('region', { name: '任务列表' });
+      const historicalRow = within(list).getAllByRole('row')[2];
+      vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 400, 200));
+      vi.spyOn(historicalRow, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 380, 400, 60));
+      Object.defineProperty(list, 'clientHeight', { value: 200 });
+
+      window.history.replaceState(null, '', '/#tasks?id=task%3Ahistory');
+      fireEvent(window, new Event('hashchange'));
+      expect(list.scrollTop).toBe(140);
+      expect(within(historicalRow).getByRole('button', { pressed: true })).toBeTruthy();
+
+      fireEvent.click(screen.getByRole('button', { name: '活动' }));
+      expect(list.scrollTop).toBe(140);
+      expect(within(list).queryByRole('button', { pressed: true })).toBeNull();
+      expect(screen.getByText(past.id, { selector: '.pool-selection-notice code' })).toBeTruthy();
+      expect(new URLSearchParams(window.location.hash.split('?')[1]).get('id')).toBe(past.id);
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
+  });
+
   it('filters requirement sources, counts actual related tasks and navigates to details', () => {
     const navigate = vi.fn();
     render(<Requirements requirements={[{ id: 'req-node', version: 1, title: '节点需求', body: '搜索验收', source_node_id: 'node_local', created_at: '' }, { id: 'req-center', version: 1, title: '中心需求', body: '其他', created_at: '' }]} tasks={[{ ...localTask, requirement_ids: ['req-node'], state: 'integrated' }]} client={client} refresh={refresh} navigate={navigate} />);

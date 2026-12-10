@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Snapshot, Task } from '../api.generated';
 import { ApiClient } from '../api/client';
@@ -9,7 +9,7 @@ import { useAction } from '../hooks/useAction';
 import { TaskForm } from './TaskForm';
 import { TaskAllowedPaths, TaskApprovalEvidence } from './TaskApprovalEvidence';
 import { usePoolSearch } from '../hooks/usePoolSearch';
-import { useRouteField } from '../hooks/useRouteField';
+import { routeName, routeParams, useRouteField } from '../hooks/useRouteField';
 import { matches } from './management';
 import { ScopeRequests } from './ScopeRequests';
 import { WorkHistory } from './WorkHistory';
@@ -32,6 +32,25 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
   const [sort, setSort] = useRouteField('tasks', 'sort', 'newest');
   const shown = tasks.filter((task) => (filter === 'all' || (filter === 'active' ? !terminalTask(task.state) : filter === 'history' ? terminalTask(task.state) : statusFor(task) === filter)) && (toolFilter === 'all' || task.tool === toolFilter) && (holdFilter === 'all' || Boolean(task.hold_reason) === (holdFilter === 'held')) && matches(search.value, [task.id, task.title, task.description, task.tool, statusFor(task), task.hold_reason, ...(task.dependencies ?? []).flatMap((id) => [id, tasks.find((t) => t.id === id)?.title]), ...(snapshot.runs ?? []).filter((r) => r.id === task.current_run_id).flatMap((r) => [r.kind, r.node_id, (snapshot.nodes ?? []).find((n) => n.id === r.node_id)?.name, r.detail])])).sort((a, b) => sort === 'title' ? a.title.localeCompare(b.title, 'zh-CN') : (sort === 'oldest' ? 1 : -1) * a.created_at.localeCompare(b.created_at));
   const task = tasks.find((item) => item.id === selected);
+  const listRef = useRef<HTMLElement>(null);
+  const selectedRow = useRef<HTMLTableRowElement>(null);
+  const handledTask = useRef<string | null>(null);
+  const linkedTask = routeName() === 'tasks' ? routeParams().get('id') : null;
+
+  useLayoutEffect(() => {
+    if (!linkedTask || linkedTask !== selected || handledTask.current === linkedTask) return;
+    // This pool stays mounted across pages. A return to the same task keeps
+    // the user's scroll position, including when a filter hides that row.
+    handledTask.current = linkedTask;
+    const list = listRef.current;
+    const row = selectedRow.current;
+    if (!list || !row) return;
+    const top = list.getBoundingClientRect().top + list.clientTop;
+    const bounds = row.getBoundingClientRect();
+    const bottom = top + list.clientHeight;
+    if (bounds.top < top) list.scrollTop += Math.floor(bounds.top - top);
+    else if (bounds.bottom > bottom) list.scrollTop += Math.ceil(bounds.bottom - bottom);
+  }, [linkedTask, selected]);
   return <><SectionTitle title="任务池" actions={<button className="primary" onClick={() => setSelected('new')}>新建任务 ＋</button>} filters={<div className="segmented" aria-label="列表范围"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部</button><button aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>活动</button><button aria-pressed={filter === 'history'} onClick={() => setFilter('history')}>历史</button></div>} />
     <div className="management-layout desktop-pool-layout">
       <div className="pool-browser">
@@ -59,7 +78,37 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
           </details>
           <span className="count">{shown.length} / {tasks.length} 项</span>
         </div>
-        <section className="panel table-scroll collection-list" aria-label="任务列表">{shown.length ? <table className="collection-table"><thead className="sr-only"><tr><th>任务</th></tr></thead><tbody>{shown.map((item) => { const run = (snapshot.runs ?? []).find((r) => r.id === item.current_run_id); return <tr key={item.id}><td><Glass className={`work-card ${selected === item.id ? 'selected-record' : ''}`} radius={14}><div className="collection-item"><div className="task-row-heading"><button className="text-button" aria-pressed={item.id === selected} onClick={() => setSelected(item.id)}>{item.title}</button><Status value={statusFor(item)}/></div>{item.hold_reason && <small className="collection-hold">阻断原因：{reasonLabel(item.hold_reason)}</small>}<span className="collection-item-meta"><small>{item.tool}</small>{run && <a href={`#runs?id=${encodeURIComponent(run.id)}`}>{roleLabel(run.kind)} · {(snapshot.nodes ?? []).find((n) => n.id === run.node_id)?.name ?? '主机未命名'}</a>}{!run && item.current_run_id && <a href={`#runs?id=${encodeURIComponent(item.current_run_id)}`}>核对当前运行 →</a>}{!run && !item.current_run_id && item.current_candidate_id && <a href={`#candidates?id=${encodeURIComponent(item.current_candidate_id)}`}>查看当前候选 →</a>}{!!item.dependencies?.length && <button className="text-button" onClick={() => setSelected(item.id)}>{item.dependencies.length} 项前置 →</button>}</span></div></Glass></td></tr>; })}</tbody></table> : <Empty title={tasks.length ? '没有匹配任务' : '任务池为空'}>调整筛选，或建立一个新任务。</Empty>}</section>
+        <section className="panel table-scroll collection-list" aria-label="任务列表" ref={listRef}>
+          {shown.length ? <table className="collection-table">
+            <thead className="sr-only"><tr><th>任务</th></tr></thead>
+            <tbody>{shown.map((item) => {
+              const run = (snapshot.runs ?? []).find((r) => r.id === item.current_run_id);
+              const isSelected = item.id === selected;
+              return <tr key={item.id} ref={isSelected ? selectedRow : undefined}><td>
+                <Glass className={`work-card ${isSelected ? 'selected-record' : ''}`} radius={14}>
+                  <div className="collection-item">
+                    <div className="task-row-heading">
+                      <button className="text-button" aria-pressed={isSelected} onClick={() => setSelected(item.id)}>{item.title}</button>
+                      <Status value={statusFor(item)}/>
+                    </div>
+                    {item.hold_reason && <small className="collection-hold">阻断原因：{reasonLabel(item.hold_reason)}</small>}
+                    <span className="collection-item-meta">
+                      <small>{item.tool}</small>
+                      {run && <a href={`#runs?id=${encodeURIComponent(run.id)}`}>
+                        {roleLabel(run.kind)} · {(snapshot.nodes ?? []).find((n) => n.id === run.node_id)?.name ?? '主机未命名'}
+                      </a>}
+                      {!run && item.current_run_id && <a href={`#runs?id=${encodeURIComponent(item.current_run_id)}`}>核对当前运行 →</a>}
+                      {!run && !item.current_run_id && item.current_candidate_id &&
+                        <a href={`#candidates?id=${encodeURIComponent(item.current_candidate_id)}`}>查看当前候选 →</a>}
+                      {!!item.dependencies?.length &&
+                        <button className="text-button" onClick={() => setSelected(item.id)}>{item.dependencies.length} 项前置 →</button>}
+                    </span>
+                  </div>
+                </Glass>
+              </td></tr>;
+            })}</tbody>
+          </table> : <Empty title={tasks.length ? '没有匹配任务' : '任务池为空'}>调整筛选，或建立一个新任务。</Empty>}
+        </section>
       </div>
       <PoolInspection title={selected === 'new' ? '新任务' : task?.title || '任务详情'}
         outsideResults={task && !shown.includes(task) ? task.id : undefined}>
