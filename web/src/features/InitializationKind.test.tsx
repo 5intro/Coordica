@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import type { Initialization } from '../api.generated';
-import { ApiClient } from '../api/client';
+import { ApiClient, ApiError } from '../api/client';
 import { centerSnapshot } from '../test/connectionInfo';
 import { readyInitialization } from '../test/initialization';
 import { ProjectInitialization } from './ProjectInitialization';
@@ -79,4 +79,42 @@ it('retains a rejected local choice instead of replacing it with a newer externa
   await screen.findByText('stale version');
   view.update(draft('existing', 4));
   expect(selection()).toHaveProperty('value', 'new');
+});
+
+it.each(['existing_source_required', 'analysis_input'])('only offers the existing-source handoff for %s', async (code) => {
+  const requirement = { id: 'req_source', title: '准备项目', body: '保留这条需求', version: 1, content_revision: 1, created_at: '' };
+  const reference = { kind: 'requirement', id: requirement.id, version: 1, revision: 1, stamp: 'a'.repeat(64) };
+  const client = new ApiClient('owner');
+  vi.spyOn(client, 'query').mockResolvedValue({ current: { available: true, reference } });
+  const write = vi.spyOn(client, 'write').mockRejectedValueOnce(new ApiError(code, 'Center feedback', 409));
+  const href = '#initialization?source=' + [reference.id, reference.version, reference.revision, reference.stamp].join('.');
+  window.history.replaceState({}, '', href);
+  try {
+    render(<ProjectInitialization client={client} refresh={vi.fn()} snapshot={{ ...centerSnapshot,
+      project: { ...centerSnapshot.project!, paused: true }, requirements: [requirement], initialization: draft('new'),
+    }} />);
+    await screen.findByText(requirement.body);
+    const interview = screen.getByRole('button', { name: '用这版需求开始访谈' });
+    fireEvent.click(interview);
+    await screen.findByText('Center feedback');
+    const handoff = screen.queryByRole('button', { name: '前往已有仓库分析' });
+    expect(write).toHaveBeenCalledExactlyOnceWith('/initialization/analyze', {
+      expected_version: 3, kind: 'new', source_requirement: reference,
+    });
+    if (code === 'analysis_input') {
+      expect(handoff).toBeNull();
+      expect(interview).toHaveProperty('disabled', false);
+      expect(window.location.hash).toBe(href);
+    } else {
+      expect(handoff).toBeTruthy();
+      expect(interview).toHaveProperty('disabled', true);
+      fireEvent.click(handoff!);
+      expect(window.location.hash).toBe('#initialization');
+      expect(selection()).toHaveProperty('value', 'existing');
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(requirement.body)).toBeNull();
+    }
+  } finally {
+    window.history.replaceState({}, '', '/');
+  }
 });

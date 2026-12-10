@@ -251,6 +251,9 @@ func (s *Service) RequestInitialization(ctx context.Context, a Actor, key string
 	if req.Kind == "new" {
 		if !errors.Is(e, gitops.ErrUnborn) {
 			if e == nil {
+				if req.SourceRequirement != nil {
+					return nil, domain.Fail("existing_source_required", "目标分支已有提交，请使用已有仓库分析。")
+				}
 				return nil, domain.Fail("analysis_input", "registered repository already has a commit; existing-source analysis is mandatory")
 			}
 			return nil, domain.Fail("analysis_input", e.Error())
