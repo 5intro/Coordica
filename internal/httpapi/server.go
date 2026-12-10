@@ -204,6 +204,14 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			result = status.Identity
 		case path == "system/host-status":
 			result, err = s.Service.CenterStatus(ctx, a)
+		case path == "initialization/confirmation":
+			query := r.URL.Query()
+			approvedVersion, parseErr := strconv.ParseInt(query.Get("version"), 10, 64)
+			if parseErr != nil {
+				err = domain.ErrNotFound
+				break
+			}
+			result, err = s.Service.InitializationConfirmation(ctx, a, query.Get("project"), approvedVersion, query.Get("digest"))
 		case path == "initialization/operation":
 			result, err = s.Service.InitializationOperation(ctx, a)
 		case path == "initialization":
