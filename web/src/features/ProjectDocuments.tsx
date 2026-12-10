@@ -1,20 +1,22 @@
 import type { Snapshot } from '../api.generated';
+import type { ApiClient } from '../api/client';
 import { Empty, SectionTitle, time } from '../components/ui';
 import { BaselineFields } from './initialization/BaselineView';
 import { InitializationRequirementReceipt } from './initialization/PreparationRequirement';
+import { confirmedInitialization, useInitializationConfirmation } from './initialization/useInitializationConfirmation';
 import './project-documents.css';
 
 type Props = {
   snapshot: Pick<Snapshot, 'project' | 'initialization' | 'initialization_source_verified' | 'events'>;
+  client: ApiClient;
   snapshotStale?: boolean;
 };
 
-export function ProjectDocuments({ snapshot, snapshotStale = false }: Props) {
+export function ProjectDocuments({ snapshot, client, snapshotStale = false }: Props) {
   const current = snapshot.initialization;
   const project = snapshot.project;
-  const confirmed = current?.status === 'initialized' && current.version > 0
-    && current.approved_version === current.version && /^[a-f0-9]{64}$/.test(current.approved_digest)
-    && current.approved_digest === current.digest && current.approved_baseline;
+  const confirmed = confirmedInitialization(current);
+  const { event: receipt, message } = useInitializationConfirmation(snapshot, client, !snapshotStale);
   if (!confirmed || !current || !project) {
     return <>
       <SectionTitle title="项目文档" />
@@ -26,15 +28,13 @@ export function ProjectDocuments({ snapshot, snapshotStale = false }: Props) {
     </>;
   }
 
-  const receipt = snapshot.events?.find(event => event.kind === 'initialization.confirmed'
-    && event.object_id === project.id && event.detail === current.approved_digest);
   const source = current.source_requirement;
   return <>
     <SectionTitle title="项目文档" actions={<a className="secondary" href="#initialization">查看项目准备</a>} />
     <div className="project-documents-layout">
       <section className="panel" aria-labelledby="documents-contents">
         <h2 id="documents-contents">已确认项目约定</h2>
-        <BaselineFields baseline={confirmed} />
+        <BaselineFields baseline={confirmed.baseline} />
       </section>
       <aside aria-label="约定来源与确认记录">
         <section className="panel" aria-labelledby="documents-confirmation">
@@ -48,8 +48,9 @@ export function ProjectDocuments({ snapshot, snapshotStale = false }: Props) {
               <dt>审计序号</dt><dd>#{receipt.sequence}</dd>
             </>}
           </dl>
-          {!receipt && <p className="muted">当前快照没有此版本的确认事件。</p>}
-          <a href="#audit">查看审计记录</a>
+          {message && <p className="muted" role="status">{message}</p>}
+          {receipt ? <a href={`#audit?id=${receipt.sequence}`}>查看审计记录</a> :
+            <a href="#audit">查看近期审计</a>}
         </section>
         {source && <InitializationRequirementReceipt source={source} confirmed
           verified={!snapshotStale && snapshot.initialization_source_verified === true} />}

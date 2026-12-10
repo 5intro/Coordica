@@ -22,7 +22,7 @@ import { useWorkspaceRoute } from './hooks/useWorkspaceRoute';
 import { Testing } from './features/testing/TestingWorkspace';
 import { Runs } from './features/Runs';
 import { Candidates } from './features/Candidates';
-import { Audit } from './features/Audit';
+import { Audit, ConfirmationAudit } from './features/Audit';
 import { Settings } from './features/Settings';
 import { ConnectionSettings } from './features/ConnectionSettings';
 import { RunnerWorkspace } from './features/RunnerWorkspace';
@@ -104,7 +104,7 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
               : !snapshot ? <div className="panel connection-panel"><Empty title={loading ? '正在读取中心状态' : '尚未取得中心状态'}>{loading ? '仅显示服务端实际记录。' : '确认 owner token 与中心连接后重试。'}</Empty>{!loading && <div className="actions"><button className="primary" onClick={refresh}>重新连接</button><button className="secondary" onClick={logout}>更换凭据</button></div>}</div>
                 : !project && !['agents', 'automation', 'planning'].includes(page) ? <ProjectSetup client={client} refresh={refresh} />
                   : <div className={`feature-page feature-${page}`}>
-                    {page === 'documents' && <ProjectDocuments snapshot={snapshot} snapshotStale={Boolean(error)} />}
+                    {page === 'documents' && <ProjectDocuments snapshot={snapshot} client={client} snapshotStale={Boolean(error)} />}
                     {page === 'initialization' && <ProjectInitialization snapshot={snapshot} client={client} refresh={refresh} snapshotStale={Boolean(error)} />}
                     {page === 'planning' && <Planning snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
                     {page === 'automation' && <Automation settings={snapshot.automation} nodes={snapshot.nodes ?? []} client={client} refresh={refresh} />}
@@ -120,7 +120,9 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
                     {page === 'runs' && <Runs snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
                     {visited.has('candidates') && <div hidden={page !== 'candidates'}><Candidates snapshot={snapshot} client={client} refresh={refresh} /></div>}
                     {visited.has('testing') && <div hidden={page !== 'testing'}><Testing snapshot={snapshot} client={client} refresh={refresh} centerPlatform={['darwin', 'linux', 'windows'].includes(connection.info?.platform ?? '') ? connection.info?.platform as 'darwin' | 'linux' | 'windows' : undefined} /></div>}
-                    {page === 'audit' && <Audit events={snapshot.events ?? []} />}
+                    {page === 'audit' && (focusId
+                      ? <ConfirmationAudit snapshot={snapshot} client={client} sequence={focusId} snapshotStale={Boolean(error)} />
+                      : <Audit events={snapshot.events ?? []} />)}
                     {page === 'settings' && project && <Settings section={section} project={project} client={client} refresh={refresh} />}
                   </div>}
           </div>
