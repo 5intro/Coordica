@@ -51,3 +51,29 @@ it.each([
   }
   expect(write).not.toHaveBeenCalled();
 });
+
+it('keeps reports and settings tied to the draft tool and the exact paired Runner', () => {
+  const task = { ...localTask, state: 'draft', tool: 'claude' };
+  const a: Node = { ...node, id: 'node_a', name: 'Runner A', scheduling_configured: true,
+    capabilities: [capability, { ...capability, tool: 'claude', available: false }],
+    tools: [{ tool: 'codex', enabled: true, implement: true, review: false }] };
+  const b: Node = { ...a, id: 'node_b', name: 'Runner B', capabilities: [capability] };
+  const snapshot = { ...centerSnapshot, tasks: [task], nodes: [a, b] };
+  const client = new ApiClient('fixture');
+  const write = vi.spyOn(client, 'write');
+  const view = render(<Tasks snapshot={snapshot} client={client} refresh={() => undefined} />);
+
+  const reports = within(screen.getByRole('list', { name: 'claude Runner 报告' }));
+  expect(reports.getByText('版本探测未通过 · 未配置开发任务')).toBeTruthy();
+  expect(reports.getByText('未上报此工具 · 未配置开发任务')).toBeTruthy();
+  const aLink = reports.getByRole('link', { name: 'Runner A 的 claude 设置' });
+  expect(aLink.getAttribute('href')).toBe('#agents?nodeFilter=node_a&id=node_a%2Fclaude&tool=claude');
+  const bLink = reports.getByRole('link', { name: 'Runner B 的 Agent 报告' });
+  expect(bLink.getAttribute('href')).toBe('#agents?nodeFilter=node_b&id=none');
+  expect(reports.queryByText(/版本探测通过|已配置开发任务/)).toBeNull();
+
+  view.rerender(<Tasks snapshot={snapshot} client={client} refresh={() => undefined} snapshotStale />);
+  expect(screen.getByText('暂时无法核对 Runner 报告。')).toBeTruthy();
+  expect(screen.queryByRole('list', { name: 'claude Runner 报告' })).toBeNull();
+  expect(write).not.toHaveBeenCalled();
+});

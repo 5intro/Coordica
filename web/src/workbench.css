@@ -65,6 +65,8 @@ main#main-content { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
 .task-approval-facts h4 { font-size: 13px; margin: 0 0 4px; }
 .task-approval-facts p, .task-approval-facts summary { font-size: 13px; margin: 0; }
 .task-approval-facts summary { color: var(--accent); }
+.task-runner-reports { display: grid; gap: 8px; max-height: 156px; overflow: auto; margin: 6px 0 0; padding: 0; list-style: none; }
+.task-runner-reports li { font-size: 13px; }
 .task-approval-facts details[open] p { margin-top: 6px; }
 .task-approval-facts .code-list { flex-flow: row wrap; }
 .task-approval-facts code { min-width: 0; max-width: 100%; padding: 2px 6px; color: var(--ink); }

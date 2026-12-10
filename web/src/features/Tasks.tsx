@@ -171,7 +171,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
       {approvedAfterGoalChange && `。任务已批准，请点击「${resumeLabel}」后再等待领取。`}
     </p>}
     {explainPausedResources && <p className="muted">进程确认静止后，暂停任务仍保留已取得的排他资源。</p>}
-    {pendingApproval && <TaskApprovalEvidence task={task} runner={pilotNode} />}
+    {pendingApproval && <TaskApprovalEvidence task={task} runner={pilotNode} nodes={snapshot.nodes ?? []} snapshotStale={Boolean(snapshotStale)} />}
     {explainApprovalScope && <p id={approvalScopeId} className="muted">此处仅授权 Runner 启动任务。工作台无法处理 Codex 命令审批。</p>}
     <div className="actions task-actions">
       {pendingApproval && <button className="primary" disabled={action.busy}
