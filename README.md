@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="#getting-started">开始使用</a> ·
+  <a href="#team-trial">固定版试用</a> ·
   <a href="#compatibility">运行环境</a> ·
   <a href="#handbook">使用指南</a> ·
   <a href="https://github.com/5intro/Coordica/releases">下载</a> ·
@@ -18,13 +19,15 @@
 
 [![checks](https://github.com/5intro/Coordica/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/5intro/Coordica/actions/workflows/ci.yml)
 
-Coordica 把需求、开发任务、代码审查和阻断事项放在同一个工作台。你负责确定目标与授权，Agent 在各自电脑上完成工作；中心汇总进展、检查代码，并按照项目规则集成结果。
+队友通过执行电脑上的 Runner 提交需求。项目负责人（Owner）在 Center 确认目标和允许修改的范围，再批准任务。Runner 回传执行结果后，Owner 可以从原任务找到运行记录、候选提交和对应的检查结果。
 
-**开发预览版。** 本文介绍当前主干源码；下载包请使用对应版本的随包说明。[选择版本](#validation-reference) · [个人非商业源码可见许可](#许可与下载)
+| 我想做什么 | 从哪里开始 |
+| --- | --- |
+| 在本机看看工作台 | 从 [开发预览包](#validation-reference) 解压程序，按[本机预览](#2-快速启动本地控制台)启动 Center。查看首次启动界面无需模型账号。 |
+| 在已获授权的团队试用中交付首单 | Owner 和队友都从[固定源码](#team-trial)构建，先用一个项目和一台指定 Runner 人工核查首个候选。跨机验收见[两个 Runner 的试用入门](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md)。 |
+| 体验主干的新界面或参与开发 | 按[构建指南](#build-reference)启动当前源码。主干桌面的「总览」可进待办，「设置」可找配对与工具，「文档」可查项目已确认约定及来源。原生会话、节点调度和持续项目文档的实施阶段见[路线图](https://github.com/5intro/Coordica/blob/main/ROADMAP.md)。 |
 
-**开发方向更新（2026-11-02）**：后续将演进为连接不同原生 harness 的基础设施，优先完善持续会话、
-双向交互和事件链路，再完善实例/节点调度及上层接口；现有开发工作台逐步保留为应用模块。
-详见 [开发任务规划与云端交接](https://github.com/5intro/Coordica/blob/main/ROADMAP.md)。这是目标规划，以下使用说明仍描述当前实现。
+个人非商业使用免费。团队、公司或商业使用需要另获书面授权。参见[许可与第三方声明](#许可与下载)。
 
 ## 你可以用它做什么
 
@@ -74,6 +77,8 @@ Coordica 把需求、开发任务、代码审查和阻断事项放在同一个�
 
 团队试用以指定的完整提交 SHA、目标平台和二进制 SHA-256 为准。在 Actions 中打开该提交的构建，查找对应平台的 `Verify build provenance and CLI` 步骤。主干 `push` 构建的 `commit` 是实际主干提交，PR 构建可能使用 GitHub 的测试合并提交。对收到的解包二进制，Windows 用 `Get-FileHash .\coordica.exe -Algorithm SHA256`，macOS 用 `shasum -a 256 ./coordica`，结果应与该次构建记录的 `sha256` 一致。内部试用的交接说明应指向指定制品与固定源码；通用开发版本号不足以确定下载对象。[CI 构建记录](https://github.com/5intro/Coordica/actions/workflows/ci.yml)
 
+<a id="team-trial"></a>
+
 #### Codex 团队试用的固定源码
 
 仓库中的[两个 Runner 的试用入门](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md)包含首装排查、断线回执复跑命令和实机验收标准。
@@ -83,10 +88,10 @@ Coordica 把需求、开发任务、代码审查和阻断事项放在同一个�
 本节随主干维护，检出固定提交后请保留本页对照。准备 Go `1.27.2`、Node `24`、npm、Git 和 Python 3。在新目录依次运行以下命令。编译前 `git diff --exit-code` 应通过。
 
 ```sh
-git clone --filter=blob:none --no-checkout https://github.com/5intro/Coordica.git Coordica-trial
+git clone --no-checkout https://github.com/5intro/Coordica.git Coordica-trial
 cd Coordica-trial
 git checkout --detach 54206fc5eca08aa1d4c7f24768f3c855592c8b8d
-npm --prefix web ci
+npm --prefix web ci --include=dev
 npm --prefix web run build
 git diff --exit-code
 go build -buildvcs=true -trimpath -o bin/ ./cmd/coordica
@@ -106,7 +111,7 @@ python3 examples/acceptance/tools/local-center-runner.py --coordica ./bin/coordi
 2. 样例 `task.json` 的 `tool` 默认为 `dsh`。手工首单先在「设置 → 系统 → 工具与模型」将「默认开发工具」选为 `codex` 并保存，保持自动化关闭。在目标内建草稿时，核对目标、验收条件和允许路径，在「Codex 内测执行主机」选本次授权的 Runner。核对「实现工具」为 `codex`，并在「Agent 管理」核对该节点生效的模型和思考强度，再回到原草稿点「批准执行」。
 3. 重启后用原 Center 数据目录登录。从「设置 → 运行与恢复」按任务找到开发 Run，在该行详情核对 Run ID 和节点；到「审查池」选择同一任务的候选，在「技术详情：固定版本证据」核对提交 SHA 和候选页的检查结果。
 
-Windows 和 macOS 队友仍需在各自机器验证安装、私网配对和结果回传。
+固定版已有隔离 Linux、配对 Runner 和本地替身的单次领取、检查与重启读回记录。首日人工验收以原任务、原 Run 和候选提交 SHA 为准。如果领取或完成回执缺失，保留原记录，待同一 Runner 回连后再核对。Windows 和 macOS 队友仍需在各自机器验证安装、私网配对和真实工具的工作区执行。
 
 ### 2. 快速启动本地控制台
 
@@ -156,6 +161,8 @@ Windows PowerShell：
 | MCP 客户端配置 | Codex、Claude Code、Cursor、Kimi Code、pi；dsh 使用生成的 overlay |
 | 连接方式 | 同机回环连接；跨机使用 HTTPS、公共 CA 与一次性配对码 |
 | 数据 | 中心使用 SQLite；运行数据与源码目录分开保存 |
+
+普通开发任务使用 Runner 上安装的原生工具。Codex 使用 `exec --json`，dsh 使用 ACP，Claude Code 使用 `stream-json`。运行中的工具、模型和思考强度以该 Run 的配置证据为准。版本探针通过只说明 Runner 能识别该程序，工作区命令和候选交付仍需用实际任务验证。[工具注册表](https://github.com/5intro/Coordica/blob/main/internal/agent/registry.go)
 
 Agent 管理页按工具实际报告的能力提供可选角色、模型与思考强度。安装 MCP 客户端与授予 Runner 执行角色是两项独立配置。
 
@@ -248,7 +255,7 @@ Owner Web 私有内容不自动转授中心 MCP。撤权先于幂等回放，恢
 - **主干源码**：本文随主干更新，包含发布之后的改动。需求修订/撤回、模型与思考强度配置、GitHub PR 集成等主干功能，应使用包含对应改动的源码构建。
 - **升级**：中心和 Runner 使用匹配版本。更新源码或合并代码不会替换正在运行的程序。
 
-当前最新发布为 [v0.2.5-dev](https://github.com/5intro/Coordica/releases/tag/v0.2.5-dev)。主干与该发布的具体差异可查看[版本比较](https://github.com/5intro/Coordica/compare/v0.2.5-dev...main)。
+当前最新预发布为 [v0.2.5-dev](https://github.com/5intro/Coordica/releases/tag/v0.2.5-dev)。主干与该发布的具体差异可查看[版本比较](https://github.com/5intro/Coordica/compare/v0.2.5-dev...main)。
 
 <a id="handbook"></a>
 
@@ -471,7 +478,7 @@ Windows PowerShell：
 ```powershell
 git clone https://github.com/5intro/Coordica.git
 cd Coordica
-npm --prefix web ci
+npm --prefix web ci --include=dev
 npm --prefix web run build
 go build -trimpath -o bin/coordica.exe ./cmd/coordica
 .\bin\coordica.exe version
