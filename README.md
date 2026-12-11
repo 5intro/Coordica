@@ -24,8 +24,8 @@
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
 | 在本机看看工作台 | 从 [开发预览包](#validation-reference) 解压程序，按[本机预览](#2-快速启动本地控制台)启动 Center。查看首次启动界面无需模型账号。 |
-| 在已获授权的团队试用中交付首单 | Owner 和队友都从[固定源码](#team-trial)构建，先用一个项目和一台指定 Runner 人工核查首个候选。跨机验收见[两个 Runner 的试用入门](examples/acceptance/TEAM-TRIAL.md)。 |
-| 体验主干的新界面或参与开发 | 按[构建指南](#build-reference)启动当前源码。主干桌面的「总览」可进待办，「设置」可找配对与工具，「文档」可查项目已确认约定及来源。原生会话、节点调度和持续项目文档的实施阶段见[路线图](ROADMAP.md)。 |
+| 在已获授权的团队试用中交付首单 | Owner 和队友都从[固定源码](#team-trial)构建，先用一个项目和一台指定 Runner 人工核查首个候选。跨机验收见[两个 Runner 的试用入门](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md)。 |
+| 体验主干的新界面或参与开发 | 按[构建指南](#build-reference)启动当前源码。主干桌面的「总览」可进待办，「设置」可找配对与工具，「文档」可查项目已确认约定及来源。原生会话、节点调度和持续项目文档的实施阶段见[路线图](https://github.com/5intro/Coordica/blob/main/ROADMAP.md)。 |
 
 个人非商业使用免费。团队、公司或商业使用需要另获书面授权。参见[许可与第三方声明](#许可与下载)。
 
@@ -162,7 +162,7 @@ Windows PowerShell：
 | 连接方式 | 同机回环连接；跨机使用 HTTPS、公共 CA 与一次性配对码 |
 | 数据 | 中心使用 SQLite；运行数据与源码目录分开保存 |
 
-普通开发任务使用 Runner 上安装的原生工具。Codex 使用 `exec --json`，dsh 使用 ACP，Claude Code 使用 `stream-json`。运行中的工具、模型和思考强度以该 Run 的配置证据为准。版本探针通过只说明 Runner 能识别该程序，工作区命令和候选交付仍需用实际任务验证。[工具注册表](internal/agent/registry.go)
+普通开发任务使用 Runner 上安装的原生工具。Codex 使用 `exec --json`，dsh 使用 ACP，Claude Code 使用 `stream-json`。运行中的工具、模型和思考强度以该 Run 的配置证据为准。版本探针通过只说明 Runner 能识别该程序，工作区命令和候选交付仍需用实际任务验证。[工具注册表](https://github.com/5intro/Coordica/blob/main/internal/agent/registry.go)
 
 Agent 管理页按工具实际报告的能力提供可选角色、模型与思考强度。安装 MCP 客户端与授予 Runner 执行角色是两项独立配置。
 
