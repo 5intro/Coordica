@@ -31,6 +31,16 @@ export function firstClaimLabel(task: Task, nodes: readonly Node[] | null): stri
   return `等待指定节点 ${name} 领取`;
 }
 
+// The Center writes running at claim. Only the Runner's progress report attests activity.
+export function observedRunState(run: Run): string {
+  if (run.state === 'running' && run.progress?.state !== 'activity_observed') return 'claimed_unconfirmed';
+  return run.state;
+}
+
+export function runDetailState(run: Run): string {
+  return run.node_id && run.node_id !== 'center' ? observedRunState(run) : run.state;
+}
+
 // A released Run can explain the task label only when it uniquely matches
 // the same assignment generation and authorization.
 export function taskExecutionState(task: Task, runs: readonly Run[]): string | undefined {

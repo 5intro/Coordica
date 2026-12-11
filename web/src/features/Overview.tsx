@@ -12,7 +12,7 @@ import type { Page } from '../App';
 import { Status, duration } from '../components/ui';
 import { blockRecords, currentWork, protectedCandidate } from './management';
 import './overview.css';
-import { awaitingFirstClaimInSnapshot, completedTask, currentTaskRun, firstClaimLabel, taskExecutionState, terminalTask } from './taskState';
+import { awaitingFirstClaimInSnapshot, completedTask, currentTaskRun, firstClaimLabel, observedRunState, taskExecutionState, terminalTask } from './taskState';
 
 type Entry = { id: string; title: string; detail: string; status: ReactNode; page: Page; target: string };
 const candidateLabels: Record<string, string> = {
@@ -28,12 +28,6 @@ function overviewRun(task: Task, snapshot: Snapshot, stale: boolean): Run | unde
   if (task.verification ? run.kind !== 'verification' : run.kind !== 'implement') return;
   if (task.tool === 'codex' && task.codex_pilot_node_id && run.node_id !== task.codex_pilot_node_id) return;
   return run;
-}
-
-// The Center writes running at claim. Only the Runner's progress report attests activity.
-function observedRunState(run: Run): string {
-  if (run.state === 'running' && run.progress?.state !== 'activity_observed') return 'claimed_unconfirmed';
-  return run.state;
 }
 
 function overviewTaskState(task: Task, snapshot: Snapshot, stale: boolean, run?: Run): string {
