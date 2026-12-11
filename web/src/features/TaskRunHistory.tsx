@@ -1,6 +1,6 @@
 import type { Event, Run, Snapshot, Task } from '../api.generated';
 import { roleLabel, Status, time } from '../components/ui';
-import { awaitingFirstClaim, completedTask, firstClaimLabel } from './taskState';
+import { awaitingFirstClaim, completedTask, firstClaimLabel, runDetailState } from './taskState';
 
 type Props = { run: Run; events: readonly Event[]; nodeName: string };
 
@@ -61,7 +61,7 @@ export function TaskRunHistory({ task, runs, snapshot, approvedAfterGoalChange }
         {run.detail && <small>{run.detail}</small>}
         <a href={`#runs?id=${encodeURIComponent(run.id)}`}>查看{roleLabel(run.kind)} Run</a>
       </div>
-      <Status value={run.state} />
+      <Status value={runDetailState(run)} />
     </div>)}</div> : <p className="muted"><EmptyHistory task={task} snapshot={snapshot} approvedAfterGoalChange={approvedAfterGoalChange} /></p>}
   </section>;
 }
