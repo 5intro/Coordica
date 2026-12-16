@@ -114,6 +114,7 @@ type ProposalTaskMapping struct {
 	TaskID string `json:"task_id"`
 }
 type PlanningRun struct {
+	DocumentBinding      *DocumentBinding      `json:"document_binding,omitempty"`
 	FailureAssessmentID  string                `json:"failure_assessment_id,omitempty"`
 	FailureResult        *FailureRecoveryPlan  `json:"failure_result,omitempty"`
 	Leader               *LeaderSelection      `json:"leader,omitempty"`

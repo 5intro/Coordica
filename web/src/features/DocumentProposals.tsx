@@ -3,11 +3,12 @@ import type { DocumentProposal, DocumentProposals as ProposalList } from '../api
 import { isWriteReceiptUnconfirmed, messageOf, type ApiClient } from '../api/client';
 import { decideDocumentProposal, readDocumentProposals, type ProposalAction } from '../api/documentProposals';
 import { Feedback, time } from '../components/ui';
+import { DocumentGeneration, generationContext, type GenerationSnapshot } from './DocumentGeneration';
 
-type Props = { client: ApiClient; projectID: string; baselineVersion: number; baselineDigest: string; stale: boolean };
+type Props = { client: ApiClient; snapshot: GenerationSnapshot; projectID: string; baselineVersion: number; baselineDigest: string; stale: boolean };
 type View = { client: ApiClient; data?: ProposalList; busy?: boolean; error?: string };
 
-export function DocumentProposals({ client, projectID, baselineVersion, baselineDigest, stale }: Props) {
+export function DocumentProposals({ client, snapshot, projectID, baselineVersion, baselineDigest, stale }: Props) {
   const [view, setView] = useState<View>();
   const [reload, setReload] = useState(0);
   const active = useRef<AbortController>(null);
@@ -16,6 +17,8 @@ export function DocumentProposals({ client, projectID, baselineVersion, baseline
   const error = view?.client === client ? view.error : undefined;
   const busy = view?.busy === true;
   const readOnly = stale || busy || !!error;
+  const generation = generationContext(snapshot, baselineVersion, baselineDigest);
+  const completedID = generation?.completed?.id;
 
   useEffect(() => {
     if (stale) return;
@@ -29,7 +32,7 @@ export function DocumentProposals({ client, projectID, baselineVersion, baseline
       if (!controller.signal.aborted) setView({ client, error: messageOf(cause) || '暂时无法读取补充提案。' });
     });
     return () => controller.abort();
-  }, [client, projectID, reload, stale]);
+  }, [client, projectID, reload, stale, completedID]);
 
   function eligible(p: DocumentProposal) {
     return p.current && p.baseline_version === baselineVersion && p.baseline_digest === baselineDigest
@@ -58,7 +61,7 @@ export function DocumentProposals({ client, projectID, baselineVersion, baseline
     }
   }
 
-  if (!data?.proposals?.length && !error) return null;
+  if (!data?.proposals?.length && !error && !(data && generation)) return null;
   return <section className="panel document-proposals" aria-labelledby="document-proposals-heading">
     <div className="actions">
       <h2 id="document-proposals-heading">文档补充提案</h2>
@@ -66,7 +69,8 @@ export function DocumentProposals({ client, projectID, baselineVersion, baseline
     </div>
     <Feedback error={error} />
     {stale && <p role="status">中心连接异常，仅展示上次取得的记录。</p>}
-    {data && <p className="muted">采纳仅追加文档补充，不改变已确认的执行基线或任务授权。</p>}
+    {data && generation && <DocumentGeneration key={generation.key} client={client} context={generation} data={data} readOnly={readOnly} />}
+    {!!data?.proposals?.length && <p className="muted">采纳仅追加文档补充，不改变已确认的执行基线或任务授权。</p>}
     {data?.proposals?.map(p => <ProposalRow key={p.id + ':' + p.digest} proposal={p} readOnly={readOnly} current={eligible(p)}
       decide={action => void decide(p, action)} />)}
   </section>;

@@ -21,7 +21,9 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 	}
 	emit(onEvent, "process.started", map[string]int{"pid": s.PID()})
 	inputDone := make(chan error, 1)
-	go func() { inputDone <- errors.Join(s.Write([]byte(req.Prompt)), s.CloseInput()) }()
+	// A synchronous start receipt can revoke this launch. Never begin
+	// sending input after that rejection. Still drain and wait for stop proof.
+	go func() { inputDone <- errors.Join(writeJSONLPrompt(ctx, req.Prompt, s.Write), s.CloseInput()) }()
 	result := Result{ExitCode: -1}
 	complete := false
 	var protocolErr error
@@ -96,6 +98,13 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 		protocolErr = errors.Join(protocolErr, ErrProtocol)
 	}
 	return result, errors.Join(waitErr, protocolErr, <-inputDone)
+}
+
+func writeJSONLPrompt(ctx context.Context, prompt string, write func([]byte) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return write([]byte(prompt))
 }
 
 // Claude accepts an inline schema argument. The trusted caller supplies a file

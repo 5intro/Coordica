@@ -82,7 +82,8 @@ func canAcceptDocument(tx *store.Tx, p domain.DocumentProposal, r domain.Plannin
 	if p.State != "pending" || p.Decision != nil || p.BaseDocumentVersion != version {
 		return false
 	}
-	if r.ID != p.LeaderRunID || !ordinaryDocumentRun(r) || r.Generation != p.LeaderGeneration ||
+	if r.ID != p.LeaderRunID || (!ordinaryDocumentRun(r) && !matchesDocumentOrigin(p, r)) ||
+		r.Generation != p.LeaderGeneration ||
 		r.Attempt != p.LeaderAttempt || r.AuthorizationVersion != p.AuthorizationVersion ||
 		r.DocumentVersion != p.GoalVersion || r.RequirementRevisions[p.Source.ID] != p.Source.ContentRevision ||
 		r.BaselineVersion != p.BaselineVersion || r.BaselineDigest != p.BaselineDigest ||
@@ -95,6 +96,10 @@ func canAcceptDocument(tx *store.Tx, p domain.DocumentProposal, r domain.Plannin
 	}
 	_, err = boundInitializationRequirement(tx, &p.Source)
 	return err == nil
+}
+
+func matchesDocumentOrigin(p domain.DocumentProposal, r domain.PlanningRun) bool {
+	return documentRun(r) && r.ProcessID > 0 && p.Source == r.DocumentBinding.Source && p.BaseDocumentVersion == r.DocumentBinding.BaseDocumentVersion
 }
 
 func (d DocumentReviews) Decide(ctx context.Context, a Actor, key string, in domain.DocumentProposalDecisionRequest) (json.RawMessage, error) {

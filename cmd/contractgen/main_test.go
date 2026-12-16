@@ -216,3 +216,11 @@ func TestEmbeddedRequirementChangeSchemaIsStrictAndCurrent(t *testing.T) {
 		}
 	}
 }
+
+func TestEmbeddedDocumentSchemaMatchesDomainContract(t *testing.T) {
+	generated := strictNativeSchema("DocumentInstructions", domain.DocumentInstructions{})
+	artifact, err := os.ReadFile("../coordica/document.schema.json")
+	if err != nil || !bytes.Equal(artifact, generated) {
+		t.Fatal("regenerate the document instruction schema with contractgen -leader-only", err)
+	}
+}

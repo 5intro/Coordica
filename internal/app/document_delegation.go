@@ -15,7 +15,7 @@ import (
 
 // Only a Center-owned, in-process executor can consume this one-shot callback.
 // There is no public submission route, tool selection, chat role or recoverable
-// bearer credential. Native executors do not yet supply a Docs formatter.
+// bearer credential. Dedicated native instructions are handled at settlement.
 type documentDelegationKey struct{}
 type documentDelegation func(string, int64, func([]byte) (documentDraft, error)) error
 
@@ -26,7 +26,7 @@ type documentDraft struct {
 var errDocumentChanged = domain.Fail("version_conflict", "约定、需求来源或文档版本已变化，请重新核对提案")
 
 func ordinaryDocumentRun(r domain.PlanningRun) bool {
-	return r.ID != "" && r.Purpose == "" && r.ScopeRequestID == "" && r.RequirementChangeID == "" &&
+	return r.ID != "" && r.DocumentBinding == nil && r.Purpose == "" && r.ScopeRequestID == "" && r.RequirementChangeID == "" &&
 		r.FailureAssessmentID == "" && r.Generation > 0 && r.Attempt >= 0
 }
 
@@ -75,17 +75,21 @@ func withDocumentDelegation(ctx context.Context, s *Service, r domain.PlanningRu
 			if current != proposal || Hash(string(input)) != digest {
 				return errDocumentChanged
 			}
-			proposal.Title, proposal.Body = draft.Title, draft.Body
-			proposal.Reason, proposal.Impact = draft.Reason, draft.Impact
-			proposal.CreatedAt = s.Now()
-			proposal.Digest = proposalDigest(proposal)
-			if err = tx.Put("document_proposal", proposal.ID, proposal); err != nil {
-				return err
-			}
-			return s.audit(tx, Actor{ID: "center"}, "document.proposed", proposal.ID, proposal.Digest)
+			return s.saveDocumentDraft(tx, proposal, draft)
 		})
 	})
 	return context.WithValue(ctx, documentDelegationKey{}, submit)
+}
+
+func (s *Service) saveDocumentDraft(tx *store.Tx, proposal domain.DocumentProposal, draft documentDraft) error {
+	proposal.Title, proposal.Body = draft.Title, draft.Body
+	proposal.Reason, proposal.Impact = draft.Reason, draft.Impact
+	proposal.CreatedAt = s.Now()
+	proposal.Digest = proposalDigest(proposal)
+	if err := tx.Put("document_proposal", proposal.ID, proposal); err != nil {
+		return err
+	}
+	return s.audit(tx, Actor{ID: "center"}, "document.proposed", proposal.ID, proposal.Digest)
 }
 
 func (d documentDraft) valid() bool {
@@ -103,7 +107,17 @@ func documentMaterial(tx *store.Tx, r domain.PlanningRun, id string, revision in
 	if err := tx.Get("planning_run", r.ID, &live); err != nil {
 		return p, nil, err
 	}
-	if !ordinaryDocumentRun(live) || live.ID != r.ID || live.Attempt != r.Attempt || live.Settled ||
+	if documentRun(live) {
+		if documentGrant(live) != documentGrant(r) || live.GrantSeconds <= 0 || !documentRun(r) || live.DocumentBinding.Source.ID != id {
+			return p, nil, errDocumentChanged
+		}
+		if err := documentAuthority(tx, live); err != nil {
+			return p, nil, err
+		}
+	} else if !ordinaryDocumentRun(live) {
+		return p, nil, errDocumentChanged
+	}
+	if live.ID != r.ID || live.Attempt != r.Attempt || live.Settled ||
 		live.TreeStopped || !now.Before(live.Deadline) || !now.Before(live.LeaseUntil) ||
 		revision < 1 || r.RequirementRevisions[id] != revision || live.RequirementRevisions[id] != revision ||
 		!documentGoalAllows(tx, live, id) || live.BaselineVersion != r.BaselineVersion || live.BaselineDigest != r.BaselineDigest {
@@ -135,6 +149,9 @@ func documentMaterial(tx *store.Tx, r domain.PlanningRun, id string, revision in
 		BaselineVersion: r.BaselineVersion, BaselineDigest: r.BaselineDigest, BaseDocumentVersion: version,
 		Source: domain.InitializationRequirementSource{ID: id, ContentRevision: revision,
 			ContentDigest: initializationRequirementDigest(source), ScopeDigest: initializationSourceScope(project.ID, epoch)},
+	}
+	if live.DocumentBinding != nil && (p.Source != live.DocumentBinding.Source || version != live.DocumentBinding.BaseDocumentVersion) {
+		return p, nil, errDocumentChanged
 	}
 	var existing domain.DocumentProposal
 	if err := tx.Get("document_proposal", p.ID, &existing); !errors.Is(err, domain.ErrNotFound) {

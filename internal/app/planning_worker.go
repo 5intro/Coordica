@@ -26,6 +26,7 @@ type SelectedPlanningExecutor interface {
 	ExecuteSelected(context.Context, domain.LeaderSelection, string, string, func(int) error) (PlanningOutcome, error)
 }
 type PlanningOutcome struct {
+	DocumentGrant        string    `json:"document_grant,omitempty"`
 	FailureAssessmentID  string    `json:"failure_assessment_id,omitempty"`
 	RequirementChangeID  string    `json:"requirement_change_id,omitempty"`
 	RunID                string    `json:"run_id"`
@@ -102,23 +103,12 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 				}
 				return nil
 			}
-			requirements, e := authorizedGoalRequirements(tx, d)
-			if e != nil {
-				return e
-			}
-			ids := make([]string, 0, len(requirements)+1)
-			for _, requirement := range requirements {
-				ids = append(ids, requirement.ID)
-			}
-			if r.RequirementChangeID != "" {
-				var change domain.RequirementChange
-				if e = tx.Get("requirement_change", r.RequirementChangeID, &change); e != nil {
-					return e
+			if r.Purpose == domain.DocumentProposalPurpose || r.DocumentBinding != nil {
+				if err := documentAuthority(tx, r); err != nil {
+					r.State, r.Detail, r.Version = "stale", errDocumentChanged.Error(), r.Version+1
+					return tx.Put("planning_run", r.ID, r)
 				}
-				ids = append(ids, change.RequirementID)
-			}
-			r.RequirementRevisions, e = requirementPlanBindings(tx, ids)
-			if e != nil {
+			} else if e = bindPlanningRequirements(tx, d, &r); e != nil {
 				return e
 			}
 			if d.Version != r.DocumentVersion || d.AuthorizationVersion != r.AuthorizationVersion ||
@@ -184,7 +174,9 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 			if e = s.audit(tx, Actor{ID: "center"}, "planning.started", r.ID, ""); e != nil {
 				return e
 			}
-			messages, e = store.List[domain.LeaderMessage](tx, "leader_message")
+			if r.Purpose != domain.DocumentProposalPurpose {
+				messages, e = store.List[domain.LeaderMessage](tx, "leader_message")
+			}
 			run = r
 			return e
 		}
@@ -192,6 +184,27 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 	})
 	return run, d, messages, e
 }
+
+func bindPlanningRequirements(tx *store.Tx, d domain.PlanningDocument, r *domain.PlanningRun) error {
+	requirements, e := authorizedGoalRequirements(tx, d)
+	if e != nil {
+		return e
+	}
+	ids := make([]string, 0, len(requirements)+1)
+	for _, requirement := range requirements {
+		ids = append(ids, requirement.ID)
+	}
+	if r.RequirementChangeID != "" {
+		var change domain.RequirementChange
+		if e = tx.Get("requirement_change", r.RequirementChangeID, &change); e != nil {
+			return e
+		}
+		ids = append(ids, change.RequirementID)
+	}
+	r.RequirementRevisions, e = requirementPlanBindings(tx, ids)
+	return e
+}
+
 func (w *PlanningWorker) Tick(ctx context.Context) error {
 	if e := w.reconcile(ctx, false); e != nil {
 		return e
@@ -233,32 +246,21 @@ func (w *PlanningWorker) Tick(ctx context.Context) error {
 		return w.record(context.WithoutCancel(ctx), r, PlanningOutcome{Generation: r.Generation, DocumentVersion: r.DocumentVersion, TreeStopped: true, Error: e.Error()})
 	}
 	var prompt string
-	if r.RequirementChangeID != "" {
+	switch {
+	case r.Purpose == domain.DocumentProposalPurpose:
+		prompt, e = w.documentPrompt(ctx, r)
+	case r.RequirementChangeID != "":
 		prompt, e = w.requirementPrompt(ctx, r, dir)
-		if e != nil {
-			os.RemoveAll(dir)
-			return w.record(context.WithoutCancel(ctx), r, PlanningOutcome{Generation: r.Generation, DocumentVersion: r.DocumentVersion, TreeStopped: true, Error: e.Error()})
-		}
-	} else if r.Purpose == domain.FailureRecoveryPurpose {
+	case r.Purpose == domain.FailureRecoveryPurpose:
 		prompt, e = (FailureRecoveries{Service: w.Service}).prompt(ctx, r, dir)
-		if e != nil {
-			os.RemoveAll(dir)
-			return w.record(context.WithoutCancel(ctx), r, PlanningOutcome{Generation: r.Generation,
-				DocumentVersion: r.DocumentVersion, TreeStopped: true, Error: e.Error()})
-		}
-	} else if r.Purpose == domain.ConsultationPurpose {
+	case r.Purpose == domain.ConsultationPurpose:
 		prompt, e = w.consultationPrompt(ctx, r)
-		if e != nil {
-			os.RemoveAll(dir)
-			return w.record(context.WithoutCancel(ctx), r, PlanningOutcome{Generation: r.Generation, DocumentVersion: r.DocumentVersion, TreeStopped: true, Error: e.Error()})
-		}
-	} else {
+	default:
 		prompt, e = w.planningPrompt(ctx, r, d, messages, dir)
-		if e != nil {
-			os.RemoveAll(dir)
-			return w.record(context.WithoutCancel(ctx), r, PlanningOutcome{Generation: r.Generation, DocumentVersion: r.DocumentVersion, TreeStopped: true, Error: e.Error()})
-		}
-
+	}
+	if e != nil {
+		os.RemoveAll(dir)
+		return w.record(context.WithoutCancel(ctx), r, PlanningOutcome{Generation: r.Generation, DocumentVersion: r.DocumentVersion, TreeStopped: true, Error: e.Error()})
 	}
 	execCtx, finish := startPlanningWatch(ctx, w, r)
 	defer finish()
@@ -388,6 +390,7 @@ func (w *PlanningWorker) reconcile(ctx context.Context, restart bool) error {
 }
 
 func bindPlanningOutcome(out *PlanningOutcome, r domain.PlanningRun) {
+	out.DocumentGrant = documentGrant(r)
 	out.FailureAssessmentID = r.FailureAssessmentID
 	out.RequirementChangeID = r.RequirementChangeID
 	out.RunID = r.ID
@@ -397,7 +400,10 @@ func bindPlanningOutcome(out *PlanningOutcome, r domain.PlanningRun) {
 	out.AuthorizationVersion = r.AuthorizationVersion
 }
 func planningReceiptMatches(r domain.PlanningRun, out PlanningOutcome) bool {
-	return out.RunID == r.ID && out.Purpose == r.Purpose && out.FailureAssessmentID == r.FailureAssessmentID && out.RequirementChangeID == r.RequirementChangeID && out.AccountingTarget == r.AccountingTarget && out.ConversationID == r.ConversationID && out.AuthorizationVersion == r.AuthorizationVersion && out.Generation == r.Generation && out.DocumentVersion == r.DocumentVersion
+	return out.DocumentGrant == documentGrant(r) && out.RunID == r.ID && out.Purpose == r.Purpose &&
+		out.FailureAssessmentID == r.FailureAssessmentID && out.RequirementChangeID == r.RequirementChangeID &&
+		out.AccountingTarget == r.AccountingTarget && out.ConversationID == r.ConversationID &&
+		out.AuthorizationVersion == r.AuthorizationVersion && out.Generation == r.Generation && out.DocumentVersion == r.DocumentVersion
 }
 
 func (s *Service) blockPlanningAssessment(tx *store.Tx, r domain.PlanningRun, d domain.PlanningDocument, detail string) error {

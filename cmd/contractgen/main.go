@@ -19,6 +19,7 @@ func main() {
 	flag.Parse()
 	must(os.WriteFile("cmd/coordica/initialization.schema.json", initializationSchema(), 0644))
 	must(os.WriteFile("cmd/coordica/leader.schema.json", leaderSchema(), 0644))
+	must(os.WriteFile("cmd/coordica/document.schema.json", strictNativeSchema("DocumentInstructions", domain.DocumentInstructions{}), 0644))
 	must(os.WriteFile("cmd/coordica/consult.schema.json", consultSchema(), 0644))
 	must(os.WriteFile("cmd/coordica/requirement-change.schema.json", requirementSchema(), 0644))
 	must(os.WriteFile("cmd/coordica/failure-recovery.schema.json", failureRecoverySchema(), 0644))

@@ -97,10 +97,14 @@ func (w *PlanningWorker) record(ctx context.Context, original domain.PlanningRun
 			}
 		} else if wasUnknown || !timely || d.Version != r.DocumentVersion || d.AuthorizationVersion != r.AuthorizationVersion || r.State == "cancel_requested" || !requirementPlanCurrent(tx, r) || !failurePlanningCurrent(tx, r) {
 			r.State = "stopped"
-			if !timely && !wasUnknown && d.Version == r.DocumentVersion {
+			if r.Purpose != domain.DocumentProposalPurpose && !timely && !wasUnknown && d.Version == r.DocumentVersion {
 				if e = s.decision(tx, "planning_run", r.ID, r.Version, d, "planning_expired", "completion arrived outside its lease/deadline", []string{"dismiss", "evaluate"}); e != nil {
 					return e
 				}
+			}
+		} else if r.Purpose == domain.DocumentProposalPurpose {
+			if e = s.settleDocument(tx, &r, out); e != nil {
+				return e
 			}
 		} else if out.Error != "" {
 			r.State = "failed"

@@ -30,6 +30,9 @@ var leaderOutputSchema []byte
 //go:embed initialization.schema.json
 var initializationOutputSchema []byte
 
+//go:embed document.schema.json
+var documentOutputSchema []byte
+
 //go:embed consult.schema.json
 var consultOutputSchema []byte
 
@@ -64,18 +67,9 @@ func (e *AgentPlanningExecutor) ExecuteSelected(ctx context.Context, selection d
 	}
 	defer os.RemoveAll(scratch)
 	schemaPath := filepath.Join(scratch, "leader.schema.json")
-	schema := leaderOutputSchema
-	if strings.HasPrefix(prompt, "COORDICA_INITIALIZATION_V1\n") {
-		schema = initializationOutputSchema
-	}
-	if strings.HasPrefix(prompt, "COORDICA_ADVISORY_V1\n") {
-		schema = consultOutputSchema
-	}
-	if strings.HasPrefix(prompt, "COORDICA_REQUIREMENT_CHANGE_V1\n") {
-		schema = requirementOutputSchema
-	}
-	if strings.HasPrefix(prompt, "COORDICA_FAILURE_RECOVERY_V1\n") {
-		schema = failureRecoveryOutputSchema
+	schema, err := nativeLeaderSchema(prompt, def)
+	if err != nil {
+		return app.PlanningOutcome{TreeStopped: true}, err
 	}
 	if err = os.WriteFile(schemaPath, schema, 0600); err != nil {
 		return app.PlanningOutcome{TreeStopped: true, Error: planningError(err)}, err
@@ -132,4 +126,25 @@ func planningError(err error) string {
 		detail = detail[:4096]
 	}
 	return detail
+}
+
+func nativeLeaderSchema(prompt string, def agent.Definition) ([]byte, error) {
+	switch {
+	case strings.HasPrefix(prompt, app.DocumentPromptPrefix):
+		// A registered read-only mode does not attest host isolation.
+		if !def.ReadOnly {
+			return nil, errors.New("当前 Leader 未注册只读模式，无法生成文档补充")
+		}
+		return documentOutputSchema, nil
+	case strings.HasPrefix(prompt, "COORDICA_INITIALIZATION_V1\n"):
+		return initializationOutputSchema, nil
+	case strings.HasPrefix(prompt, "COORDICA_ADVISORY_V1\n"):
+		return consultOutputSchema, nil
+	case strings.HasPrefix(prompt, "COORDICA_REQUIREMENT_CHANGE_V1\n"):
+		return requirementOutputSchema, nil
+	case strings.HasPrefix(prompt, "COORDICA_FAILURE_RECOVERY_V1\n"):
+		return failureRecoveryOutputSchema, nil
+	default:
+		return leaderOutputSchema, nil
+	}
 }
