@@ -22,7 +22,7 @@ import { useWorkspaceRoute } from './hooks/useWorkspaceRoute';
 import { Testing } from './features/testing/TestingWorkspace';
 import { Runs } from './features/Runs';
 import { Candidates } from './features/Candidates';
-import { Audit, ConfirmationAudit } from './features/Audit';
+import { AuditPage } from './features/Audit';
 import { Settings } from './features/Settings';
 import { ConnectionSettings } from './features/ConnectionSettings';
 import { RunnerWorkspace } from './features/RunnerWorkspace';
@@ -76,7 +76,7 @@ function CenterApp() {
 
 function Workspace({ token, logout }: { token: string; logout: () => void }) {
   const client = useMemo(() => new ApiClient(token), [token]);
-  const { snapshot, error, updatedAt, loading, refresh } = useSnapshot(client);
+  const { snapshot, error, updatedAt, loading, refresh, refreshVersion } = useSnapshot(client);
   const connection = useConnectionInfo(client);
   const { page, focusId, visited, navigate } = useWorkspaceRoute(pages);
   const [composer, setComposer] = useState(false);
@@ -124,9 +124,8 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
                     {page === 'runs' && <Runs snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
                     {visited.has('candidates') && <div hidden={page !== 'candidates'}><Candidates snapshot={snapshot} client={client} refresh={refresh} /></div>}
                     {visited.has('testing') && <div hidden={page !== 'testing'}><Testing snapshot={snapshot} client={client} refresh={refresh} centerPlatform={['darwin', 'linux', 'windows'].includes(connection.info?.platform ?? '') ? connection.info?.platform as 'darwin' | 'linux' | 'windows' : undefined} /></div>}
-                    {page === 'audit' && (focusId
-                      ? <ConfirmationAudit snapshot={snapshot} client={client} sequence={focusId} snapshotStale={Boolean(error)} />
-                      : <Audit events={snapshot.events ?? []} />)}
+                    {page === 'audit' && <AuditPage snapshot={snapshot} client={client} focusId={focusId}
+                      stale={Boolean(error)} refreshVersion={refreshVersion} />}
                     {page === 'settings' && project && <Settings section={section} project={project} client={client} refresh={refresh} />}
                   </div>}
           </div>

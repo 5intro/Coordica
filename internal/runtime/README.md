@@ -249,6 +249,23 @@ Run the offline path with
 It uses SQLite and supervised test processes. The fixtures exchange protocol
 frames without executing the displayed command or starting a model.
 
+### Owner audit readback
+
+When the trial and the Center share a store, an authenticated local Owner
+can open **设置 → 审计记录** and follow **核对命令回执**. Paste the full
+`review_…` ID in the same search field to look beyond the 150 recent events.
+The link reads `GET /api/v1/audit/command-reviews/{id}` and returns only the
+redacted audit rows already available to that Owner. A request alone does
+not establish that a response is possible. A recorded decision establishes
+neither its direction nor delivery or execution. Expiry is not process-stop
+evidence. Rechecking only reads the original events.
+
+The ordinary paired Runner uses a separate execution path. No automatic
+import from a local `runtime.db`, credential translation or answer action
+is available. The offline integration test supplies a shared test store
+explicitly. A production handoff still requires an authorized mapping from
+the original Runner and binding to the correct Center and human principal.
+
 ## Local Run result readback
 
 For a new local ledger, add `--authorize-result-reader` to the existing
