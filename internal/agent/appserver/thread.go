@@ -19,27 +19,30 @@ var (
 // No model or permission fallback is supplied by this adapter. The trusted Peer
 // workspace is used; arbitrary task-provided directories are not accepted here.
 type ThreadOptions struct {
-	Model          string
-	ApprovalPolicy string
-	Sandbox        string
+	Model             string
+	ApprovalPolicy    string
+	Sandbox           string
+	ApprovalsReviewer string
 }
 
 // Configuration preserves what the native server reports. A configured mode is
 // not an OS isolation attestation. Raw values require redaction before display.
 type Configuration struct {
-	NativeThreadID string          `json:"-"`
-	Model          string          `json:"model"`
-	ModelProvider  string          `json:"modelProvider"`
-	Directory      string          `json:"cwd"`
-	ApprovalPolicy json.RawMessage `json:"approvalPolicy"`
-	Sandbox        json.RawMessage `json:"sandbox"`
+	NativeThreadID    string          `json:"-"`
+	Model             string          `json:"model"`
+	ModelProvider     string          `json:"modelProvider"`
+	Directory         string          `json:"cwd"`
+	ApprovalPolicy    json.RawMessage `json:"approvalPolicy"`
+	ApprovalsReviewer string          `json:"-"`
+	Sandbox           json.RawMessage `json:"sandbox"`
 }
 
 // Thread is an immutable native target owned by one live transport. It is not
 // the durable Coordica Task, logical Thread, or a transferable session handle.
 type Thread struct {
-	peer *Peer
-	id   string
+	peer          *Peer
+	id            string
+	commandReview bool
 }
 
 func (t Thread) ID() string { return t.id }
@@ -62,15 +65,25 @@ func openThread(ctx context.Context, peer *Peer, method, id string, options Thre
 	if peer == nil || !options.valid() {
 		return Thread{}, Configuration{}, ErrConfiguration
 	}
+	review := options.ApprovalsReviewer != ""
+	if review && (method != "thread/start" || !peer.experimental) {
+		return Thread{}, Configuration{}, ErrUnsupported
+	}
+	if err := peer.selectPeerMode(review); err != nil {
+		return Thread{}, Configuration{}, err
+	}
 	params := map[string]any{"model": options.Model, "approvalPolicy": options.ApprovalPolicy,
 		"sandbox": options.Sandbox, "cwd": peer.directory}
+	if review {
+		params["approvalsReviewer"] = options.ApprovalsReviewer
+	}
 	if id == "" {
 		params["allowProviderModelFallback"] = false
 	} else {
 		params["threadId"] = id
 	}
 	var raw json.RawMessage
-	if err := peer.Call(ctx, method, params, &raw); err != nil {
+	if err := peer.call(ctx, method, params, &raw); err != nil {
 		return Thread{}, Configuration{}, err
 	}
 	var result struct {
@@ -86,12 +99,13 @@ func openThread(ctx context.Context, peer *Peer, method, id string, options Thre
 		return Thread{}, result.Configuration, peer.invalidResult()
 	}
 	result.NativeThreadID = got
-	if !options.matches(result.Configuration) || filepath.Clean(result.Directory) != peer.directory {
+	if !options.matches(result.Configuration) || filepath.Clean(result.Directory) != peer.directory ||
+		review && (!matchesCommandReviewConfiguration(raw, &result.Configuration, peer.directory) || !peer.bindCommandReviewThread(got)) {
 		// No Turn has been started. Preserve the reported configuration for
 		// reconciliation; do not retry, silently accept it, or start work.
 		return Thread{}, result.Configuration, ErrConfiguration
 	}
-	return Thread{peer: peer, id: got}, result.Configuration, nil
+	return Thread{peer: peer, id: got, commandReview: review}, result.Configuration, nil
 }
 
 // Read retrieves native history, never starts work and never installs a binding.
@@ -155,7 +169,8 @@ func validNativeID(id string) bool {
 
 func (o ThreadOptions) valid() bool {
 	return validNativeID(o.Model) && (o.ApprovalPolicy == "untrusted" || o.ApprovalPolicy == "on-request" || o.ApprovalPolicy == "never") &&
-		(o.Sandbox == "read-only" || o.Sandbox == "workspace-write" || o.Sandbox == "danger-full-access")
+		(o.Sandbox == "read-only" || o.Sandbox == "workspace-write" || o.Sandbox == "danger-full-access") &&
+		(o.ApprovalsReviewer == "" || o.ApprovalsReviewer == "user" && o.ApprovalPolicy == "untrusted" && o.Sandbox == "read-only")
 }
 
 func (o ThreadOptions) matches(c Configuration) bool {

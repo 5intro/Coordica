@@ -10,10 +10,11 @@ import (
 // BindingProducer is trusted host wiring, like Manager. A new producer has a
 // fresh owner identity and performs no recovery, claim, takeover or native I/O.
 type BindingProducer struct {
-	ledger *Ledger
-	config BindingConfig
-	port   BindingPort
-	owner  string
+	ledger  *Ledger
+	config  BindingConfig
+	port    BindingPort
+	owner   string
+	reviews *CommandReviews
 }
 
 func NewBindingProducer(db *store.Store, config BindingConfig, port BindingPort) (*BindingProducer, error) {
@@ -24,7 +25,16 @@ func NewBindingProducer(db *store.Store, config BindingConfig, port BindingPort)
 	if err != nil {
 		return nil, err
 	}
-	return &BindingProducer{ledger: New(db), config: config, port: port, owner: owner}, nil
+	p := &BindingProducer{ledger: New(db), config: config, port: port, owner: owner}
+	if config.ApprovalsReviewer != "" {
+		reviewed, ok := port.(commandReviewPort)
+		if !ok || config.Target.Harness != "codex" || config.ApprovalsReviewer != "user" ||
+			config.ApprovalPolicy != "untrusted" || config.Sandbox != "read-only" {
+			return nil, ErrInvalid
+		}
+		p.reviews = &CommandReviews{producer: p, port: reviewed}
+	}
+	return p, nil
 }
 
 func validBindingConfig(config BindingConfig) bool {

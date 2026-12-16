@@ -58,7 +58,7 @@ func (t Thread) StartPlanQuestion(ctx context.Context, text, effort, model strin
 	if !t.valid() || !validNativeID(model) {
 		return Turn{}, ErrInvalidTarget
 	}
-	if !t.peer.experimental {
+	if !t.peer.experimental || t.commandReview {
 		return Turn{}, ErrUnsupported
 	}
 	return t.startText(ctx, text, effort, model)
@@ -73,13 +73,25 @@ func (t Thread) startText(ctx context.Context, text, effort, planModel string) (
 	}
 	var raw json.RawMessage
 	params := textTurnParams(t.id, text, effort)
+	if t.commandReview {
+		if err := t.peer.beginCommandReviewTurn(t.id); err != nil {
+			return Turn{}, err
+		}
+		params["approvalPolicy"] = "untrusted"
+		params["approvalsReviewer"] = "user"
+		params["cwd"] = t.peer.directory
+		params["sandboxPolicy"] = map[string]any{"type": "readOnly", "networkAccess": false}
+	}
 	if planModel != "" {
 		params["collaborationMode"] = map[string]any{"mode": "plan", "settings": map[string]any{
 			"model": planModel, "reasoning_effort": effort, "developer_instructions": nil,
 		}}
 	}
-	err := t.peer.Call(ctx, textTurnMethod, params, &raw)
+	err := t.peer.call(ctx, textTurnMethod, params, &raw)
 	if err != nil {
+		if t.commandReview {
+			t.peer.closeCommandReview()
+		}
 		return Turn{}, err
 	}
 	turn := exactResultObject(exactResultObject(raw, "turn")["turn"], "id", "status", "items")
@@ -89,6 +101,9 @@ func (t Thread) startText(ctx context.Context, text, effort, planModel string) (
 		json.Unmarshal(turn["items"], &items) != nil || items == nil || !validNativeID(id) || !validTurnStatus(status) {
 		return Turn{}, t.peer.invalidResult()
 	}
+	if t.commandReview {
+		t.peer.bindCommandReviewTurn(id, status)
+	}
 	return Turn{thread: t, id: id, status: status}, nil
 }
 
@@ -97,6 +112,9 @@ func (t Thread) startText(ctx context.Context, text, effort, planModel string) (
 func (t Turn) SteerText(ctx context.Context, text string) error {
 	if !t.valid() {
 		return ErrInvalidTarget
+	}
+	if t.thread.commandReview {
+		return ErrUnsupported
 	}
 	if !validText(text) {
 		return ErrProtocol
@@ -118,8 +136,11 @@ func (t Turn) Interrupt(ctx context.Context) error {
 	if !t.valid() {
 		return ErrInvalidTarget
 	}
+	if t.thread.commandReview {
+		t.thread.peer.closeCommandReview()
+	}
 	var result map[string]json.RawMessage
-	err := t.thread.peer.Call(ctx, "turn/interrupt", map[string]string{"threadId": t.thread.id, "turnId": t.id}, &result)
+	err := t.thread.peer.call(ctx, "turn/interrupt", map[string]string{"threadId": t.thread.id, "turnId": t.id}, &result)
 	if err == nil && result == nil {
 		return t.thread.peer.invalidResult()
 	}

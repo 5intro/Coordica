@@ -99,6 +99,11 @@ func (p *BindingProducer) claimTurn(ctx context.Context, credential Credential, 
 		if err != nil {
 			return err
 		}
+		if p.reviews != nil {
+			if err := commandAuthority(tx, credential, binding); err != nil {
+				return err
+			}
+		}
 		claim = TurnResult{TaskID: binding.TaskID, RunID: binding.RunID, BindingID: binding.ID,
 			RunGeneration: binding.RunGeneration, BindingGeneration: binding.Generation,
 			NativeID: binding.NativeID, Ordinal: request.Ordinal, Status: "pending"}
@@ -140,6 +145,9 @@ func (p *BindingProducer) claimTurn(ctx context.Context, credential Credential, 
 // RunTextTurn claims an exact ordinal before native I/O and never replays a
 // pending or terminal claim. Only a durably completed first turn admits a second.
 func (p *BindingProducer) RunTextTurn(ctx context.Context, credential Credential, request TurnRunRequest) (TurnResult, error) {
+	if p != nil && p.reviews != nil {
+		return TurnResult{}, ErrForbidden
+	}
 	return p.runTextTurn(ctx, credential, request, nil)
 }
 
@@ -159,7 +167,7 @@ func (p *BindingProducer) runTextTurn(ctx context.Context, credential Credential
 		return TurnResult{}, ErrInvalid
 	}
 	port, ok := p.port.(TurnPort)
-	if !ok {
+	if !ok && p.reviews == nil {
 		return TurnResult{}, ErrInvalid
 	}
 	if err := ctx.Err(); err != nil {
@@ -171,7 +179,11 @@ func (p *BindingProducer) runTextTurn(ctx context.Context, credential Credential
 	}
 	var terminal TerminalTurn
 	if err = ctx.Err(); err == nil {
-		terminal, err = port.RunText(ctx, binding, request.Text)
+		if p.reviews != nil {
+			terminal, err = p.reviews.execute(ctx, credential, binding, runVersion, claim, request.Text)
+		} else {
+			terminal, err = port.RunText(ctx, binding, request.Text)
+		}
 	}
 	finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rpcCleanupTimeout)
 	defer cancel()

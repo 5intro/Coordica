@@ -96,7 +96,9 @@ this closes only its local answer channel, with at most 1024 target tombstones.
 It does not send a decision, stop work or create a new Turn. `turn/completed`
 alone does not invent request resolution or background-work stop evidence.
 
-All response receipts remain local `queued`. Durable PendingRequest/CAS,
-principal/authority checks, cross-restart reconciliation, event/outbox storage
-and native-consumption evidence still belong to the unimplemented C02–C06
-application boundary. This adapter is not exposed through the production Runner.
+A separate [single-command trial](../../runtime/README.md#single-command-review-trial)
+uses only a fresh experimental peer, thread and first turn. It explicitly sets
+`approvalsReviewer: "user"` and checks the effective thread response before
+starting work. This mode blocks generic replies and requires explicit native
+`accept` and `decline` options. A response receipt proves local queuing only.
+The production Runner does not expose this adapter.

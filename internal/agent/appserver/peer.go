@@ -90,6 +90,8 @@ type Peer struct {
 	waiters       map[string]chan response
 	native        map[string]nativeRequest
 	invalidScopes map[requestScope]bool
+	commandReview *commandReviewWindow
+	ordinaryPeer  bool
 	result        process.Result
 	waitErr       error
 	info          ServerInfo
@@ -165,11 +167,10 @@ func (p *Peer) Info() ServerInfo {
 // acceptance is uncertain and is never retried. Task/binding/turn authorization
 // and idempotent command receipts belong to the calling control layer.
 func (p *Peer) Call(ctx context.Context, method string, params, result any) error {
-	p.mu.Lock()
-	ready := p.ready
-	p.mu.Unlock()
-	if !ready {
-		return ErrDisconnected
+	// A generic RPC and a dedicated review are mutually exclusive for
+	// the lifetime of the connection, including while a call is in flight.
+	if err := p.selectPeerMode(false); err != nil {
+		return err
 	}
 	return p.call(ctx, method, params, result)
 }
