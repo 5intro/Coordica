@@ -125,6 +125,15 @@ func (r workReader) decisionFact(ref domain.WorkReference) (domain.WorkFact, err
 	if err := r.tx.Get("decision", ref.ID, &d); err != nil {
 		return f, err
 	}
+	if r.actor.Role != "owner" && d.SourceKind == "planning_run" {
+		var source domain.PlanningRun
+		if err := r.tx.Get("planning_run", d.SourceID, &source); err != nil {
+			return f, err
+		}
+		if source.Purpose == domain.DocumentProposalPurpose {
+			return f, domain.ErrNotFound
+		}
+	}
 	goal, err := goalDocument(r.tx)
 	if err != nil {
 		return f, err

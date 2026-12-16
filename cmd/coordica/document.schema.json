@@ -1,0 +1,67 @@
+{
+  "$defs": {
+    "DocumentInstructions": {
+      "additionalProperties": false,
+      "properties": {
+        "excerpt": {
+          "type": "string"
+        },
+        "impact": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "source_sha256": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_sha256",
+        "title",
+        "summary",
+        "excerpt",
+        "reason",
+        "impact"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "excerpt": {
+      "type": "string"
+    },
+    "impact": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "source_sha256": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "source_sha256",
+    "title",
+    "summary",
+    "excerpt",
+    "reason",
+    "impact"
+  ],
+  "type": "object"
+}

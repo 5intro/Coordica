@@ -23,3 +23,5 @@
 .document-proposal .facts { margin: 12px 0; gap: 6px 12px; }
 .document-proposal-proof { color: var(--muted); font-size: var(--text-small); }
 .document-proposal .actions { margin-top: 12px; }
+.document-generation { margin-top: 12px; min-width: 0; }
+.document-generation select { min-width: 0; width: 100%; }

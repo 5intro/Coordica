@@ -9,6 +9,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"coordica/internal/agent"
+	"coordica/internal/app"
+	"coordica/internal/domain"
 )
 
 func TestCodexPlanningAdapterPreservesIdentityAndCancellationEvidence(t *testing.T) {
@@ -111,7 +115,19 @@ func TestCodexPlanningMissingExecutableHasNoLiveTree(t *testing.T) {
 	}
 }
 
-func TestCodexConsultUsesReplyOnlySchemaAndExplicitReadOnlyModel(t *testing.T) {
+func TestDocumentLeaderRequiresRegisteredReadOnlyMode(t *testing.T) {
+	executor := AgentPlanningExecutor{Registry: agent.DefaultRegistry()}
+	out, err := executor.ExecuteSelected(t.Context(), domain.LeaderSelection{Tool: "dsh", Model: "fixture"},
+		t.TempDir(), app.DocumentPromptPrefix+"{}", func(int) error {
+			t.Fatal("started unsupported document adapter")
+			return nil
+		})
+	if err == nil || !strings.Contains(err.Error(), "只读模式") || !out.TreeStopped {
+		t.Fatal("unsupported tool did not fail closed", out, err)
+	}
+}
+
+func TestCodexConsultAndDocumentUseDedicatedReadOnlySchemas(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Unix synthetic CLI fixture")
 	}
@@ -149,6 +165,15 @@ printf '%s\n' '{"type":"turn.completed"}'
 	raw, e := os.ReadFile(filepath.Join(dir, "consult-schema.json"))
 	if e != nil || string(raw) != string(consultOutputSchema) || strings.Contains(string(raw), "tasks") {
 		t.Fatal("wrong native consult contract", e)
+	}
+	// Use the same synthetic executable to check the selected document schema.
+	out, e = (CodexPlanningExecutor{Executable: exe}).Execute(ctx, dir, app.DocumentPromptPrefix+"{}", func(int) error { return nil })
+	if e != nil || !out.TreeStopped {
+		t.Fatal("document execution", out, e)
+	}
+	raw, e = os.ReadFile(filepath.Join(dir, "consult-schema.json"))
+	if e != nil || string(raw) != string(documentOutputSchema) || strings.Contains(string(raw), "tasks") || !strings.Contains(string(raw), "source_sha256") {
+		t.Fatal("wrong document contract", e)
 	}
 }
 

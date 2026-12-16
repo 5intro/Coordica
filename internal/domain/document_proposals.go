@@ -48,3 +48,33 @@ type DocumentProposalDecisionRequest struct {
 	Digest          string `json:"digest"`
 	Action          string `json:"action"`
 }
+
+const DocumentProposalPurpose = "document_proposal"
+
+// The caller selects an observed requirement, never the body, tool or authority.
+type DocumentGenerationRequest struct {
+	ProjectID            string        `json:"project_id"`
+	GoalVersion          int64         `json:"goal_version"`
+	AuthorizationVersion int64         `json:"authorization_version"`
+	AutomationVersion    int64         `json:"automation_version"`
+	BaselineVersion      int64         `json:"baseline_version"`
+	BaselineDigest       string        `json:"baseline_digest"`
+	BaseDocumentVersion  int64         `json:"base_document_version"`
+	Source               WorkReference `json:"source"`
+}
+
+type DocumentBinding struct {
+	Source              InitializationRequirementSource `json:"source"`
+	BaseDocumentVersion int64                           `json:"base_document_version"`
+}
+
+// DocumentInstructions is a native Leader result, not a request or a grant.
+// Center supplies the source identity and assembles the cited draft.
+type DocumentInstructions struct {
+	SourceSHA256 string `json:"source_sha256"`
+	Title        string `json:"title"`
+	Summary      string `json:"summary"`
+	Excerpt      string `json:"excerpt"`
+	Reason       string `json:"reason"`
+	Impact       string `json:"impact"`
+}

@@ -6,6 +6,7 @@ import { mergeActivity, useLeaderActivity, useLeaderHistory } from './useLeaderA
 
 function executionTitle(execution: LeaderExecution) {
   if (execution.state === 'history_only' || execution.state === 'history_unavailable') return '历史活动';
+  if (execution.purpose === 'document_proposal') return '生成文档补充提案';
   if (execution.source_kind === 'scope_request') return '范围申请评估';
   return execution.ref.kind === 'initialization' ? '项目初始化' : execution.purpose === 'consultation'
     ? '咨询与建议' : execution.source_id ? '需求变更评估' : '目标规划';

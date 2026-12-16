@@ -1181,3 +1181,13 @@
 - 回归入口为 `python3 scripts/test-go.py -- -race -run '^TestDocument' ./internal/app ./internal/httpapi` 与 `npm --prefix web test -- src/features/DocumentProposals.test.tsx`。SQLite 用例核对在途任务、Run、预算和执行基线不变。断网 Linux 桌面 Chromium 在编译版 Center 上核对失效 v1、退回、采纳、丢应答和重启读回。提案由可信测试适配器和确定性子进程生成。
 - T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `apps/web/src/components/chat/ProposedPlanCard.tsx` 与 `ProposedPlanCard.browser.test.tsx` 使用提交中的重复 Enter 保护。本项目保留显式操作，决定写入 Center 回执，不向工作区写文件。
 - Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/renderer/src/components/right-sidebar/source-control/sync/use-git-history-commit-actions.ts` 与同目录 `.test.tsx` 覆盖切换工作区后迟到响应的处理。本项目按连接、项目与原提案核对结果，不引入分支操作。两项均为设计对照，未复制源代码。
+
+### 由 Leader 按一条需求生成待审提案
+
+基于 #125 合并提交 `2dfb09e17a44fd70d7b5de6cfbbd89e647c83cea`。在「文档」选择已准入目标内的活动需求，核对版本后点「生成补充提案」。Owner 的显式请求占用一次现有 Leader 规划额度。回执未确认先刷新核对，系统不自动重发。收到待审提案后仍需另行决定。
+
+- 独立规划用途固定项目作用域、目标授权、执行约定、已选需求修订与摘要、文档补充版本和 Leader 配置。启用与否不依赖自动派发。应用只把单条完整来源交给原 Leader，要求工具具备注册的只读模式。注册能力不证明系统隔离，仍遵循 [SECURITY.md](../SECURITY.md) 的可信主机边界。
+- 只在原运行及时返回、启动和停止证据完整且授权仍有效时，用进程内确定性整理器校验原文摘录。待审提案和结算原子提交，不使用普通规划答复、不生成任务、不触发第二个模型。未接入独立在线 Docs Agent。
+- 使用 `python3 scripts/test-go.py -- -race -run '^TestDocument' ./internal/app ./internal/httpapi ./cmd/coordica` 与 `npm --prefix web test -- src/features/DocumentGeneration.test.tsx` 回归。Linux 断网编译版桌面验收使用本地 Codex 协议替身，验证一条需求第 512 字之后的摘录、生成应答丢失和重启核对。另用 SQLite 验证原在途任务和运行未改变。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `packages/client-runtime/src/operations/commands.ts`、`apps/server/src/orchestration-v2/Orchestrator.ts` 与同目录 `Orchestrator.control-reads.test.ts` 分开传递来源与消息，并回查权威记录。本项目不以消息授权或自动完成原计划。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/runtime/orchestration/db/worker-dispatch/worker-dispatch-authority.ts` 与 `db/dispatch-context/db-task-dispatch-races.test.ts` 在事务内核对原派发与竞争。这里沿用 Center 既有运行与代次，不另发长期凭据。均仅参考设计，未复制代码。

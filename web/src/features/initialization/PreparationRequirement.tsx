@@ -11,7 +11,7 @@ function referenceKey(ref: WorkReference) {
   return [ref.id, ref.version, ref.revision, ref.stamp].join('.');
 }
 
-async function readReference(client: ApiClient, requirement: Requirement, signal: AbortSignal) {
+export async function readRequirementReference(client: ApiClient, requirement: Requirement, signal: AbortSignal) {
   const anchor = { kind: 'requirement', id: requirement.id };
   const { current } = await client.query<WorkContext>('/work/context', { anchor, limit: 1 }, signal);
   const ref = current.reference;
@@ -42,7 +42,7 @@ export function PrepareFromRequirement({ requirement, client }: { requirement: R
     setBusy(true);
     setError(false);
     try {
-      const ref = await readReference(client, requirement, controller.signal);
+      const ref = await readRequirementReference(client, requirement, controller.signal);
       if (!controller.signal.aborted) {
         window.location.hash = 'initialization?source=' + encodeURIComponent(referenceKey(ref));
       }
@@ -74,7 +74,7 @@ export function usePreparationRequirement(requirements: Requirement[], client: A
       return;
     }
     const controller = new AbortController();
-    void readReference(client, record, controller.signal).then(ref => {
+    void readRequirementReference(client, record, controller.signal).then(ref => {
       if (!controller.signal.aborted) setVerification({ key: requested, ref: referenceKey(ref) === requested ? ref : undefined });
     }).catch(() => {
       if (!controller.signal.aborted) setVerification({ key: requested });

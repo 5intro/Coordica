@@ -49,8 +49,18 @@ func chatBlocks(tx *store.Tx, binding domain.Credential) ([]domain.ChatItem, err
 	if e = phaseBSnapshot(tx, &v); e != nil {
 		return nil, e
 	}
+	documentRuns := make(map[string]bool)
+	for _, r := range v.PlanningRuns {
+		if r.Purpose == domain.DocumentProposalPurpose {
+			documentRuns[r.ID] = true
+		}
+	}
 	out := []domain.ChatItem{}
+blocks:
 	for _, b := range v.Blocks {
+		if b.Kind == "planning_run" && documentRuns[b.ObjectID] {
+			continue
+		}
 		if b.Kind == "run" && binding.ChatScope == domain.ChatScopeNode {
 			own := false
 			for _, r := range v.Runs {
@@ -72,6 +82,9 @@ func chatBlocks(tx *store.Tx, binding domain.Credential) ([]domain.ChatItem, err
 		}
 		for _, d := range v.Decisions {
 			if b.Kind == "decision" && d.ID == b.ObjectID {
+				if d.SourceKind == "planning_run" && documentRuns[d.SourceID] {
+					continue blocks
+				}
 				item.Version = d.Version
 				item.Title = redacted(d.Kind)
 				item.Text = redacted(d.Evidence)

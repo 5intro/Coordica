@@ -48,11 +48,12 @@ func LeaderExecutionHeads(tx *Tx, kind, id, clientID string) ([]domain.LeaderExe
 	}
 	args := []any{purpose, recordKind}
 	if clientID != "" && kind == "planning" {
-		query += ` AND (COALESCE(json_extract(data,'$.purpose'),'')<>? OR EXISTS(
+		query += ` AND COALESCE(json_extract(data,'$.purpose'),'')<>?
+ AND (COALESCE(json_extract(data,'$.purpose'),'')<>? OR EXISTS(
  SELECT 1 FROM records conversation WHERE conversation.kind='conversation'
  AND conversation.id=json_extract(records.data,'$.conversation_id')
  AND json_extract(conversation.data,'$.source.client_id')=?))`
-		args = append(args, domain.ConsultationPurpose, clientID)
+		args = append(args, domain.DocumentProposalPurpose, domain.ConsultationPurpose, clientID)
 	}
 	if id != "" {
 		query += " AND id=?"

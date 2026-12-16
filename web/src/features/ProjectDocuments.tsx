@@ -5,10 +5,11 @@ import { BaselineFields } from './initialization/BaselineView';
 import { InitializationRequirementReceipt } from './initialization/PreparationRequirement';
 import { confirmedInitialization, useInitializationConfirmation } from './initialization/useInitializationConfirmation';
 import { DocumentProposals } from './DocumentProposals';
+import type { GenerationSnapshot } from './DocumentGeneration';
 import './project-documents.css';
 
 type Props = {
-  snapshot: Pick<Snapshot, 'project' | 'initialization' | 'initialization_source_verified' | 'events' | 'requirements'>;
+  snapshot: GenerationSnapshot & Pick<Snapshot, 'initialization' | 'initialization_source_verified' | 'events'>;
   client: ApiClient;
   snapshotStale?: boolean;
 };
@@ -41,7 +42,7 @@ export function ProjectDocuments({ snapshot, client, snapshotStale = false }: Pr
     <div className="project-documents-layout">
       <div className="project-document-content">
         <DocumentProposals key={JSON.stringify([project.id, confirmed.version, confirmed.digest])}
-          client={client} projectID={project.id} baselineVersion={confirmed.version} baselineDigest={confirmed.digest} stale={snapshotStale} />
+          client={client} snapshot={snapshot} projectID={project.id} baselineVersion={confirmed.version} baselineDigest={confirmed.digest} stale={snapshotStale} />
         <section className="panel" aria-labelledby="documents-contents">
           <h2 id="documents-contents">已确认项目约定</h2>
           <BaselineFields baseline={confirmed.baseline} />

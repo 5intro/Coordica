@@ -17,7 +17,7 @@ func TestDocumentProposalsHTTPRequiresLocalOwner(t *testing.T) {
 	admin, remote := f.server.AdminHandler(), f.server.RunnerHandler()
 	changed := f.server.Service.DB.Changes()
 	for _, endpoint := range []struct{ method, path string }{
-		{"GET", documentProposalsPath}, {"POST", documentProposalsPath + "/decide"},
+		{"GET", documentProposalsPath}, {"POST", documentProposalsPath + "/decide"}, {"POST", documentProposalsPath + "/generate"},
 	} {
 		for _, tc := range []struct {
 			handler http.Handler
@@ -59,6 +59,67 @@ func TestDocumentProposalsHTTPRequiresLocalOwner(t *testing.T) {
 		t.Fatal("reading or rejecting a proposal changed persisted state")
 	default:
 	}
+}
+
+func TestDocumentProposalGenerationHTTPRequiresExactInput(t *testing.T) {
+	b := newPreparationBridge(t)
+	f := b.fixture
+	admin := f.server.AdminHandler()
+	owner := recorderScopeCaller{admin, f.owner}
+	raw, err := owner.Do(t.Context(), "POST", "/api/v1/requirements", "doc-source", domain.Requirement{Title: "书签", Body: "保存阅读位置"})
+	var req domain.Requirement
+	if err != nil || json.Unmarshal(raw, &req) != nil || req.ID == "" {
+		t.Fatal("create source requirement", err)
+	}
+	query := domain.WorkContextQuery{Anchor: domain.WorkAnchor{Kind: "requirement", ID: req.ID}, Limit: 1}
+	raw, err = owner.Do(t.Context(), "POST", "/api/v1/work/context", "", query)
+	var view domain.WorkContext
+	if err != nil || json.Unmarshal(raw, &view) != nil || !view.Current.Available || view.Current.Reference.Revision != 1 {
+		t.Fatal("read current reference", err)
+	}
+	changed := f.server.Service.DB.Changes()
+	const path = documentProposalsPath + "/generate"
+	in := domain.DocumentGenerationRequest{
+		ProjectID: "project", GoalVersion: 1, AuthorizationVersion: 1, AutomationVersion: 1,
+		BaselineVersion: 1, BaselineDigest: strings.Repeat("a", 64), BaseDocumentVersion: 0, Source: view.Current.Reference,
+	}
+	data, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(data)
+	for name, invalid := range map[string]string{
+		"tool":              `{"tool":"codex",` + body[1:],
+		"duplicate version": `{"goal_version":1,` + body[1:],
+		"aliased version":   `{"Goal_Version":1,` + body[1:],
+		"missing zero":      strings.Replace(body, `"base_document_version":0,`, "", 1),
+		"source body":       strings.Replace(body, `"source":{`, `"source":{"body":"replacement",`, 1),
+		"source alias":      strings.Replace(body, `"source":{`, `"source":{"ID":"another",`, 1),
+		"duplicate source":  strings.Replace(body, `"source":{`, `"source":{"revision":2,`, 1),
+		"missing revision":  strings.Replace(body, `"revision":1,`, "", 1),
+		"null revision":     strings.Replace(body, `"revision":1`, `"revision":null`, 1),
+		"trailing value":    body + " {}",
+	} {
+		if w := boundaryRequest(admin, "POST", path, f.owner, invalid); w.Code != http.StatusBadRequest {
+			t.Fatalf("%s: expected invalid input, got %d", name, w.Code)
+		}
+	}
+	if w := boundaryRequest(admin, "POST", path+"?source=other", f.owner, body); w.Code != http.StatusBadRequest {
+		t.Fatal("accepted query fields", w.Code)
+	}
+	if _, err := owner.Do(t.Context(), "POST", path, "", in); err == nil || !strings.Contains(err.Error(), "Idempotency-Key") {
+		t.Fatal("missing generation idempotency key", err)
+	}
+	other := strings.Replace(body, `"project_id":"project"`, `"project_id":"other"`, 1)
+	if w := boundaryRequest(admin, "POST", path, f.owner, other); w.Code != http.StatusConflict {
+		t.Fatal("wrong project did not reach application check", w.Code, w.Body.String())
+	}
+	select {
+	case <-changed:
+		t.Fatal("rejected generation changed persisted state")
+	default:
+	}
+	assertPreparationPaused(t, b)
 }
 
 func TestDocumentProposalDecisionHTTPStrictInput(t *testing.T) {

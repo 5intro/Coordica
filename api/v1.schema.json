@@ -2717,6 +2717,62 @@
       ],
       "type": "object"
     },
+    "DocumentBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "base_document_version": {
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/InitializationRequirementSource"
+        }
+      },
+      "required": [
+        "source",
+        "base_document_version"
+      ],
+      "type": "object"
+    },
+    "DocumentGenerationRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_version": {
+          "type": "integer"
+        },
+        "automation_version": {
+          "type": "integer"
+        },
+        "base_document_version": {
+          "type": "integer"
+        },
+        "baseline_digest": {
+          "type": "string"
+        },
+        "baseline_version": {
+          "type": "integer"
+        },
+        "goal_version": {
+          "type": "integer"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/WorkReference"
+        }
+      },
+      "required": [
+        "project_id",
+        "goal_version",
+        "authorization_version",
+        "automation_version",
+        "baseline_version",
+        "baseline_digest",
+        "base_document_version",
+        "source"
+      ],
+      "type": "object"
+    },
     "DocumentProposal": {
       "additionalProperties": false,
       "properties": {
@@ -4758,6 +4814,16 @@
         },
         "detail": {
           "type": "string"
+        },
+        "document_binding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocumentBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "document_version": {
           "type": "integer"

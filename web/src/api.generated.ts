@@ -346,6 +346,20 @@ export interface ChatDetail {
   version: number;
   item: ChatItem;
 }
+export interface DocumentGenerationRequest {
+  project_id: string;
+  goal_version: number;
+  authorization_version: number;
+  automation_version: number;
+  baseline_version: number;
+  baseline_digest: string;
+  base_document_version: number;
+  source: WorkReference;
+}
+export interface DocumentBinding {
+  source: InitializationRequirementSource;
+  base_document_version: number;
+}
 export interface DocumentProposalDecision {
   action: string;
   actor_id: string;
@@ -758,6 +772,7 @@ export interface LeaderResult {
   major_decisions: (MajorDecisionProposal)[] | null;
 }
 export interface PlanningRun {
+  document_binding?: DocumentBinding | null;
   failure_assessment_id?: string;
   failure_result?: FailureRecoveryPlan | null;
   leader?: LeaderSelection | null;
