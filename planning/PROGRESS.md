@@ -1157,3 +1157,18 @@
 - Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/native-chat/agent-session-journal/submissions/journal-pending-submission-recovery.ts`，以及 `src/renderer/src/components/native-chat/session/structured/delivery/structured-agent-session-message-sender.ts` 和同目录测试区分已交接与结果未知，并保留原原因。此处使用原 Runner 的关闭证据与 Center 的有限预留，超时不能证明已停止或未发送。两项目仅参考行为。
 
 复验使用编译版工作台、真实 Chromium、配对 Linux Runner、官方 DSH 0.2.3-alpha.3 和仅在回环监听的确定性模型。验收区分原报告到 Center 前中断、Center 已结算而 HTTP 确认丢失、原生第二轮终态本身丢失三种情况，同时检查重启前后原轮次和资源账。仅测试隔离数据，未使用模型供应商或用户设备。
+
+### Owner 导入需求规划书
+
+基线为 #123 的合并提交 `7945d661feda34209dca3cf4dfd8d2cc2ca18674`。在「新需求」或「需求池 → 记录需求」选择一个 UTF-8 的 `.txt` 或 `.md` 文件，原件最多 64 KiB。选择时只做本地预览。保存前可以独立编辑标题和正文。导入只记录需求，已有目标也不会因文件导入而自动排队。手工新建需求保留原行为。
+
+- Owner 保存时，Center 在同一事务中写入需求 v1、独立原件、审计和幂等回执。响应未确认时可在原页按原输入重试。刷新后先查需求池，浏览器不额外保存文件草稿。
+- 需求详情可展开「核对规划书原件」。下载按原始字节校验 SHA-256，保留 BOM、换行与末尾空白。附件不进入普通快照或导出。备份包含原件，按项目私有数据保存。
+- 访谈沿用明确选中的需求正文与内容版本。修订后原件仍关联 v1，旧选择和旧确认都需重新核对。文件摘要和访谈来源摘要用途不同。
+
+参考实现仅用于设计对照，未复制源码。
+
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `apps/server/src/attachmentStore{,.test}.ts` 和 `apps/web/src/components/chat/composerAttachmentReferences{,.test}.ts` 核对原草稿与提交身份。沿用本项目的幂等键与需求 ID，不引入聊天附件队列。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/native-chat/agent-session-attachments/agent-session-attachment-text-read.ts` 和 `src/shared/agent-session/agent-session-attachment-paged-read.test.ts` 检查读取上限和快照一致性。小文件在 SQLite 中一次保存并复核，不通过文件路径或分片读取。
+
+隔离 Linux 编译版的 Chromium 验收使用合成中文样例。三次导入和一次丢回执后的手动重试只生成三条需求。重启后从新浏览器核对历史 v1 与三份原件的字节。访谈使用本地确定性替身，修订后的旧选择和旧确认均返回版本冲突。未产生任务、Run 或候选。

@@ -64,6 +64,7 @@ type RequirementChange struct {
 }
 
 type RequirementDetail struct {
+	Original    *RequirementOriginal  `json:"original,omitempty"`
 	Requirement Requirement           `json:"requirement"`
 	Revisions   []RequirementRevision `json:"revisions"`
 	Changes     []RequirementChange   `json:"changes"`

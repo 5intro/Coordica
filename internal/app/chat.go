@@ -27,30 +27,33 @@ func sourceInput(a Actor, source domain.ChatSource) (domain.ChatSource, error) {
 	return source, nil
 }
 func (s *Service) createRequirement(tx *store.Tx, a Actor, r domain.Requirement) (any, error) {
+	created, err := recordRequirement(s, tx, a, r)
+	if err == nil && a.Role == "owner" {
+		err = s.queueRequirementAddition(tx, created)
+	}
+	return created, err
+}
+
+func recordRequirement(s *Service, tx *store.Tx, a Actor, r domain.Requirement) (domain.Requirement, error) {
 	r.RelatedIDs = nil // relationships are written symmetrically by LinkRequirements
 	if strings.TrimSpace(r.Title) == "" || strings.TrimSpace(r.Body) == "" {
-		return nil, domain.Fail("invalid_input", "requirement title and text required")
+		return domain.Requirement{}, domain.Fail("invalid_input", "requirement title and text required")
 	}
 	if e := domain.ValidateRequirementProposal(domain.RequirementProposal{Title: r.Title, Body: r.Body}); e != nil {
-		return nil, e
+		return domain.Requirement{}, e
 	}
 	if _, e := getProject(tx); e != nil {
-		return nil, e
+		return domain.Requirement{}, e
 	}
 	r.ID = ID("req_")
 	r.Version = 1
 	r.CreatedAt = s.Now()
 	r.ContentRevision, r.State, r.UpdatedAt = 1, "active", r.CreatedAt
 	if e := tx.Put("requirement", r.ID, r); e != nil {
-		return nil, e
+		return domain.Requirement{}, e
 	}
 	if e := s.saveRequirementRevision(tx, a, r, ""); e != nil {
-		return nil, e
-	}
-	if a.Role == "owner" {
-		if e := s.queueRequirementAddition(tx, r); e != nil {
-			return nil, e
-		}
+		return domain.Requirement{}, e
 	}
 	if a.Role == "chat" {
 		r.Title = redacted(r.Title)

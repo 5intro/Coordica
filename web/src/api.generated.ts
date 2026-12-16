@@ -1496,7 +1496,26 @@ export interface RequirementChange {
   detail: string;
   created_at: string;
 }
+export interface RequirementImport {
+  project_id: string;
+  title: string;
+  body: string;
+  filename: string;
+  content_base64: string;
+}
+export interface RequirementOriginal {
+  filename: string;
+  size_bytes: number;
+  sha256: string;
+  content_revision: number;
+}
+export interface RequirementOriginalDownload {
+  requirement_id: string;
+  original: RequirementOriginal;
+  content_base64: string;
+}
 export interface RequirementDetail {
+  original?: RequirementOriginal | null;
   requirement: Requirement;
   revisions: (RequirementRevision)[] | null;
   changes: (RequirementChange)[] | null;
