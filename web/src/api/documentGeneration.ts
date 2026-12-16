@@ -34,7 +34,9 @@ export function submitGeneration(client: ApiClient, scope: string, request: Docu
   const existing = requests.get(scope);
   if (existing) return existing;
   const prior = new Set(runs.map(r => r.id));
-  const reply = client.write<PlanningRun>('/documents/proposals/generate', request, undefined, {}, run =>
+  // A lost receipt can be reconciled from the run list without another POST.
+  // Only a new Owner action after that reconciliation may start a fresh request.
+  const reply = client.write<PlanningRun>('/documents/proposals/generate', request, crypto.randomUUID(), {}, run =>
     run?.state === 'queued' && !prior.has(run.id) && matchesSource(run, request))
     .then(run => ({ id: run.id }), (failure: unknown) => ({ failure }));
   const submission = { request, prior, reply };

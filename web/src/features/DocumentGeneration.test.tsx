@@ -139,6 +139,31 @@ it.each(['lost', 'wrong source'])('keeps the generation locked across navigation
   expect(fetcher).toHaveBeenCalledTimes(4);
 });
 
+it('uses a fresh key for an explicit new attempt after reconciling a lost receipt to a failed run', async () => {
+  const client = new ApiClient('owner');
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json(listing)).mockResolvedValueOnce(Response.json(context))
+    .mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(Response.json(context))
+    .mockResolvedValueOnce(Response.json({ ...queued, id: 'plan_two' }));
+  vi.stubGlobal('fetch', fetcher);
+  const view = render(<ProjectDocuments client={client} snapshot={current} />);
+  await choose();
+  fireEvent.click(generate());
+  await screen.findByText(/生成请求回执未确认/);
+  const failed = { ...queued, state: 'failed', settled: true, tree_stopped: true };
+  view.rerender(<ProjectDocuments client={client} snapshot={{ ...current, planning_runs: [failed] }} />);
+  await screen.findByText(/生成失败，请核对规划记录/);
+  await choose();
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  fireEvent.click(generate());
+  await screen.findByText(/已受理，等待中心更新规划记录/);
+  const writes = fetcher.mock.calls.filter(([path]) => path === '/api/v1/documents/proposals/generate');
+  expect(writes).toHaveLength(2);
+  expect(writes[0][1].body).toBe(writes[1][1].body);
+  const keys = writes.map(([, init]) => init.headers['Idempotency-Key']);
+  expect(keys.every(Boolean)).toBe(true);
+  expect(keys[1]).not.toBe(keys[0]);
+});
+
 it('ignores other scopes and cancels verification on disconnect, with no automatic write on return', async () => {
   const client = new ApiClient('owner');
   vi.spyOn(client, 'read').mockResolvedValue(listing);
