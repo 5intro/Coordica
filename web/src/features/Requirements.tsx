@@ -10,11 +10,18 @@ import { PrepareFromRequirement } from './initialization/PreparationRequirement'
 import { PoolInspection } from '../components/material/PoolInspection';
 import { Glass } from '../components/material/Glass';
 import { RequirementComposer } from './RequirementComposer';
+import { RequirementOriginalLookup } from './RequirementOriginal';
 import { RequirementLifecycle, RequirementRevisionReadback } from './RequirementLifecycle';
 import { WorkHistory } from './WorkHistory';
 import { activeRequirement, requirementTasks } from './requirementState';
 
-export function Requirements({ requirements, client, refresh, tasks = [], runs = [], nodes = [], navigate, canPrepare = false }: { canPrepare?: boolean; nodes?: Node[]; tasks?: Task[]; runs?: Run[]; navigate?: (page: 'tasks' | 'requirements', id?: string) => void; requirements: Requirement[]; client: ApiClient; refresh: () => void }) {
+export function Requirements({
+  requirements, projectID, client, refresh, tasks = [], runs = [], nodes = [], navigate, canPrepare = false,
+}: {
+  projectID?: string; canPrepare?: boolean; nodes?: Node[]; tasks?: Task[]; runs?: Run[];
+  navigate?: (page: 'tasks' | 'requirements', id?: string) => void;
+  requirements: Requirement[]; client: ApiClient; refresh: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState('');
   const search = usePoolSearch('requirements');
@@ -37,7 +44,22 @@ export function Requirements({ requirements, client, refresh, tasks = [], runs =
   const { current, historical } = requirement ? requirementTasks(requirement, tasks) : { current: [], historical: [] };
   const revision = requirement?.content_revision ?? 1;
   if (revision > 1) current.sort((a, b) => Number(b.state === 'draft') - Number(a.state === 'draft'));
-  return <><SectionTitle title="需求池" actions={<button className="primary" onClick={() => { setOpen(!open); setNotice(''); }}>{open ? '收起表单' : '记录需求 ＋'}</button>} filters={<div className="segmented" aria-label="列表范围"><button aria-pressed={history === 'all'} onClick={() => setHistory('all')}>全部</button><button aria-pressed={history === 'active'} onClick={() => setHistory('active')}>活动</button><button aria-pressed={history === 'history'} onClick={() => setHistory('history')}>历史</button></div>} /><Feedback notice={notice}/>{open && <section className="panel"><RequirementComposer client={client} refresh={refresh} onSaved={() => { setOpen(false); setNotice('需求已记录。'); }}/></section>}
+  return <>
+    <SectionTitle title="需求池"
+      actions={<button className="primary" onClick={() => { setOpen(!open); setNotice(''); }}>{open ? '收起表单' : '记录需求 ＋'}</button>}
+      filters={<div className="segmented" aria-label="列表范围">
+        <button aria-pressed={history === 'all'} onClick={() => setHistory('all')}>全部</button>
+        <button aria-pressed={history === 'active'} onClick={() => setHistory('active')}>活动</button>
+        <button aria-pressed={history === 'history'} onClick={() => setHistory('history')}>历史</button>
+      </div>} />
+    <Feedback notice={notice}/>
+    {open && <section className="panel">
+      <RequirementComposer key={projectID} projectID={projectID} client={client} refresh={refresh} onSaved={importedID => {
+        setOpen(false);
+        setNotice(importedID ? '需求和规划书原件已保存。' : '需求已记录。');
+        if (importedID) selectRequirement(importedID);
+      }} />
+    </section>}
     <div className="management-layout desktop-pool-layout">
       <div className="pool-browser">
         <div className="task-toolbar">
@@ -79,7 +101,8 @@ export function Requirements({ requirements, client, refresh, tasks = [], runs =
           : requirement.source ? '聊天来源' : '中心记录'} · {time(requirement.created_at)}
       </p>
       <section className="requirement-evidence">
-        <h3>{revision > 1 ? '当前需求' : '原始需求'}</h3>
+        <h3>{revision > 1 ? '当前需求' : requirement.original_text || requirement.assistant_summary || requirement.source_node_id ? '原始需求' : '需求正文'}</h3>
+        {!requirement.source_node_id && !requirement.source && <RequirementOriginalLookup key={requirement.id} client={client} id={requirement.id} />}
         <p className="preserve-lines">{revision > 1 ? requirement.body : requirement.original_text || requirement.body}</p>
         {revision > 1 && requirement.original_text && <details>
           <summary>最初原文</summary><p className="preserve-lines">{requirement.original_text}</p>

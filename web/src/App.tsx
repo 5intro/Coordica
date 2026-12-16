@@ -110,8 +110,12 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
                     {page === 'automation' && <Automation settings={snapshot.automation} nodes={snapshot.nodes ?? []} client={client} refresh={refresh} />}
                     {page === 'overview' && <Overview snapshot={snapshot} snapshotStale={Boolean(error)} navigate={navigate}
                       onNewRequirement={() => { setRequirementNotice(''); setComposer(true); }} />}
-                    {visited.has('requirements') && <div hidden={page !== 'requirements'}><Requirements canPrepare={Boolean(project?.paused && !error && !snapshot.initialization?.approved_version && !snapshot.tasks?.length)}
-                      runs={snapshot.runs ?? []} nodes={snapshot.nodes ?? []} requirements={snapshot.requirements ?? []} tasks={snapshot.tasks ?? []} navigate={navigate} client={client} refresh={refresh} /></div>}
+                    {visited.has('requirements') && <div hidden={page !== 'requirements'}>
+                      <Requirements key={project?.id} projectID={project?.id}
+                        canPrepare={Boolean(project?.paused && !error && !snapshot.initialization?.approved_version && !snapshot.tasks?.length)}
+                        runs={snapshot.runs ?? []} nodes={snapshot.nodes ?? []} requirements={snapshot.requirements ?? []}
+                        tasks={snapshot.tasks ?? []} navigate={navigate} client={client} refresh={refresh} />
+                    </div>}
                     {visited.has('tasks') && <div hidden={page !== 'tasks'}>
                       <Tasks snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} />
                     </div>}
@@ -131,7 +135,14 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
       </main>
     </div>
     <WorkspaceDock page={page} navigate={navigate} />
-    {composer && <DetailPanel title="新需求" onClose={() => setComposer(false)}><h2>新需求</h2><RequirementComposer client={client} refresh={refresh} onSaved={() => { setComposer(false); setRequirementNotice('需求已记录。'); }}/></DetailPanel>}
+    {composer && <DetailPanel title="新需求" onClose={() => setComposer(false)}>
+      <h2>新需求</h2>
+      <RequirementComposer key={project?.id} projectID={project?.id} client={client} refresh={refresh} onSaved={importedID => {
+        setComposer(false);
+        if (importedID) navigate('requirements', importedID);
+        else setRequirementNotice('需求已记录。');
+      }} />
+    </DetailPanel>}
     {searching && snapshot && <WorkspaceSearch snapshot={snapshot} onClose={() => setSearching(false)} navigate={(page,id) => { setSearching(false); navigate(page,id); }}/>}
   </div>;
 }

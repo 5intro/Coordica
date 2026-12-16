@@ -5395,6 +5395,16 @@
             "null"
           ]
         },
+        "original": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RequirementOriginal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "requirement": {
           "$ref": "#/$defs/Requirement"
         },
@@ -5471,6 +5481,34 @@
       ],
       "type": "object"
     },
+    "RequirementImport": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "content_base64": {
+          "type": "string"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "title",
+        "body",
+        "filename",
+        "content_base64"
+      ],
+      "type": "object"
+    },
     "RequirementLinkRequest": {
       "additionalProperties": false,
       "properties": {
@@ -5510,6 +5548,50 @@
       "required": [
         "proposal",
         "related_task_ids"
+      ],
+      "type": "object"
+    },
+    "RequirementOriginal": {
+      "additionalProperties": false,
+      "properties": {
+        "content_revision": {
+          "type": "integer"
+        },
+        "filename": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size_bytes": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "filename",
+        "size_bytes",
+        "sha256",
+        "content_revision"
+      ],
+      "type": "object"
+    },
+    "RequirementOriginalDownload": {
+      "additionalProperties": false,
+      "properties": {
+        "content_base64": {
+          "type": "string"
+        },
+        "original": {
+          "$ref": "#/$defs/RequirementOriginal"
+        },
+        "requirement_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "requirement_id",
+        "original",
+        "content_base64"
       ],
       "type": "object"
     },

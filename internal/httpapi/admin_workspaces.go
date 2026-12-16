@@ -7,4 +7,5 @@ import "net/http"
 func registerAdminWorkspaces(mux *http.ServeMux, s *Server) {
 	registerLeaderActivity(mux, s)
 	registerTestCatalog(mux, s)
+	registerRequirementOriginals(mux, s)
 }

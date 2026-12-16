@@ -109,7 +109,8 @@ export class ApiClient {
     return snapshot;
   }
 
-  async write<T>(path: string, body: unknown, idempotencyKey?: string, headers: Record<string, string> = {}): Promise<T> {
+  async write<T>(path: string, body: unknown, idempotencyKey?: string, headers: Record<string, string> = {},
+    validReceipt?: (value: T) => boolean): Promise<T> {
     const serialized = JSON.stringify(body);
     const fingerprint = `${path}\n${serialized}`;
     const key = idempotencyKey ?? this.uncertainWrites.get(fingerprint) ?? crypto.randomUUID();
@@ -119,6 +120,7 @@ export class ApiClient {
         headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': key },
         body: serialized,
       });
+      if (validReceipt && !validReceipt(result)) throw new ApiError('invalid_response', '中心回执与提交内容不符。');
       this.uncertainWrites.delete(fingerprint);
       return result;
     } catch (error) {

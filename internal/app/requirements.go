@@ -228,7 +228,15 @@ func (s *Service) RequirementDetail(ctx context.Context, a Actor, id string, bef
 		if e := tx.Get("requirement", id, &out.Requirement); e != nil {
 			return e
 		}
-		var e error
+		project, e := getProject(tx)
+		if e != nil {
+			return e
+		}
+		if meta, err := tx.RequirementOriginalMetadata(project.ID, id); err == nil {
+			out.Original = &meta
+		} else if !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
 		out.Impact, e = requirementImpacts(tx, id)
 		if e != nil {
 			return e

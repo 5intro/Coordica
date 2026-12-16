@@ -3,11 +3,12 @@ import type { Requirement, RequirementDetail } from '../api.generated';
 import { ApiClient, messageOf } from '../api/client';
 import { Feedback, Field, Status, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
+import { OriginalDownload } from './RequirementOriginal';
 
 export function RequirementRevisionReadback({ client, id, revision }: { client: ApiClient; id: string; revision: string }) {
   const revisionNumber = Number(revision);
   const valid = /^[1-9][0-9]*$/.test(revision) && Number.isSafeInteger(revisionNumber + 1);
-  const [result, setResult] = useState<Requirement | null>();
+  const [result, setResult] = useState<Pick<RequirementDetail, 'requirement' | 'original'> | null>();
   useEffect(() => {
     if (!valid) return;
     const controller = new AbortController();
@@ -19,7 +20,7 @@ export function RequirementRevisionReadback({ client, id, revision }: { client: 
       const matched = detail.requirement.id === id
         ? detail.revisions?.find(({ requirement }) => requirement.id === id && (requirement.content_revision ?? 1) === revisionNumber)
         : undefined;
-      setResult(matched?.requirement ?? null);
+      setResult(matched ? { requirement: matched.requirement, original: detail.original } : null);
     }).catch(() => { if (!controller.signal.aborted) setResult(null); });
     return () => controller.abort();
   }, [client, id, revisionNumber, valid]);
@@ -27,9 +28,10 @@ export function RequirementRevisionReadback({ client, id, revision }: { client: 
     <h2>{valid ? `需求记录 · 内容版本 v${revisionNumber}` : '需求版本无效'}</h2>
     <p><code>{id}</code></p>
     {valid && (result ? <>
-      <h3>{result.title}</h3>
-      {result.state === 'withdrawn' && <p>此版本已撤回。</p>}
-      <p className="preserve-lines">{result.body}</p>
+      <h3>{result.requirement.title}</h3>
+      {result.original?.content_revision === revisionNumber && <OriginalDownload client={client} id={id} meta={result.original} />}
+      {result.requirement.state === 'withdrawn' && <p>此版本已撤回。</p>}
+      <p className="preserve-lines">{result.requirement.body}</p>
     </> : <p role="status">{result === undefined ? '正在读取所选需求版本…' : '无法核对所选需求版本。'}</p>)}
     <p><a href={`#requirements?id=${encodeURIComponent(id)}`}>打开当前需求</a></p>
   </section>;
