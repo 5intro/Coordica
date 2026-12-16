@@ -4,6 +4,7 @@
   align-items: start;
   gap: 24px;
 }
+.project-document-content,
 .project-documents-layout > aside {
   display: grid;
   gap: 12px;
@@ -13,3 +14,12 @@
 @media (max-width: 800px) {
   .project-documents-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
+
+.document-proposals > .actions { justify-content: space-between; }
+.document-proposals h2 { margin: 0; }
+.document-proposals p { margin: 10px 0; }
+.document-proposal { border-top: 1px solid var(--border); padding: 12px 0; overflow-wrap: anywhere; }
+.document-proposal:last-child { padding-bottom: 0; }
+.document-proposal .facts { margin: 12px 0; gap: 6px 12px; }
+.document-proposal-proof { color: var(--muted); font-size: var(--text-small); }
+.document-proposal .actions { margin-top: 12px; }

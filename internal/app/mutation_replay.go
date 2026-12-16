@@ -46,3 +46,39 @@ func replayMutation(ctx context.Context, s *Service, a Actor, key, action string
 	})
 	return result, found, err
 }
+
+// mutateRecord commits one idempotent record operation without any lifecycle hooks.
+func mutateRecord(ctx context.Context, s *Service, a Actor, key, action string, input any,
+	check func(*store.Tx) error, fn func(*store.Tx) (any, error),
+) (json.RawMessage, error) {
+	digest, err := mutationDigest(key, action, input)
+	if err != nil {
+		return nil, err
+	}
+	var result json.RawMessage
+	err = s.DB.Update(ctx, func(tx *store.Tx) error {
+		if check != nil {
+			if err := check(tx); err != nil {
+				return err
+			}
+		}
+		replay, ok, e := tx.Replay(a.ID, key, digest)
+		if e != nil {
+			return e
+		}
+		if ok {
+			result = replay
+			return nil
+		}
+		value, e := fn(tx)
+		if e != nil {
+			return e
+		}
+		result, e = json.Marshal(value)
+		if e != nil {
+			return e
+		}
+		return tx.Remember(a.ID, key, digest, value)
+	})
+	return result, err
+}

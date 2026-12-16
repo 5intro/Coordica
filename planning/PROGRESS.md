@@ -1172,3 +1172,12 @@
 - Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/native-chat/agent-session-attachments/agent-session-attachment-text-read.ts` 和 `src/shared/agent-session/agent-session-attachment-paged-read.test.ts` 检查读取上限和快照一致性。小文件在 SQLite 中一次保存并复核，不通过文件路径或分片读取。
 
 隔离 Linux 编译版的 Chromium 验收使用合成中文样例。三次导入和一次丢回执后的手动重试只生成三条需求。重启后从新浏览器核对历史 v1 与三份原件的字节。访谈使用本地确定性替身，修订后的旧选择和旧确认均返回版本冲突。未产生任务、Run 或候选。
+
+### Owner 审阅文档补充提案
+
+基线为 #124 的合并提交 `deeebc2d7f700654f97d92defa06b4214d18487b`。现有执行约定仍只读。文档页有提案时，Owner 可以查阅正文、理由、影响和精确来源，采纳后追加一版独立文档补充，退回只记录决定。需求修订、撤回、授权或基线变化、补充版本前进均要求重新核对。未收到应答时先刷新提案查看原决定，不自动重发。
+
+- 只有 Center 内部的普通规划执行能获得一次性委托。交付前后复核已准入目标、规划运行、代次、尝试序号、时限、项目作用域和来源。整理端只接收 #115 的一条完整需求。只有成功结算且确认进程结束的评估才能给出可审阅提案。未接入生产 Docs Agent，未开放生成接口。
+- 回归入口为 `python3 scripts/test-go.py -- -race -run '^TestDocument' ./internal/app ./internal/httpapi` 与 `npm --prefix web test -- src/features/DocumentProposals.test.tsx`。SQLite 用例核对在途任务、Run、预算和执行基线不变。断网 Linux 桌面 Chromium 在编译版 Center 上核对失效 v1、退回、采纳、丢应答和重启读回。提案由可信测试适配器和确定性子进程生成。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `apps/web/src/components/chat/ProposedPlanCard.tsx` 与 `ProposedPlanCard.browser.test.tsx` 使用提交中的重复 Enter 保护。本项目保留显式操作，决定写入 Center 回执，不向工作区写文件。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/renderer/src/components/right-sidebar/source-control/sync/use-git-history-commit-actions.ts` 与同目录 `.test.tsx` 覆盖切换工作区后迟到响应的处理。本项目按连接、项目与原提案核对结果，不引入分支操作。两项均为设计对照，未复制源代码。

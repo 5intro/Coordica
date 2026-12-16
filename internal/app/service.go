@@ -64,40 +64,13 @@ func (s *Service) mutate(ctx context.Context, a Actor, key, action string, input
 	return s.mutateWithCheck(ctx, a, key, action, input, nil, fn)
 }
 func (s *Service) mutateWithCheck(ctx context.Context, a Actor, key, action string, input any, check func(*store.Tx) error, fn func(*store.Tx) (any, error)) (json.RawMessage, error) {
-	digest, err := mutationDigest(key, action, input)
-	if err != nil {
-		return nil, err
-	}
-	var result json.RawMessage
-	err = s.DB.Update(ctx, func(tx *store.Tx) error {
-		if check != nil {
-			if err := check(tx); err != nil {
-				return err
-			}
-		}
-		replay, ok, e := tx.Replay(a.ID, key, digest)
-		if e != nil {
-			return e
-		}
-		if ok {
-			result = replay
-			return nil
-		}
-		value, e := fn(tx)
-		if e != nil {
-			return e
-		}
-		result, e = json.Marshal(value)
-		if e != nil {
-			return e
-		}
-		return tx.Remember(a.ID, key, digest, value)
-	})
+	result, err := mutateRecord(ctx, s, a, key, action, input, check, fn)
 	if err == nil {
 		s.cancelInvalidInitializations(ctx)
 	}
 	return result, err
 }
+
 func (s *Service) Bootstrap(ctx context.Context) (string, error) {
 	path := filepath.Join(s.Dir, "owner.token")
 	if err := os.MkdirAll(s.Dir, 0700); err != nil {
