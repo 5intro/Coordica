@@ -35,5 +35,5 @@ export function useSnapshot<T>(client: { snapshot(signal?: AbortSignal): Promise
     return () => { disposed = true; controller.abort(); clearTimeout(timer); };
   }, [client, refreshVersion, interval]);
 
-  return { snapshot, error, updatedAt, loading, refresh };
+  return { snapshot, error, updatedAt, loading, refresh, refreshVersion };
 }

@@ -1199,3 +1199,12 @@
 - Codex 0.163.0 `83086188ae0614bd882818ff1aa23f3194962012` 的 `codex-rs/app-server-protocol/src/protocol/v2/item.rs` 和 `codex-rs/protocol/src/approvals.rs` 区分请求类型和可选决定。普通命令不保证同时提供允许和拒绝，只有允许与取消时不答复。合成帧只证明显式提供两项时的处理，未执行命令或调用模型。
 - T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`、同名 `.test.ts` 和 `packages/effect-codex-app-server/src/protocol.test.ts` 支持逐轮固定配置及区分类型化请求。这里不继承会话级许可。
 - Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/codex/structured/threads/codex-structured-thread-open.ts`、同目录 `codex-reported-permission-mode.test.ts`、`structured/prompts/codex-structured-prompt-ownership.ts` 与 `src/main/daemon/provider-relay/testing/provider-relay-pending-requests.test.ts` 对照了生效配置与答复归属复查。这里不恢复已断开的回调。两项均仅参考设计，未复制代码。
+
+### D04 / C06 工作台只读核对命令审批记录
+
+基于 #127 合并提交 `529d1e4eb07eb920421c82a1040bd1d80b89dcf3`。本机 Owner 在「设置 → 审计记录」按精确请求编号读取本中心已有的脱敏事件。相同主体的一次请求只能对应一条决定入账或过期事件。仅有请求时不能推断仍可回答。决定方向、命令正文、原生 ID、目录和授权均不从私有账本读取。参见[读回边界](../internal/runtime/README.md#owner-audit-readback)。
+
+- 生产配对 Runner 仍走普通 exec，Center 的 Owner 身份没有 runtime 的 `command.review` 授权。继续保留独立权限域。无答复按钮、决定写口、跨库扫描或自动重发。
+- 回归入口为 `python3 scripts/test-go.py -- -race -run '^TestCommandReviewAudit' ./internal/httpapi` 和 `npm --prefix web test -- src/features/CommandReviewAudit.test.tsx src/features/ProjectDocuments.test.tsx`。另用临时测试宿主让 #127 合成对端和编译版 Center 共用隔离 SQLite，核对决定入账、轮次终态丢失和请求过期。该接线仅用于离线验证。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `apps/server/src/auth/RpcAuthorization.ts`、`apps/web/src/components/chat/usePendingThreadRequests.ts`、`MessagesTimeline.browser.test.tsx` 区分读与操作权限、原连接失效后的历史。这里不授予通用操作权限或重建答复通道。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/runtime/rpc/methods/orchestration/access/worker-approval-access.ts` 和同目录 `.test.ts`、`src/main/native-chat/agent-session-journal/writing/command-receipt-prompt-answer.ts` 对照了受信调用身份与原始回执。这里不沿用配对设备或协调者代答，也不在审计中暴露选择内容。两者均只借鉴设计。
