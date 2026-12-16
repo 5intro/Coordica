@@ -37,12 +37,18 @@ func (p *Peer) expireRequests(frame Frame) error {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if p.commandReview != nil && len(exactResultObject(frame.Params, "threadId", "requestId")) != 2 {
+			return ErrProtocol
+		}
 		if stored, exists := p.native[key]; exists {
 			if stored.threadID != value.ThreadID {
 				return ErrProtocol
 			}
 			stored.resolved = true
 			p.native[key] = stored
+			if p.commandReview != nil && p.commandReview.matchesRequest(key, stored) {
+				p.commandReview.closeFromNative()
+			}
 		} else {
 			// Keep the closure even when its callback was not observed. A
 			// delayed/replayed request cannot reuse an already-resolved ID.
@@ -74,6 +80,9 @@ func (t Turn) InvalidateRequests() error {
 		return ErrBackpressure
 	}
 	p.invalidScopes[scope] = true
+	if t.thread.commandReview {
+		p.commandReview.invalidate()
+	}
 	for key, stored := range p.native {
 		if stored.threadID == scope.ThreadID && stored.turnID == scope.TurnID {
 			stored.resolved = true

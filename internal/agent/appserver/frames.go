@@ -49,17 +49,17 @@ type ResponseReceipt struct {
 }
 
 func (p *Peer) Respond(request Frame, result any) (ResponseReceipt, error) {
-	return p.respond(request, map[string]any{"id": request.ID, "result": result})
+	return p.respond(request, map[string]any{"id": request.ID, "result": result}, false)
 }
 
 func (p *Peer) Reject(request Frame, code int, message string) (ResponseReceipt, error) {
 	if len(message) > 1024 {
 		return ResponseReceipt{}, ErrProtocol
 	}
-	return p.respond(request, map[string]any{"id": request.ID, "error": RPCError{Code: code, Message: message}})
+	return p.respond(request, map[string]any{"id": request.ID, "error": RPCError{Code: code, Message: message}}, false)
 }
 
-func (p *Peer) respond(request Frame, response any) (ResponseReceipt, error) {
+func (p *Peer) respond(request Frame, response any, review bool) (ResponseReceipt, error) {
 	key, err := idKey(request.ID)
 	if err != nil || request.owner != p {
 		return ResponseReceipt{}, ErrStaleRequest
@@ -70,11 +70,17 @@ func (p *Peer) respond(request Frame, response any) (ResponseReceipt, error) {
 	if !exists || stored.replied || stored.resolved || stored.digest != fingerprint(request) || p.err != nil {
 		return ResponseReceipt{}, ErrStaleRequest
 	}
+	if p.commandReview != nil && (!review || !p.commandReview.answerable(key, stored)) || review && p.commandReview == nil {
+		return ResponseReceipt{}, ErrStaleRequest
+	}
 	if err := p.enqueueLocked(response); err != nil {
 		return ResponseReceipt{}, err
 	}
 	stored.replied = true
 	p.native[key] = stored
+	if review {
+		p.commandReview.invalidate()
+	}
 	return ResponseReceipt{RequestID: append(json.RawMessage{}, request.ID...), Disposition: "queued"}, nil
 }
 
@@ -100,6 +106,7 @@ func (p *Peer) receive(raw []byte) error {
 			if err := p.expireRequests(frame); err != nil {
 				return err
 			}
+			p.expireCommandReviewTurn(frame)
 		}
 		if value.ID != nil {
 			key, err := idKey(value.ID)
@@ -122,6 +129,9 @@ func (p *Peer) receive(raw []byte) error {
 			target := nativeScope(frame.Params)
 			p.native[key] = nativeRequest{digest: fingerprint(frame), threadID: target.ThreadID, turnID: target.TurnID,
 				resolved: p.invalidScopes[target]}
+			if p.commandReview != nil {
+				p.commandReview.observeRequest(key, target, frame.Method)
+			}
 			p.mu.Unlock()
 		}
 		select {

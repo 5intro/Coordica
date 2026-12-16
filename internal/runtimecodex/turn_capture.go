@@ -28,6 +28,8 @@ type turnAttempt struct {
 	threadID      string
 	nativeID      string
 	initialStatus string
+	command       chan appserver.Frame
+	requested     bool
 	early         map[string]turnEvidence
 	evidence      turnEvidence
 	overflow      bool
@@ -46,6 +48,10 @@ type turnEvidence struct {
 }
 
 func (c *turnCapture) begin(threadID string) (*turnAttempt, error) {
+	return c.beginTurn(threadID, false)
+}
+
+func (c *turnCapture) beginTurn(threadID string, reviewed bool) (*turnAttempt, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.ended || c.fenced {
@@ -55,6 +61,9 @@ func (c *turnCapture) begin(threadID string) (*turnAttempt, error) {
 		return nil, runtime.ErrConflict
 	}
 	a := &turnAttempt{threadID: threadID, early: make(map[string]turnEvidence), settled: make(chan struct{})}
+	if reviewed {
+		a.command = make(chan appserver.Frame, 1)
+	}
 	c.active = a
 	return a, nil
 }
@@ -80,7 +89,7 @@ func (c *turnCapture) end() {
 func (c *turnCapture) canReject(a *turnAttempt) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.active == a && !a.overflow && len(a.early) == 0
+	return c.active == a && !a.overflow && !a.requested && len(a.early) == 0
 }
 
 func (c *turnCapture) bind(a *turnAttempt, nativeID, initialStatus string) bool {

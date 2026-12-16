@@ -1191,3 +1191,11 @@
 - 使用 `python3 scripts/test-go.py -- -race -run '^TestDocument' ./internal/app ./internal/httpapi ./cmd/coordica` 与 `npm --prefix web test -- src/features/DocumentGeneration.test.tsx` 回归。Linux 断网编译版桌面验收使用本地 Codex 协议替身，验证一条需求第 512 字之后的摘录、生成应答丢失和重启核对。另用 SQLite 验证原在途任务和运行未改变。
 - T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `packages/client-runtime/src/operations/commands.ts`、`apps/server/src/orchestration-v2/Orchestrator.ts` 与同目录 `Orchestrator.control-reads.test.ts` 分开传递来源与消息，并回查权威记录。本项目不以消息授权或自动完成原计划。
 - Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/runtime/orchestration/db/worker-dispatch/worker-dispatch-authority.ts` 与 `db/dispatch-context/db-task-dispatch-races.test.ts` 在事务内核对原派发与竞争。这里沿用 Center 既有运行与代次，不另发长期凭据。均仅参考设计，未复制代码。
+
+### D04 / C06 仅离线的 Codex 单命令答复试点
+
+基于 #126 合并提交 `60b83fd00bc2be2cb1dab22c91628901c89b2c71`。专用实验连接要求原生明确回报人工审批、指定策略和关闭网络的只读沙盒。只允许首轮内对一条完整命令明确选择一次。回复前记录决定、审计与 outbox，按原进程、连接、类型化请求 ID、轮次、Run、绑定代次和现行授权核对。没有工具执行证明时保留未知。普通 exec、工作台与配对 Runner 均未接入，真实 Owner 身份桥接和官方进程验收仍待完成。[复验与限制](../internal/runtime/README.md#single-command-review-trial)。
+
+- Codex 0.163.0 `83086188ae0614bd882818ff1aa23f3194962012` 的 `codex-rs/app-server-protocol/src/protocol/v2/item.rs` 和 `codex-rs/protocol/src/approvals.rs` 区分请求类型和可选决定。普通命令不保证同时提供允许和拒绝，只有允许与取消时不答复。合成帧只证明显式提供两项时的处理，未执行命令或调用模型。
+- T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts`、同名 `.test.ts` 和 `packages/effect-codex-app-server/src/protocol.test.ts` 支持逐轮固定配置及区分类型化请求。这里不继承会话级许可。
+- Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/codex/structured/threads/codex-structured-thread-open.ts`、同目录 `codex-reported-permission-mode.test.ts`、`structured/prompts/codex-structured-prompt-ownership.ts` 与 `src/main/daemon/provider-relay/testing/provider-relay-pending-requests.test.ts` 对照了生效配置与答复归属复查。这里不恢复已断开的回调。两项均仅参考设计，未复制代码。

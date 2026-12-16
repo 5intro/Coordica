@@ -15,6 +15,7 @@ const (
 	Cancel         Action = "task.cancel"
 	SessionControl Action = "session.control"
 	StartTurn      Action = "turn.start"
+	ReviewCommand  Action = "command.review"
 )
 
 // Credential is presented by an in-process caller, not inferred from

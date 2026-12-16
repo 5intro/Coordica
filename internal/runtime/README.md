@@ -1,6 +1,6 @@
 # Experimental durable task ledger
 
-This package contains in-process C02 and partial C03 slices. It stores explicit work without a Git
+This package contains in-process C02 and partial C03/C06 slices. It stores explicit work without a Git
 repository, chat, development Goal, Candidate, review policy or running Leader.
 Constructing it starts no process, harness, scheduler, service or background loop.
 The standalone experimental CLI below composes the ledger with native session startup.
@@ -219,6 +219,35 @@ terminal result for each ordinal and leaves uncertain claims unrepeatable.
 The reference projects use MIT licenses at the commits linked above.
 No source or tests were copied from either project.
 [Orca ADE dispatch](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/structured/turns/codex-structured-turn-start.ts#L227-L264) · [SQLite recovery tests](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/native-chat/agent-session-journal/journal-domain-input-recovery.test.ts#L162-L240) · [Turn identity tests](https://github.com/stablyai/orca/blob/387ffc7012111f829e79d22b80f17fad5786cdc5/src/main/codex/structured/journal/codex-structured-journal-items.test.ts#L8-L40)
+
+## Single-command review trial
+
+This is an internal host API with a synthetic peer test. No CLI, Web, Center
+or paired Runner grants it. The host must independently authenticate the
+human decision maker and keep the native port private. Task approval, a
+session grant and a model response confer no authority to answer.
+
+1. Use a new Codex binding, an experimental peer and explicit
+   `user` reviewer, `untrusted` approval policy and `read-only` sandbox.
+   Missing or mismatched native confirmation prevents the first turn.
+2. `NewCommandReviews` requires the dedicated producer. The original principal
+   needs `ReviewCommand` as well as read and turn authority. Call its
+   `RunTextTurn` for ordinal 1 only. Within that turn's 30-second limit,
+   `Read` can display one full live command and directory. They never enter
+   the review receipt. Require an explicit human choice of `accept` or
+   `decline` for that exact version and digest. There is no default choice.
+3. `Decide` durably consumes the review before the only possible queue
+   admission on the original process and connection. Repeating the same
+   authorized request returns the original receipt. A lost callback cannot
+   be restored by starting another process. Unanswered reviews expire.
+   The recorded choice remains `delivery_unknown` even after native resolution.
+   Observe turn and process outcomes separately. Neither proves command
+   execution.
+
+Run the offline path with
+`python3 scripts/test-go.py -- -race -run '^TestCommandReview' ./internal/agent/appserver ./internal/runtime ./internal/runtimecodex`.
+It uses SQLite and supervised test processes. The fixtures exchange protocol
+frames without executing the displayed command or starting a model.
 
 ## Local Run result readback
 

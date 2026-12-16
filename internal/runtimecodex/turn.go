@@ -14,7 +14,16 @@ const terminalTurnTimeout = 30 * time.Second
 
 // RunText submits one turn on the binding producer's existing native thread.
 // A definite native verdict can be returned independently of process cleanup.
-func (p *Port) RunText(ctx context.Context, binding runtime.Binding, text string) (result runtime.TerminalTurn, err error) {
+func (p *Port) RunText(ctx context.Context, binding runtime.Binding, text string) (runtime.TerminalTurn, error) {
+	if binding.Config.ApprovalsReviewer != "" {
+		return unknownTurn(""), runtime.ErrForbidden
+	}
+	return p.runText(ctx, binding, text, nil)
+}
+
+func (p *Port) runText(ctx context.Context, binding runtime.Binding, text string,
+	review *runtime.CommandTurn,
+) (result runtime.TerminalTurn, err error) {
 	if !validTurnText(text) || binding.Config.Target.Effort == "" {
 		return unknownTurn(""), runtime.ErrInvalid
 	}
@@ -29,13 +38,16 @@ func (p *Port) RunText(ctx context.Context, binding runtime.Binding, text string
 		return unknownTurn(""), runtime.ErrConflict
 	}
 	slot := p.slot
-	attempt, err := slot.turns.begin(slot.id.Value)
+	attempt, err := slot.turns.beginTurn(slot.id.Value, review != nil)
 	p.mu.Unlock()
 	if err != nil {
 		return unknownTurn(""), err
 	}
 	defer func() { slot.turns.retire(attempt, result.Status == "unknown") }()
 	turn, startErr := slot.thread.StartText(ctx, text, binding.Config.Target.Effort)
+	if review != nil && startErr == nil {
+		defer turn.InvalidateRequests()
+	}
 	if err := slot.drainQueuedEvents(ctx); err != nil {
 		return unknownTurn(turn.ID()), errors.Join(runtime.ErrOutcomeUnknown, err)
 	}
@@ -49,10 +61,23 @@ func (p *Port) RunText(ctx context.Context, binding runtime.Binding, text string
 	if turn.ThreadID() != binding.NativeID.Value || !slot.turns.bind(attempt, turn.ID(), turn.InitialStatus()) {
 		return unknownTurn(""), runtime.ErrOutcomeUnknown
 	}
-	select {
-	case <-attempt.settled:
-	case <-ctx.Done():
-		return unknownTurn(turn.ID()), errors.Join(runtime.ErrOutcomeUnknown, ctx.Err())
+awaitTerminal:
+	for {
+		select {
+		case frame := <-attempt.command:
+			if err := p.publishCommand(ctx, binding, attempt, turn, frame, review); err != nil {
+				// Resolution may overtake publication, even before turn/start
+				// returns. It retires this request, not the native turn.
+				if (errors.Is(err, appserver.ErrStaleRequest) || errors.Is(err, runtime.ErrConflict)) && turn.CommandReviewClosed(frame) {
+					continue
+				}
+				return unknownTurn(turn.ID()), errors.Join(runtime.ErrOutcomeUnknown, err)
+			}
+		case <-attempt.settled:
+			break awaitTerminal
+		case <-ctx.Done():
+			return unknownTurn(turn.ID()), errors.Join(runtime.ErrOutcomeUnknown, ctx.Err())
+		}
 	}
 	if err := slot.drainQueuedEvents(ctx); err != nil {
 		return unknownTurn(turn.ID()), errors.Join(runtime.ErrOutcomeUnknown, err)
@@ -98,6 +123,10 @@ func (s *bindingSlot) drain(events <-chan appserver.Frame) {
 }
 
 func (s *bindingSlot) observe(frame appserver.Frame) {
+	if frame.ID != nil {
+		s.turns.captureCommand(frame)
+		return
+	}
 	if id := startedThreadID(frame); id != "" {
 		s.startup.observe(id)
 	}

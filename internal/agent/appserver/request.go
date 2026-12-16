@@ -55,6 +55,9 @@ func (t Turn) Request(frame Frame) (Request, error) {
 	if !t.valid() || frame.owner != t.thread.peer || frame.ID == nil {
 		return Request{}, ErrStaleRequest
 	}
+	if t.thread.commandReview {
+		return Request{}, ErrUnsupported
+	}
 	if !t.thread.peer.answerable(frame) {
 		return Request{}, ErrStaleRequest
 	}

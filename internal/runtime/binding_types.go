@@ -25,6 +25,7 @@ type BindingConfig struct {
 	WorkspaceFingerprint string             `json:"workspace_fingerprint"`
 	ProtocolVersion      string             `json:"protocol_version"`
 	ApprovalPolicy       string             `json:"approval_policy"`
+	ApprovalsReviewer    string             `json:"approvals_reviewer,omitempty"`
 	Sandbox              string             `json:"sandbox"`
 	ResumeScope          BindingResumeScope `json:"resume_scope,omitzero"`
 }

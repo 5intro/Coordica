@@ -52,6 +52,9 @@ func New(lifetime context.Context, config runtime.BindingConfig, native appserve
 		!filepath.IsAbs(native.Directory) || native.Env == nil {
 		return nil, runtime.ErrInvalid
 	}
+	if config.ApprovalsReviewer != "" && !commandReviewEnabled(config, native) {
+		return nil, runtime.ErrForbidden
+	}
 	native.Env = append([]string{}, native.Env...)
 	return &Port{lifetime: lifetime, config: config, native: native}, nil
 }
@@ -86,7 +89,10 @@ func (p *Port) Create(ctx context.Context, call runtime.NativeCreate) (runtime.N
 	slot.drainFence = make(chan chan struct{})
 	slot.drainDone = make(chan struct{})
 	go slot.drain(peer.Events())
-	options := appserver.ThreadOptions{Model: call.Config.Target.Model, ApprovalPolicy: call.Config.ApprovalPolicy, Sandbox: call.Config.Sandbox}
+	options := appserver.ThreadOptions{
+		Model: call.Config.Target.Model, ApprovalPolicy: call.Config.ApprovalPolicy,
+		Sandbox: call.Config.Sandbox, ApprovalsReviewer: call.Config.ApprovalsReviewer,
+	}
 	thread, reported, err := appserver.StartThread(ctx, peer, options)
 	if reported.NativeThreadID != "" {
 		slot.id = runtime.NativeSessionID{Harness: "codex", Value: reported.NativeThreadID}
