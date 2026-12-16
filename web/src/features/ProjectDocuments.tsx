@@ -4,6 +4,7 @@ import { Empty, SectionTitle, time } from '../components/ui';
 import { BaselineFields } from './initialization/BaselineView';
 import { InitializationRequirementReceipt } from './initialization/PreparationRequirement';
 import { confirmedInitialization, useInitializationConfirmation } from './initialization/useInitializationConfirmation';
+import { DocumentProposals } from './DocumentProposals';
 import './project-documents.css';
 
 type Props = {
@@ -38,10 +39,14 @@ export function ProjectDocuments({ snapshot, client, snapshotStale = false }: Pr
   return <>
     <SectionTitle title="项目文档" actions={<a className="secondary" href="#initialization">查看项目准备</a>} />
     <div className="project-documents-layout">
-      <section className="panel" aria-labelledby="documents-contents">
-        <h2 id="documents-contents">已确认项目约定</h2>
-        <BaselineFields baseline={confirmed.baseline} />
-      </section>
+      <div className="project-document-content">
+        <DocumentProposals key={JSON.stringify([project.id, confirmed.version, confirmed.digest])}
+          client={client} projectID={project.id} baselineVersion={confirmed.version} baselineDigest={confirmed.digest} stale={snapshotStale} />
+        <section className="panel" aria-labelledby="documents-contents">
+          <h2 id="documents-contents">已确认项目约定</h2>
+          <BaselineFields baseline={confirmed.baseline} />
+        </section>
+      </div>
       <aside aria-label="约定来源与确认记录">
         <section className="panel" aria-labelledby="documents-confirmation">
           <h2 id="documents-confirmation">确认记录</h2>

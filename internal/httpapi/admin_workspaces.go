@@ -8,4 +8,5 @@ func registerAdminWorkspaces(mux *http.ServeMux, s *Server) {
 	registerLeaderActivity(mux, s)
 	registerTestCatalog(mux, s)
 	registerRequirementOriginals(mux, s)
+	registerDocumentReviews(mux, s)
 }

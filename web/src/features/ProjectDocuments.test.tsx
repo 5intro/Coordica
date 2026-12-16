@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { Event, Initialization, Requirement } from '../api.generated';
 import { ApiClient, ApiError } from '../api/client';
@@ -20,18 +20,21 @@ const receipt: Event = {
 };
 
 describe('project documents', () => {
-  it('shows the confirmed contents and the receipt for exactly their digest and project', () => {
+  it('shows the confirmed contents and receipt without extra confirmation reads or an empty supplement panel', async () => {
     const events = [{ ...receipt, actor: 'different-project', object_id: 'project-other' },
       { ...receipt, actor: 'different-version', detail: 'd'.repeat(64) }, receipt];
     const client = new ApiClient('');
-    const read = vi.spyOn(client, 'read');
-    render(<ProjectDocuments client={client} snapshot={{ ...centerSnapshot, initialization, events, initialization_source_verified: true }} />);
+    const read = vi.spyOn(client, 'read').mockResolvedValue({ project_id: receipt.object_id, document_version: 0, proposals: [] });
+    await act(async () => {
+      render(<ProjectDocuments client={client} snapshot={{ ...centerSnapshot, initialization, events, initialization_source_verified: true }} />);
+    });
     expect(screen.getByText(contents.requirements)).toBeTruthy();
     const confirmation = screen.getByRole('region', { name: '确认记录' });
     expect(within(confirmation).getByText(receipt.actor)).toBeTruthy();
     expect(within(confirmation).getByText('#15')).toBeTruthy();
     expect(within(confirmation).getByRole('link').getAttribute('href')).toBe('#audit?id=15');
-    expect(read).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledExactlyOnceWith('/documents/proposals', expect.any(AbortSignal));
+    expect(screen.queryByRole('heading', { name: '文档补充提案' })).toBeNull();
     expect(within(confirmation).queryByText('different-project')).toBeNull();
     expect(within(confirmation).queryByText('different-version')).toBeNull();
     expect(screen.getByText(/内容版本 v2/)).toBeTruthy();
@@ -43,6 +46,7 @@ describe('project documents', () => {
       title: 'Requirement', body: 'Requirement text', created_at: '' };
     const snapshot = { ...centerSnapshot, initialization, events: [receipt], initialization_source_verified: true };
     const client = new ApiClient('');
+    vi.spyOn(client, 'read').mockResolvedValue({ project_id: receipt.object_id, document_version: 0, proposals: [] });
     const view = render(<ProjectDocuments client={client} snapshot={{ ...snapshot, requirements: [requirement] }} />);
     const source = within(screen.getByRole('region', { name: '访谈来源' }));
     const original = '#requirements?id=req_original&revision=2';

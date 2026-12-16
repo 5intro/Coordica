@@ -2717,6 +2717,184 @@
       ],
       "type": "object"
     },
+    "DocumentProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_version": {
+          "type": "integer"
+        },
+        "base_document_version": {
+          "type": "integer"
+        },
+        "baseline_digest": {
+          "type": "string"
+        },
+        "baseline_version": {
+          "type": "integer"
+        },
+        "body": {
+          "type": "string"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "current": {
+          "type": "boolean"
+        },
+        "decision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DocumentProposalDecision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "digest": {
+          "type": "string"
+        },
+        "goal_version": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "impact": {
+          "type": "string"
+        },
+        "leader_attempt": {
+          "type": "integer"
+        },
+        "leader_generation": {
+          "type": "integer"
+        },
+        "leader_run_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/InitializationRequirementSource"
+        },
+        "state": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "project_id",
+        "leader_run_id",
+        "leader_generation",
+        "leader_attempt",
+        "goal_version",
+        "authorization_version",
+        "baseline_version",
+        "baseline_digest",
+        "source",
+        "base_document_version",
+        "title",
+        "body",
+        "reason",
+        "impact",
+        "digest",
+        "created_at",
+        "state",
+        "current"
+      ],
+      "type": "object"
+    },
+    "DocumentProposalDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "actor_id": {
+          "type": "string"
+        },
+        "decided_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "document_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "action",
+        "actor_id",
+        "decided_at",
+        "document_version"
+      ],
+      "type": "object"
+    },
+    "DocumentProposalDecisionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "proposal_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "proposal_id",
+        "expected_version",
+        "digest",
+        "action"
+      ],
+      "type": "object"
+    },
+    "DocumentProposals": {
+      "additionalProperties": false,
+      "properties": {
+        "document_version": {
+          "type": "integer"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "proposals": {
+          "items": {
+            "$ref": "#/$defs/DocumentProposal"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "project_id",
+        "document_version",
+        "proposals"
+      ],
+      "type": "object"
+    },
     "Event": {
       "additionalProperties": false,
       "properties": {

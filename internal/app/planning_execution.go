@@ -8,7 +8,9 @@ import (
 )
 
 func executePlanningLeader(execCtx context.Context, w *PlanningWorker, r domain.PlanningRun, dir, prompt string) (PlanningOutcome, error) {
-	outcome, err := executeObservedLeader(execCtx, w.Service,
+	live, cancel := context.WithCancel(execCtx)
+	defer cancel()
+	outcome, err := executeObservedLeader(withDocumentDelegation(live, w.Service, r), w.Service,
 		domain.LeaderExecutionRef{Kind: "planning", ID: r.ID, Generation: r.Generation, InputVersion: r.DocumentVersion},
 		w.Executor, pinnedLeader(r.Leader), dir, prompt, func(pid int) error {
 			return w.Service.DB.Update(execCtx, func(tx *store.Tx) error {

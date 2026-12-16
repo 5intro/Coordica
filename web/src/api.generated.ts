@@ -346,6 +346,47 @@ export interface ChatDetail {
   version: number;
   item: ChatItem;
 }
+export interface DocumentProposalDecision {
+  action: string;
+  actor_id: string;
+  decided_at: string;
+  document_version: number;
+}
+export interface DocumentProposal {
+  id: string;
+  version: number;
+  project_id: string;
+  leader_run_id: string;
+  leader_generation: number;
+  leader_attempt: number;
+  goal_version: number;
+  authorization_version: number;
+  baseline_version: number;
+  baseline_digest: string;
+  source: InitializationRequirementSource;
+  base_document_version: number;
+  title: string;
+  body: string;
+  reason: string;
+  impact: string;
+  digest: string;
+  created_at: string;
+  state: string;
+  current: boolean;
+  decision?: DocumentProposalDecision | null;
+}
+export interface DocumentProposals {
+  project_id: string;
+  document_version: number;
+  proposals: (DocumentProposal)[] | null;
+}
+export interface DocumentProposalDecisionRequest {
+  project_id: string;
+  proposal_id: string;
+  expected_version: number;
+  digest: string;
+  action: string;
+}
 export interface WorkAnchor {
   kind: string;
   id: string;
