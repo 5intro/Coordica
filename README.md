@@ -107,7 +107,7 @@ python3 examples/acceptance/tools/local-center-runner.py --coordica ./bin/coordi
 
 **从工作台手工走首单时**，按[固定版本的样例说明](https://github.com/5intro/Coordica/blob/54206fc5eca08aa1d4c7f24768f3c855592c8b8d/examples/acceptance/README.md#默认关闭的-codex-内测主机选择)为隔离样例启动 Center，在它的 `serve` 命令中加 `--codex-pilot-routing`。只运行下一节的预览命令时，草稿页不会出现「Codex 内测执行主机」。
 
-1. Owner 到「设置 → 运行与恢复 → 配对节点」签发一次性配对码。队友在自己的电脑完成配对并启动 Runner，在 Runner 打印的本机工作台地址（默认 `http://127.0.0.1:8081`）点「提交需求」。提交后在「本机提交记录」展开对应需求的「技术详情」，即可取得需求 ID。Owner 在 Center 需求池核对同一需求 ID 和来源节点，将原需求关联到本次目标并完成目标授权。
+1. 尚未登记项目时，Owner 从「Agent 管理 → 配对节点」签发一次性码，已有项目也可从「设置 → 运行与恢复 → 配对节点」签发。队友按[固定版手工配对](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md#固定版手工配对)启动 Runner。项目就绪后，在 Runner 打印的本机工作台地址（默认 `http://127.0.0.1:8081`）点「提交需求」。提交后在「本机提交记录」展开对应需求的「技术详情」，即可取得需求 ID。Owner 在 Center 需求池核对同一需求 ID 和来源节点，将原需求关联到本次目标并完成目标授权。
 2. 样例 `task.json` 的 `tool` 默认为 `dsh`。手工首单先在「设置 → 系统 → 工具与模型」将「默认开发工具」选为 `codex` 并保存，保持自动化关闭。在目标内建草稿时，核对目标、验收条件和允许路径，在「Codex 内测执行主机」选本次授权的 Runner。核对「实现工具」为 `codex`，并在「Agent 管理」核对该节点生效的模型和思考强度，再回到原草稿点「批准执行」。
 3. 重启后用原 Center 数据目录登录。从「设置 → 运行与恢复」按任务找到开发 Run，在该行详情核对 Run ID 和节点；到「审查池」选择同一任务的候选，在「技术详情：固定版本证据」核对提交 SHA 和候选页的检查结果。
 
