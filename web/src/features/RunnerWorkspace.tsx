@@ -45,7 +45,7 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { 
     const proposal = { title: String(data.get('title')).trim(), body: String(data.get('body')).trim() };
     if (await action.execute(async () => {
       setReceipt(undefined);
-      const result = await client.submitRequirement(proposal);
+      const result = await client.submitRequirement(proposal, node.id);
       if (!result || result.source_node_id !== node.id || !result.id) {
         throw new Error('无法核对本机提交回执，请先查看本机提交记录。');
       }
