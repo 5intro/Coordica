@@ -174,7 +174,7 @@ describe('local Runner workbench', () => {
     const client = new LocalClient();
     vi.spyOn(client, 'snapshot').mockResolvedValue(nodeSnapshot);
     const submit = vi.spyOn(client, 'submitRequirement').mockRejectedValueOnce(new Error('中心连接中断'))
-      .mockResolvedValueOnce({ id: 'req_1', version: 1, title: '新增搜索', body: '按名称搜索', source_node_id: 'node_local', created_at: '' });
+      .mockResolvedValueOnce({ id: 'req_1', version: 1, title: '新增搜索', body: '按名称搜索', source_node_id: 'node_local', created_at: '2026-12-05T00:00:00Z' });
     render(<RunnerWorkspace client={client} />);
     await screen.findByText('规范化问候姓名');
     fireEvent.click(screen.getByRole('button', { name: /提交需求/ }));
@@ -189,7 +189,7 @@ describe('local Runner workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交到中心' }));
     await waitFor(() => expect(title.value).toBe(''));
     expect(submit).toHaveBeenCalledTimes(2);
-    expect(submit).toHaveBeenLastCalledWith({ title: '新增搜索', body: '按名称搜索' });
+    expect(submit).toHaveBeenLastCalledWith({ title: '新增搜索', body: '按名称搜索' }, nodeSnapshot.node.id);
     expect(screen.getByRole('status').textContent).toContain('需求已提交到中心需求池');
     expect(within(screen.getByRole('region', { name: '本次提交回执' })).getByText('req_1')).toBeTruthy();
   });
@@ -317,7 +317,7 @@ describe('local Runner workbench', () => {
     vi.spyOn(client, 'snapshot').mockResolvedValue(nodeSnapshot);
     vi.spyOn(client, 'submitRequirement').mockResolvedValue({
       id: 'req-other', version: 1, title: '其他节点的需求', body: '另一个节点的正文',
-      source_node_id: 'node_other', created_at: '',
+      source_node_id: 'node_other', created_at: '2026-12-05T00:00:00Z',
     });
     render(<RunnerWorkspace client={client} />);
     await screen.findByText('尚无本机提交记录。');
@@ -330,5 +330,50 @@ describe('local Runner workbench', () => {
     expect(title.value).toBe('本机需求');
     expect(screen.queryByRole('region', { name: '本次提交回执' })).toBeNull();
     expect(screen.queryByText('req-other')).toBeNull();
+  });
+
+  const original = { id: 'req_original', version: 1, title: '本机需求', body: '保留原输入',
+    source_node_id: nodeSnapshot.node.id, created_at: '2026-12-05T00:00:00Z' };
+  it.each([
+    { reason: 'empty receipt', status: 201, receipt: {} },
+    { reason: 'wrong node', status: 200, receipt: { ...original, id: 'req_other', source_node_id: 'node_other' } },
+    { reason: 'same title but different body', status: 200, receipt: { ...original, body: '另一条需求' } },
+  ])('keeps the draft and retries the original key after a successful HTTP response with $reason', async ({ status, receipt }) => {
+    const posts: RequestInit[] = [];
+    const key = (index: number) => new Headers(posts[index].headers).get('Idempotency-Key');
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
+      if (url === '/api/v1/local/state') return Response.json({ ...nodeSnapshot, requirements: posts.length ? [original] : [] });
+      if (url !== '/api/v1/local/requirements' || init.method !== 'POST') throw new Error('Unexpected request');
+      posts.push(init);
+      if (posts.length === 1) return Response.json(receipt, { status });
+      return Response.json(key(1) === key(0) ? original : { ...original, id: 'req_duplicate' });
+    }));
+    render(<RunnerWorkspace />);
+    await screen.findByText('尚无本机提交记录。');
+    fireEvent.click(screen.getByRole('button', { name: '提交需求' }));
+    const title = screen.getByLabelText('需求标题') as HTMLInputElement;
+    const body = screen.getByLabelText('原始需求与成功条件') as HTMLTextAreaElement;
+    fireEvent.change(title, { target: { value: original.title } });
+    fireEvent.change(body, { target: { value: original.body } });
+    const submit = screen.getByRole('button', { name: '提交到中心' });
+    fireEvent.click(submit);
+    expect((await screen.findByRole('alert')).textContent).toContain('保持原文不变');
+    expect(screen.queryByText('req_other')).toBeNull();
+    expect(title.value).toBe(original.title);
+    expect(body.value).toBe(original.body);
+    expect(screen.queryByRole('region', { name: '本次提交回执' })).toBeNull();
+    const history = await screen.findByRole('region', { name: '最新本机提交记录' });
+    await within(history).findByText(original.id);
+    expect(posts).toHaveLength(1);
+
+    fireEvent.click(submit);
+    const confirmed = await screen.findByRole('region', { name: '本次提交回执' });
+    expect(posts).toHaveLength(2);
+    expect(key(0)).toBeTruthy();
+    expect(key(1)).toBe(key(0));
+    expect(posts[1].body).toBe(posts[0].body);
+    expect(within(confirmed).getByText(original.id)).toBeTruthy();
+    expect(title.value).toBe('');
+    expect(body.value).toBe('');
   });
 });

@@ -5,6 +5,15 @@ export interface LocalInfo extends Omit<ProtocolLocalInfo, 'mode'> {
   mode: 'center' | 'runner';
 }
 
+// Match the Center's strings.TrimSpace, including U+0085 but not U+FEFF.
+function proposalText(value: string) {
+  let start = 0;
+  let end = value.length;
+  while (start < end && /\p{White_Space}/u.test(value[start])) start++;
+  while (end > start && /\p{White_Space}/u.test(value[end - 1])) end--;
+  return value.slice(start, end);
+}
+
 // The Runner's loopback proxy owns its node credential. Browser requests stay
 // on that machine's same-origin page and never obtain an owner or node token.
 export class LocalClient {
@@ -49,9 +58,19 @@ export class LocalClient {
     return snapshot;
   }
 
-  async submitRequirement(proposal: RequirementProposal): Promise<Requirement> {
+  async submitRequirement(proposal: RequirementProposal, expectedNodeID: string): Promise<Requirement> {
+    if (!expectedNodeID?.trim()) throw new ApiError('incompatible_response', '无法核对本机节点，请先刷新本机状态。');
+    const title = proposalText(proposal.title);
+    const body = proposalText(proposal.body);
     try {
-      return await this.transport.write('/local/requirements', proposal, undefined, { 'X-Coordica-Local': '1' });
+      return await this.transport.write<Requirement>('/local/requirements', proposal, undefined, { 'X-Coordica-Local': '1' },
+        (receipt) => receipt?.source_node_id === expectedNodeID && typeof receipt.id === 'string' && receipt.id.trim().length > 0
+          && receipt.version === 1 && (receipt.content_revision === undefined || receipt.content_revision === 1)
+          && (receipt.state === undefined || receipt.state === 'active')
+          && title !== '' && body !== '' && receipt.title === title && receipt.body === body
+          && typeof receipt.created_at === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(receipt.created_at)
+          && receipt.created_at !== '0001-01-01T00:00:00Z' && Number.isFinite(Date.parse(receipt.created_at)),
+        expectedNodeID);
     } catch (error) {
       if (!isWriteReceiptUnconfirmed(error)) throw error;
       throw new ApiError(

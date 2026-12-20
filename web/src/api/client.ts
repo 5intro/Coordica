@@ -110,9 +110,10 @@ export class ApiClient {
   }
 
   async write<T>(path: string, body: unknown, idempotencyKey?: string, headers: Record<string, string> = {},
-    validReceipt?: (value: T) => boolean): Promise<T> {
+    validReceipt?: (value: T) => boolean, retryScope = ''): Promise<T> {
     const serialized = JSON.stringify(body);
-    const fingerprint = `${path}\n${serialized}`;
+    // A loopback client can see a different paired node at the same URL.
+    const fingerprint = `${path}\n${JSON.stringify(retryScope)}\n${serialized}`;
     const key = idempotencyKey ?? this.uncertainWrites.get(fingerprint) ?? crypto.randomUUID();
     try {
       const result = await this.request<T>(path, {

@@ -1208,3 +1208,10 @@
 - 回归入口为 `python3 scripts/test-go.py -- -race -run '^TestCommandReviewAudit' ./internal/httpapi` 和 `npm --prefix web test -- src/features/CommandReviewAudit.test.tsx src/features/ProjectDocuments.test.tsx`。另用临时测试宿主让 #127 合成对端和编译版 Center 共用隔离 SQLite，核对决定入账、轮次终态丢失和请求过期。该接线仅用于离线验证。
 - T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT，T3 Tools Inc.）的 `apps/server/src/auth/RpcAuthorization.ts`、`apps/web/src/components/chat/usePendingThreadRequests.ts`、`MessagesTimeline.browser.test.tsx` 区分读与操作权限、原连接失效后的历史。这里不授予通用操作权限或重建答复通道。
 - Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT，Lovecast Inc.）的 `src/main/runtime/rpc/methods/orchestration/access/worker-approval-access.ts` 和同目录 `.test.ts`、`src/main/native-chat/agent-session-journal/writing/command-receipt-prompt-answer.ts` 对照了受信调用身份与原始回执。这里不沿用配对设备或协调者代答，也不在审计中暴露选择内容。两者均只借鉴设计。
+
+### Runner 提交回执与原文重试
+
+在 `f5d1723465e97407572f431969e15bf704b96333` 上，浏览器收到成功状态却缺少有效回执时可能先清掉重试键。现在先核对提交时的节点、原文和创建回执，再结束本次提交。同一页内按节点和原请求保留未确认的键，仅由用户手动重试。重新加载后先核对本机历史，内存键不会跨页保存。回执未回显幂等键，不能单凭同名同文证明两次独立提交为同一次。
+
+- 复验入口为 `npm --prefix web test -- src/api/localClient.test.ts src/features/RunnerWorkspace.test.tsx src/api/client.test.ts`。另用编译版 Center、配对 Runner 和 Chromium，在中心保存后只替换首次浏览器回执，覆盖空对象、错节点、同名异正文。三次手动原文重试均读回原 ID，冷读共三条需求，无任务、Run 或候选。
+- 对照 T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT）的 `apps/server/src/orchestration-v2/CommandReceiptStore.ts`、`Orchestrator.receipt-race.test.ts` 与 Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT）的 `src/shared/agent-session/requests/structured-agent-session-send-evidence.ts`、`src/renderer/src/components/native-chat/session/structured/delivery/structured-agent-session-message-sender.test.ts`。借鉴按归属核对和保留未确认状态，不引入日志游标、自动补发或额外存储。未复制代码。
