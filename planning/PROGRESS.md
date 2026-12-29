@@ -1215,3 +1215,13 @@
 
 - 复验入口为 `npm --prefix web test -- src/api/localClient.test.ts src/features/RunnerWorkspace.test.tsx src/api/client.test.ts`。另用编译版 Center、配对 Runner 和 Chromium，在中心保存后只替换首次浏览器回执，覆盖空对象、错节点、同名异正文。三次手动原文重试均读回原 ID，冷读共三条需求，无任务、Run 或候选。
 - 对照 T3 Code `66cc44d75b95b76933443b6864054a5354d52c27`（MIT）的 `apps/server/src/orchestration-v2/CommandReceiptStore.ts`、`Orchestrator.receipt-race.test.ts` 与 Orca ADE `387ffc7012111f829e79d22b80f17fad5786cdc5`（MIT）的 `src/shared/agent-session/requests/structured-agent-session-send-evidence.ts`、`src/renderer/src/components/native-chat/session/structured/delivery/structured-agent-session-message-sender.test.ts`。借鉴按归属核对和保留未确认状态，不引入日志游标、自动补发或额外存储。未复制代码。
+
+### Owner 首页的工作摘要与执行证据
+
+基于 `48157b801a59db2694fecddb12cf0278cd2bbba5`，首页在四池之外展示目标、可核对的项目约定、任务完成度和最近一条可定位的 Runner 回执。待处理项与执行记录分区。项目内没有任务时不显示百分比。
+
+- 完成度沿用已集成和验证完成的任务数，分母排除已取消任务。回执按快照内 `run.completed` 的序号选取，入账时间与 Run 状态分列，目标是原 Run。缺失对应记录时不跳到同任务的其他运行。
+- 只计已登记节点。Center 和未匹配的运行保留证据，配置并发数不代表可用容量。读取失败时保留上次快照、停止未确认和原记录入口。保持原有四池、缩放、待办和权限边界，不改派发。
+- 可在 `web` 下运行 `npm test -- src/features/Overview.test.tsx src/features/OverviewHighlights.test.tsx src/features/MaterialWorkbench.test.tsx`。隔离 Chromium 复验用临时 Center 的空项目和草稿，再用合成快照对照两台登记节点、中心执行、未匹配的运行及刷新失败与恢复。未连接实际团队设备或模型。
+- 对照 T3 Code（MIT）`66cc44d75b95b76933443b6864054a5354d52c27` 的 `apps/web/src/components/Sidebar.logic.ts`、`Sidebar.logic.test.ts`，保留优先处理人工请求的层级，不把排队等同于运行。
+- 对照 Orca ADE（MIT）`387ffc7012111f829e79d22b80f17fad5786cdc5` 下 `src/renderer/src/components/` 的 `dashboard/board/agent-board-projection.ts`、`dashboard-popout/snapshot/dashboard-agent-status-patch.ts` 和 `tab-bar/terminal-tabs/use-terminal-tab-activity.performance.test.ts`。采用精确标识关联活动，沿用本项目的待核对语义和四池导航，不移植终端看板或推断主机空闲。

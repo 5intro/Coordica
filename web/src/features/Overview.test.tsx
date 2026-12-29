@@ -250,6 +250,34 @@ describe('Overview factual work lists', () => {
     expect(hosts.queryByText(/实例 finished/)).toBeNull();
   });
 
+  it('counts only registered nodes and preserves exact outstanding evidence through a stale snapshot', () => {
+    const nodes = [{ ...nodeSnapshot.node, name: 'Win' }, { ...nodeSnapshot.node, name: 'Mac', id: 'mac' }];
+    const stopping = { ...localRun, id: 'missing:stop', node_id: 'missing', state: 'cancel_requested', quiescent: false };
+    const center = { ...localRun, id: 'center-test', node_id: 'center', kind: 'verification', tool: 'program' };
+    const drafts = Array.from({ length: 4 }, (_, i) => ({ ...localTask, id: `draft-${i}`, state: 'draft' }));
+    const snapshot = { ...centerSnapshot, nodes, runs: [localRun, stopping, center], tasks: [localTask, ...drafts] };
+    const navigate = vi.fn();
+    const view = render(<Overview snapshot={snapshot} navigate={navigate} />);
+    const hosts = within(screen.getByRole('complementary', { name: '主机运行动态' }));
+    expect(hosts.getByText('已登记 2 台')).toBeTruthy();
+    expect(within(hosts.getByRole('region', { name: '中心程序执行' })).getByText('中心运行中')).toBeTruthy();
+    expect(hosts.queryByText(/4 台主机|空闲|可执行/)).toBeNull();
+    expect(hosts.getAllByRole('region').map((node) => node.getAttribute('aria-label')))
+      .toEqual(['Win', '主机未命名', '中心程序执行', 'Mac']);
+    const stopLink = () => screen.getByRole('link', { name: /停止未确认/ });
+    view.rerender(<Overview snapshot={snapshot} snapshotStale navigate={navigate} />);
+    expect(screen.getByText('上次快照 · 状态待核对')).toBeTruthy();
+    expect(hosts.queryByText(/无活动运行记录|正在执行|已领取/)).toBeNull();
+    expect(stopLink().getAttribute('href')).toBe('#runs?id=missing%3Astop');
+    fireEvent.click(screen.getByRole('button', { name: '查看全部' }));
+    expect(screen.getByRole('dialog', { name: '上次待办' })).toBeTruthy();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    view.rerender(<Overview snapshot={snapshot} navigate={navigate} />);
+    expect(screen.queryByText('上次快照 · 状态待核对')).toBeNull();
+    fireEvent.click(stopLink());
+    expect(navigate).toHaveBeenCalledWith('runs', stopping.id);
+  });
+
   it('uses the current requirement revision and keeps an active fourth node visible', () => {
     const nodes = Array.from({ length: 4 }, (_, i) => ({ ...nodeSnapshot.node, id: `node-${i}`, name: `主机 ${i}` }));
     const oldRequirement = { id: 'revised', version: 2, content_revision: 2, title: '已修订需求', body: 'v2', created_at: '' };
@@ -280,6 +308,10 @@ describe('Overview factual work lists', () => {
   it('shows no-host and no-project states without fabricating work', () => {
     const view = render(<Overview snapshot={centerSnapshot} navigate={vi.fn()} />);
     expect(screen.getByText('尚无主机或运行记录')).toBeTruthy();
+    expect(screen.getByRole('link', { name: /接入 Runner/ }).getAttribute('href')).toBe('#connection');
+    view.rerender(<Overview snapshot={centerSnapshot} snapshotStale navigate={vi.fn()} />);
+    expect(screen.queryByRole('link', { name: /接入 Runner/ })).toBeNull();
+    expect(screen.queryByText('暂无阻断')).toBeNull();
     view.rerender(<Overview snapshot={{ ...centerSnapshot, project: null }} navigate={vi.fn()} />);
     expect(screen.getByRole('heading', { name: '尚无项目' })).toBeTruthy();
   });
