@@ -5,7 +5,13 @@ import './material.css';
 
 export type DockItem = { id: string; name: string; icon: IconName };
 
-export function GlassDock({ active, onSelect, appearance, items, label = '工作台导航' }: { active: string; onSelect: (id: string) => void; appearance: { motion: boolean; refraction: boolean }; items: DockItem[]; label?: string }) {
+export function GlassDock({ active, onSelect, appearance, items, label = '工作台导航' }: {
+  active: string;
+  onSelect: (id: string) => void;
+  appearance: { motion: boolean; refraction: boolean };
+  items: readonly DockItem[];
+  label?: string;
+}) {
   const root = useRef<HTMLElement>(null);
   const frame = useRef(0);
   const pointer = useRef<number | null>(null);

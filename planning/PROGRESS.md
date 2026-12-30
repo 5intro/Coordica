@@ -1234,3 +1234,10 @@
 - 在 `web` 运行 `npm test -- src/features/Overview.test.tsx src/features/Management.test.tsx`。隔离 Chromium 用合成快照检查两个登记节点、Center、本机未上报活动、停止未确认和失联。键盘可定位 Mac 第三条原 Run，返回管理页仍是 Windows 筛选，导航没有写请求。未连真实设备或模型。
 - 参考 T3 Code（MIT）`66cc44d75b95b76933443b6864054a5354d52c27` 的 `apps/web/src/components/Sidebar.tsx`、`Sidebar.logic.ts` 和 `Sidebar.logic.test.ts`，借鉴按组展开，不引入会话导航或把排队当作执行。
 - 参考 Orca ADE（MIT）`387ffc7012111f829e79d22b80f17fad5786cdc5` 的 `src/renderer/src/components/` 下 `dashboard/board/agent-board-projection.ts`、`dashboard-popout/snapshot/dashboard-agent-status-patch.ts` 与 `tab-bar/terminal-tabs/use-terminal-tab-activity.performance.test.ts`，用稳定身份区分同名活动，不从终端文本推断状态。未移植代码。
+
+### 分节点与中心共用工作台
+
+- 共用页头、内容区、页脚、概览组件和 Dock。分节点仅显示本机活动、提交需求、执行记录、工具与诊断。中心记录的领取时间和用量不作进程起止时间，失联时显示上次快照，缺少静止回执的记录保留在首页。切页保留同节点草稿和回执，换节点清空。
+- 在 `web` 运行 `npm test -- src/features/RunnerWorkspace.test.tsx src/App.test.tsx`。编译版隔离 Linux Chromium 核对本机配对、切页、原回执、一次提交、领取、上报活动、完成静止记录和断线。第二组将中心与分节点放在独立网络空间中，经 HTTPS 配对和一次提交，刷新读回原 ID，未出现同机管理入口。执行使用本地替身，不含真人设备或模型服务。
+- 参考 T3 Code（MIT）`66cc44d75b95b76933443b6864054a5354d52c27` 的 `apps/web/src/components/` 下 `AppSidebarLayout.tsx`、`AppSidebarLayout.browser.test.tsx`、`Sidebar.logic.ts` 与 `Sidebar.logic.test.ts`，共用框架并区分过时状态，保留本机领取与执行证据的区别。
+- 参考 Orca ADE（MIT）`387ffc7012111f829e79d22b80f17fad5786cdc5` 的 `src/renderer/src/` 下 `app-shell/AppWorkspaceShell.tsx`、`app-shell/chrome/AppShellLeftColumn.tsx` 及同名测试、`components/app-rail/app-rail-navigation.ts` 和 `app-rail-navigation.activity.test.ts`，保留切页时的表单，按实际视图标出当前位置。不引入 Electron 导航或自动重配。未移植代码。

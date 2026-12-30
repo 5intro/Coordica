@@ -68,3 +68,16 @@ export function WorkspaceDock({ page, navigate }: Props) {
     active={isSettingsPage(page) || relatedPages.some((entry) => entry.id === page) ? 'settings' : page}
     onSelect={(id) => navigate(id as Page)} appearance={dockAppearance} />;
 }
+
+const runnerPages = [
+  { id: 'activity', name: '本机活动', icon: 'home' },
+  { id: 'requirements', name: '提交需求', icon: 'idea' },
+  { id: 'history', name: '执行记录', icon: 'activity' },
+  { id: 'tools', name: '工具与诊断', icon: 'agents' },
+] as const satisfies readonly DockItem[];
+export type RunnerPage = typeof runnerPages[number]['id'];
+
+export function RunnerDock({ page, navigate }: { page: RunnerPage; navigate: (page: RunnerPage) => void }) {
+  return <GlassDock label="本机工作台页面" items={runnerPages} active={page}
+    onSelect={(id) => navigate(id as RunnerPage)} appearance={dockAppearance} />;
+}

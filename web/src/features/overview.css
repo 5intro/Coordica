@@ -11,7 +11,7 @@
 .overview-project-name > span:not(.status) { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .overview-project-name > span.overview-stale { color: var(--warning); font-weight: 600; }
 .overview-header-actions { flex: none; }
-.overview-header-actions a {
+.overview-header-actions :is(a, button) {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -23,7 +23,7 @@
   font-size: 13px;
   font-weight: 600;
 }
-.overview-header-actions a:hover { background: var(--primary-hover); }
+.overview-header-actions :is(a, button):hover { background: var(--primary-hover); }
 .overview-layout {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(360px, 1fr);
@@ -230,7 +230,7 @@
 @media (max-width: 620px) {
   .overview-header { gap: 12px; align-items: flex-start; }
   .overview-project-name h1 { font-size: 24px; }
-  .overview-header-actions a { padding: 10px 12px; }
+  .overview-header-actions :is(a, button) { padding: 10px 12px; }
   .overview-brief { padding-inline: 18px; }
   .overview-brief-main { gap: 16px; flex-wrap: wrap; }
   .overview-objective { font-size: 17px; }

@@ -6,6 +6,13 @@ import { RunnerWorkspace } from './RunnerWorkspace';
 
 afterEach(() => vi.unstubAllGlobals());
 
+const progress = {
+  checked_at: localRun.started_at, state: 'activity_observed',
+  observation: { sequence: 1, tool_started: 1, tool_completed: 0, messages: 0, plans: 0 },
+};
+const dock = () => within(screen.getByRole('navigation', { name: '本机工作台页面' }));
+const openPage = (name: string) => fireEvent.click(dock().getByRole('button', { name }));
+
 describe('local Runner workbench', () => {
   it('offers center navigation only for a safe same-machine link and does not fetch owner state', async () => {
     const client = new LocalClient();
@@ -27,21 +34,36 @@ describe('local Runner workbench', () => {
     expect(screen.queryByRole('link', { name: '中心任务池 ↗' })).toBeNull();
   });
 
+  it('waits for the first node identity before offering local navigation', async () => {
+    const client = new LocalClient();
+    let ready!: (value: typeof nodeSnapshot) => void;
+    vi.spyOn(client, 'snapshot').mockReturnValue(new Promise(resolve => { ready = resolve; }));
+    render(<RunnerWorkspace client={client} />);
+    expect(screen.queryByRole('navigation', { name: '本机工作台页面' })).toBeNull();
+    ready(nodeSnapshot);
+    await screen.findByRole('navigation', { name: '本机工作台页面' });
+    openPage('提交需求');
+    expect(screen.getByLabelText('需求标题')).toBeTruthy();
+  });
+
   it('keeps local navigation in the page and exposes execution IDs only in technical details', async () => {
     const client = new LocalClient();
     vi.spyOn(client, 'snapshot').mockResolvedValue(nodeSnapshot);
     const { container } = render(<RunnerWorkspace client={client} />);
     await screen.findByText('规范化问候姓名');
-    const main = screen.getByRole('main');
-    expect(main.contains(screen.getByRole('navigation', { name: '本机工作台页面' }))).toBe(true);
-    expect(container.querySelector('.sidebar, .topbar, .nav-item')).toBeNull();
-    expect(screen.getByRole('button', { name: /本机活动/ }).getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('.workspace-topbar .wordmark')).toBeTruthy();
+    expect(container.querySelector('.glass-dock')).toBeTruthy();
+    expect(dock().getAllByRole('button').map(button => button.getAttribute('aria-label')))
+      .toEqual(['本机活动', '提交需求', '执行记录', '工具与诊断']);
+    expect(dock().getByRole('button', { name: '本机活动' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByText('已领取 · 执行待核对', { selector: '.status' })).toBeTruthy();
+    expect(screen.queryByText(/正在执行|实现中/)).toBeNull();
     const technical = screen.getByText(localRun.id).closest('details')!;
     expect(technical.open).toBe(false);
     fireEvent.click(technical.querySelector('summary')!);
     expect(technical.open).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '提交需求' }));
-    expect(screen.getByRole('button', { name: '提交需求' }).getAttribute('aria-pressed')).toBe('true');
+    expect(dock().getByRole('button', { name: '提交需求' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByLabelText('需求标题')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /本机活动/ }));
     expect(screen.getByText('规范化问候姓名')).toBeTruthy();
@@ -49,27 +71,31 @@ describe('local Runner workbench', () => {
 
   it('shows actual local execution and keeps the last state visibly stale when disconnected', async () => {
     const client = new LocalClient();
-    vi.spyOn(client, 'snapshot').mockResolvedValueOnce(nodeSnapshot).mockRejectedValueOnce(new Error('中心离线'));
+    vi.spyOn(client, 'snapshot').mockResolvedValueOnce({ ...nodeSnapshot, runs: [{ ...localRun, progress }] }).mockRejectedValueOnce(new Error('中心离线'));
     render(<RunnerWorkspace client={client} />);
     await screen.findByText('规范化问候姓名');
-    expect(screen.getByText('实现中')).toBeTruthy();
-    expect(screen.getByText('12 秒')).toBeTruthy();
+    expect(screen.getByText('正在执行 · 已上报活动', { selector: '.status' })).toBeTruthy();
+    expect(screen.getByText('已计入 12 秒')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '撤销节点' })).toBeNull();
     expect(screen.queryByRole('button', { name: '批准任务' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
     await screen.findByRole('alert');
     expect(screen.getByRole('alert').textContent).toContain('上次成功取得的状态');
     expect(screen.getByText('规范化问候姓名')).toBeTruthy();
+    expect(screen.queryByText(/正在执行|中心已连接/)).toBeNull();
+    expect(screen.getByText('上次记录 · 状态待核对')).toBeTruthy();
+    openPage('提交需求');
+    expect((screen.getByRole('button', { name: '提交到中心' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('attributes a completed Run to the Center and shows how to verify its local acknowledgement', async () => {
     const client = new LocalClient();
     vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, runs: [{ ...localRun, state: 'succeeded', quiescent: true }] });
     render(<RunnerWorkspace client={client} />);
-    await screen.findByRole('heading', { name: '中心记录的本机执行' });
+    await screen.findByRole('heading', { name: /中心记录的本机执行/ });
     expect(screen.getByText(/中心暂无进行中的执行记录/)).toBeTruthy();
     expect(screen.queryByText(/当前空闲/)).toBeNull();
-    const identity = screen.getByText('规范化问候姓名').closest('td')!;
+    const identity = screen.getByText('规范化问候姓名').closest('details')!;
     expect(within(identity).getByText('执行完成')).toBeTruthy();
     expect(within(identity).getByText('已确认静止')).toBeTruthy();
     expect(within(identity).getByText(localRun.id)).toBeTruthy();
@@ -82,10 +108,12 @@ describe('local Runner workbench', () => {
 
   it('does not label a lost unconfirmed process as actively developing', async () => {
     const client = new LocalClient();
-    vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, runs: [{ ...localRun, state: 'lost' }] });
+    vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, runs: [{ ...localRun, state: 'lost', finished_at: localRun.deadline }] });
     render(<RunnerWorkspace client={client} />);
     await screen.findByText('失联 · 未确认停止');
     expect(screen.queryByText('实现中')).toBeNull();
+    expect(screen.getByText(/中心收尾记录/)).toBeTruthy();
+    expect(screen.queryByText('已确认静止')).toBeNull();
   });
 
   it('collapses all tool diagnostics while keeping executions, pause and connection errors visible', async () => {
@@ -104,9 +132,7 @@ describe('local Runner workbench', () => {
         { ...localRun, id: 'failed-run', state: 'failed', quiescent: false }],
     }).mockRejectedValueOnce(new Error('中心离线'));
     const { container } = render(<RunnerWorkspace client={client} />);
-    const summary = await screen.findByText('工具能力与诊断 · 2 项可用');
-    const details = summary.closest('details')!;
-    expect(details.open).toBe(false);
+    await screen.findByText('2 / 6 通过');
     // Model native details visibility: closed groups contribute only their summary text.
     const visibleText = () => {
       const copy = container.cloneNode(true) as HTMLElement;
@@ -119,20 +145,20 @@ describe('local Runner workbench', () => {
       expect(visibleText()).not.toContain(capability.detail);
       expect(visibleText()).not.toContain(capability.version);
     }
-    expect(screen.getAllByRole('row')).toHaveLength(5);
+    expect(container.querySelectorAll('.runner-execution')).toHaveLength(4);
     expect(visibleText()).toContain('规范化问候姓名');
     expect(visibleText()).toContain('未确认静止');
     expect(visibleText()).toContain('失联 · 未确认停止');
     expect(visibleText()).toContain('中心项目已暂停');
-    expect(visibleText()).toContain('Coordica · 本机Runner');
+    expect(visibleText()).toContain('Coordica · 本机 Runner');
     fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
     await screen.findByRole('alert');
     expect(visibleText()).toContain('中心离线');
     expect(visibleText()).toContain('上次成功取得的状态');
-    expect(screen.getAllByRole('row')).toHaveLength(5);
-    expect(details.open).toBe(false);
-    fireEvent.click(summary);
-    expect(details.open).toBe(true);
+    expect(container.querySelectorAll('.runner-execution')).toHaveLength(4);
+    openPage('工具与诊断');
+    const details = container.querySelector<HTMLElement>('.runner-tools')!;
+    for (const summary of details.querySelectorAll('summary')) fireEvent.click(summary);
     for (const capability of capabilities) {
       expect(visibleText()).toContain(capability.detail);
       expect(visibleText()).toContain(capability.version);
@@ -157,17 +183,56 @@ describe('local Runner workbench', () => {
       }] },
     });
     render(<RunnerWorkspace client={client} />);
-    const summary = await screen.findByText('工具能力与诊断 · 0 项可用');
-    const details = summary.closest('details')!;
-    expect(details.open).toBe(false);
-    fireEvent.click(summary);
+    await screen.findByText('尚未报告 Agent 工具能力。');
+    openPage('工具与诊断');
+    const details = screen.getByText('尚未报告 Agent 工具能力。').closest('section')!;
     expect(within(details).getByText('尚未报告 Agent 工具能力。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
     await screen.findByText('probe failed: executable missing');
     expect(within(details).getByText('探测不可用')).toBeTruthy();
     expect(within(details).queryByText('版本未知')).toBeNull();
     expect(within(details).queryByText(/协议未报告/)).toBeNull();
+    openPage('本机活动');
     expect(screen.getByText('规范化问候姓名')).toBeTruthy();
+  });
+
+  it('keeps an unsent draft local to the node across Dock navigation without implicit requests', async () => {
+    const client = new LocalClient();
+    const read = vi.spyOn(client, 'snapshot').mockResolvedValue(nodeSnapshot);
+    const send = vi.spyOn(client, 'submitRequirement');
+    render(<RunnerWorkspace client={client} />);
+    await screen.findByText('规范化问候姓名');
+    fireEvent.click(screen.getByRole('button', { name: '新需求' }));
+    fireEvent.change(screen.getByLabelText('原始需求与成功条件'), { target: { value: '本机草稿' } });
+    openPage('工具与诊断');
+    openPage('执行记录');
+    expect(screen.getByText(localRun.id)).toBeTruthy();
+    openPage('提交需求');
+    expect(screen.getByDisplayValue('本机草稿')).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(1);
+    read.mockResolvedValue({ ...nodeSnapshot, node: { ...nodeSnapshot.node, name: '另一节点', id: 'another' }, tasks: [], runs: [] });
+    fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
+    await screen.findByRole('heading', { name: '另一节点' });
+    openPage('提交需求');
+    expect(screen.queryByDisplayValue('本机草稿')).toBeNull();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('keeps older unconfirmed work visible beside recent history and all Run IDs in the full view', async () => {
+    const client = new LocalClient();
+    const runs = [{ ...localRun, state: 'lost' }, { ...localRun, id: 'prior-failed', state: 'failed' }, ...Array.from({ length: 6 }, (_, index) => ({
+      ...localRun, id: 'run-' + index, state: 'succeeded', quiescent: true,
+    }))];
+    vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, runs });
+    render(<RunnerWorkspace client={client} />);
+    await screen.findByText('失联 · 未确认停止');
+    expect(screen.getByText(localRun.id)).toBeTruthy();
+    expect(screen.getByText('prior-failed')).toBeTruthy();
+    expect(screen.getByText('2 项尚未确认静止')).toBeTruthy();
+    expect(screen.getByText('run-5')).toBeTruthy();
+    expect(screen.queryByText('run-0')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /全部记录/ }));
+    for (const run of runs) expect(screen.getByText(run.id)).toBeTruthy();
   });
 
   it('preserves a failed requirement draft for retry and clears it only after a receipt', async () => {
