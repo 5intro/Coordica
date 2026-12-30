@@ -867,6 +867,7 @@ export interface ConnectionInfo {
   api_version: string;
   version: string;
   runner_listen: string;
+  runner_transport?: string;
   console_listen: string;
   console_url: string;
   runner_url: string;

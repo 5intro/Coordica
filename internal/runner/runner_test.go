@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -90,6 +91,42 @@ func TestPairingPersistsPrivateIdentity(t *testing.T) {
 		t.Fatalf("private file mode: %v %v", stat, err)
 	}
 }
+
+func TestPairingRequiresReadablePriorRegistration(t *testing.T) {
+	var posts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost || req.URL.Path != "/api/v1/runner/register" {
+			t.Error("unexpected request")
+		}
+		posts.Add(1)
+		respond(w, domain.RegisterResponse{NodeID: "node_new", Token: "new-fixture-token"})
+	}))
+	defer server.Close()
+	r := testRunner(t, server)
+	prior := r.Config()
+	r.config.NodeID, r.config.Token = "", ""
+	path := filepath.Join(prior.DataDir, "runner.json")
+	const damaged = `{"center_url":"","relay":`
+	if err := os.WriteFile(path, []byte(damaged), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Register(t.Context(), "once"); err == nil || posts.Load() != 0 {
+		t.Fatal("damaged prior registration must block registration before POST")
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != damaged {
+		t.Fatal("changed damaged registration")
+	}
+	if err := writePrivateJSON(path, prior); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Register(t.Context(), "once"); err != nil || posts.Load() != 1 {
+		t.Fatal("readable direct registration cannot be re-paired directly", err)
+	}
+	if cfg, err := Load(prior.DataDir); err != nil || cfg.NodeID != "node_new" || cfg.Relay != nil {
+		t.Fatal("new direct identity was not persisted")
+	}
+}
+
 func TestLostCompletionACKReplaysIdenticalRequestAndKey(t *testing.T) {
 	var mu sync.Mutex
 	var bodies, keys []string

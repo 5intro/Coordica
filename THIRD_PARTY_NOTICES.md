@@ -8,6 +8,8 @@ Coordica's custom license applies only to Coordica's own code and documentation.
 
 This inventory records the `0.1.0-dev` release inputs. Go module versions were checked against `go.mod`, `go.sum`, and the build information in the macOS arm64, Windows amd64, and Linux amd64 executables. Frontend versions were checked against `web/package-lock.json` and the installed packages used for the production build. The files under [`third_party/licenses/`](third_party/licenses/) are copied verbatim from those upstream distributions; [`manifest.json`](third_party/licenses/manifest.json) records their SHA-256 hashes and source paths used during the audit.
 
+The relay also uses `github.com/coder/websocket` v1.8.17, added after that release inventory.
+
 The tables cover the union of components linked on the three release platforms. A component may be absent from one platform's binary. Development and test tools that are neither shipped nor embedded are not represented as application runtime dependencies. Vite and Rolldown notices are retained because the generated browser bundle includes build-generated runtime helper code.
 
 ## Go modules
@@ -16,6 +18,7 @@ The source links below identify the exact, unmodified upstream Go module source 
 
 | Component | Version | License | Preserved notices | Upstream source |
 | --- | --- | --- | --- | --- |
+| github.com/coder/websocket | v1.8.17 | ISC | [LICENSE.txt](third_party/licenses/go/github.com/coder/websocket@v1.8.17/LICENSE.txt) | [Module archive](https://proxy.golang.org/github.com/coder/websocket/@v/v1.8.17.zip) |
 | github.com/dustin/go-humanize | v1.0.1 | MIT | [LICENSE](third_party/licenses/go/github.com/dustin/go-humanize@v1.0.1/LICENSE) | [Module archive](https://proxy.golang.org/github.com/dustin/go-humanize/@v/v1.0.1.zip) |
 | github.com/google/uuid | v1.6.0 | BSD-3-Clause | [LICENSE](third_party/licenses/go/github.com/google/uuid@v1.6.0/LICENSE) | [Module archive](https://proxy.golang.org/github.com/google/uuid/@v/v1.6.0.zip) |
 | github.com/mattn/go-isatty | v0.0.24 | MIT | [LICENSE](third_party/licenses/go/github.com/mattn/go-isatty@v0.0.24/LICENSE) | [Module archive](https://proxy.golang.org/github.com/mattn/go-isatty/@v/v0.0.24.zip) |

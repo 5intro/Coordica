@@ -26,6 +26,7 @@
 | 查看新版中心和分节点工作台 | 从 GitHub [构建当前源码](#build-reference)。已有安装请先读[升级前检查](#source-upgrade)。两种角色使用同一程序，工作台只提供本角色的入口。 |
 | 先试用已发布的旧版 | 从 [开发预览包](#validation-reference) 解压程序，按[本机预览](#2-快速启动本地控制台)启动 Center。旧版不含新版工作台，查看首次启动界面无需模型账号。 |
 | 作为队友接入已有中心 | 看[分节点入门](#runner-start)，在自己的电脑上配对 Runner、提交需求、查进度。无需另开 Center。 |
+| 不在同一局域网，也没有可直连的 Center | 从同一版主干源码构建，按[通过服务器中继](#relay)接入。只有中继需要一个可达地址。 |
 | 在已获授权的团队试用中交付首单 | Owner 和队友都从[固定源码](#team-trial)构建，先用一个项目和一台指定 Runner 人工核查首个候选。跨机验收见[两个 Runner 的试用入门](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md)。 |
 | 了解当前开发进展 | 主干桌面的「总览」可进待办，「设置」可找配对与工具，「文档」可查项目已确认约定及来源。原生会话、节点调度和持续项目文档的实施阶段见[路线图](https://github.com/5intro/Coordica/blob/main/ROADMAP.md)。 |
 
@@ -149,7 +150,7 @@ Windows PowerShell：
 
 **先核对两台电脑各自的程序。** 以下说明适用于[当前主干构建](#build-reference)的分节点工作台。[旧发布包 v0.2.5-dev](https://github.com/5intro/Coordica/releases/tag/v0.2.5-dev) 来自 `8313d7b5`，不含这里的新版 Dock。同样显示 `0.2.5-dev` 的两台电脑也可能运行不同界面。先按[安装说明](#1-选择版本与安装位置)核对各自的平台和程序摘要。装有 Go 时，可用 `go version -m ./coordica`（Windows 用 `go version -m .\coordica.exe`）查看 `vcs.revision`。若没有该字段或 `vcs.modified=true`，仅凭提交号无法确认构建内容。
 
-以下以跨机 HTTPS 和前台命令为例。参加固定版试用请按[固定版手工配对](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md#固定版手工配对)操作。已通过 [MCP 接入](#network-reference)并启动的电脑可直接看第 3 步。
+以下以跨机 HTTPS 直连和前台命令为例。若收到的是中继接入文件，请改走[中继配对](#relay)，成功后直接看第 3 步。参加固定版试用请按[固定版手工配对](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md#固定版手工配对)操作。已通过 [MCP 接入](#network-reference)并启动的电脑可直接看第 3 步。
 
 **1. 向 Owner 领取配对资料。** Owner 在「Agent 管理 → 配对节点 ＋」填写节点名称，点「生成配对码」，通过可信渠道向你发送中心的完整 HTTPS 地址、公共证书 `center.crt` 和一次性配对码。每台电脑单独配对。私钥和 `owner.token` 留在中心。
 
@@ -195,7 +196,7 @@ Windows PowerShell：
 | 运行依赖 | Git、所需 Agent 官方 CLI 及其认证配置 |
 | 规划与开发 | 按实际能力选择已注册工具和模型；旧安装默认 Codex / `gpt-6.1-sol` |
 | MCP 客户端配置 | Codex、Claude Code、Cursor、Kimi Code、pi；dsh 使用生成的 overlay |
-| 连接方式 | 同机回环连接；跨机使用 HTTPS、公共 CA 与一次性配对码 |
+| 连接方式 | 同机回环连接；跨机使用 HTTPS、公共 CA 与一次性配对码。主干另支持[出站中继](#relay)。 |
 | 数据 | 中心使用 SQLite；运行数据与源码目录分开保存 |
 
 普通开发任务使用 Runner 上安装的原生工具。Codex 使用 `exec --json`，dsh 使用 ACP，Claude Code 使用 `stream-json`。运行中的工具、模型和思考强度以该 Run 的配置证据为准。版本探针通过只说明 Runner 能识别该程序，工作区命令和候选交付仍需用实际任务验证。[工具注册表](https://github.com/5intro/Coordica/blob/main/internal/agent/registry.go)
@@ -383,6 +384,21 @@ coordica host --host-config /chosen/config/center.json --action status
 一个中心登记一个项目。新项目使用新的配置、data 和 profile；不要用新项目覆盖既有中心。macOS 建议将项目放在 `~/Projects` 等自行选择的目录，避免依赖聊天客户端的临时工作目录。
 
 受限 MCP 不能确认基线或取得 Owner 权限，也不会隔离聊天客户端自身的其他终端、文件工具或本机权限。
+
+</details>
+
+<a id="relay"></a>
+
+<details>
+<summary><strong>不在同一局域网？通过服务器中继</strong></summary>
+
+三端使用同一份[主干源码](#build-reference)。此入口适用于新建的前台实例，旧开发预览包和固定试用版没有这个选项。已有托管服务或已配对的直连节点请沿用原配置，勿对原目录重复初始化。
+
+1. **服务器操作员**按[中继部署指南](https://github.com/5intro/Coordica/blob/main/examples/relay/README.md)构建独立程序 `coordica-relay`。初始化时只填中继的 IP 或域名，默认 TCP 9443。私人交付一份 Center 接入文件和每台 Runner 各自的接入文件。中继服务器不运行 Center 或模型。
+2. **Owner** 按[两端接入步骤](https://github.com/5intro/Coordica/blob/main/examples/acceptance/RELAY-CLIENTS.md)启动 Center，在本机「设置 → Runner 配对与接入」为目标节点生成一次性邀请，通过可信私密渠道交付。
+3. **队友**用自己的接入文件和这份邀请完成一次配对。日常在原目录启动 Runner，打开[本机工作台](#runner-start)，和 Owner 核对相同节点 ID 与新心跳。
+
+两端主动出站，各自的管理页面保留在本机。接入文件包含私钥和核验对方所需的信任信息，不能公开、共用或提交到仓库。仅有 IP 不代表身份可信。断线时等原节点重连，核对原 Run 和回执后再决定下一步。
 
 </details>
 

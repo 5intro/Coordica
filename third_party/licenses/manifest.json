@@ -2,6 +2,11 @@
   "description": "Verbatim upstream license and notice files; paths identify local audit inputs, not runtime dependencies.",
   "files": [
     {
+      "file": "third_party/licenses/go/github.com/coder/websocket@v1.8.17/LICENSE.txt",
+      "upstream_file": ".cache/mod/github.com/coder/websocket@v1.8.17/LICENSE.txt",
+      "sha256": "cc0975a5f6305145bdd7b41ce9479632fdac3870e6ac4281f28017f18c767c4e"
+    },
+    {
       "file": "third_party/licenses/go/github.com/dustin/go-humanize@v1.0.1/LICENSE",
       "upstream_file": ".cache/mod/github.com/dustin/go-humanize@v1.0.1/LICENSE",
       "sha256": "a973b4498c13eb74baa2a8e5c351426a6826f2fcdd909916dbe53ee2e755fd71"
