@@ -38,8 +38,14 @@ func (l *boundedListener) reserve(ip netip.Addr, socket net.Conn) *countedConn {
 		l.sources = make(map[netip.Addr]int)
 	}
 	var displaced *countedConn
-	if l.sources[ip] == maxPerSource || len(l.pending) == maxPending {
+	if l.sources[ip] >= maxPerSource || len(l.pending) >= maxPending {
 		displaced = l.victim(ip)
+		if displaced == nil {
+			// Never let an unauthenticated arrival evict a TLS negotiation.
+			// Completed/deadline-expired handshakes return their permits.
+			l.mu.Unlock()
+			return nil
+		}
 		l.remove(displaced)
 	}
 	c := &countedConn{Conn: socket, pool: l, ip: ip}
@@ -54,21 +60,31 @@ func (l *boundedListener) reserve(ip netip.Addr, socket net.Conn) *countedConn {
 	return c
 }
 
-// With a full pool, a less represented source can take a slot from the
-// largest group. Otherwise a source at its limit rotates its own pending
-// sockets, so a shared NAT cannot permanently pin every slot. At equal
-// load prefer an idle socket over one that has started negotiating TLS.
-// Never consider enrolled channels. Called under l.mu on a nonempty pool.
+// Under pressure reclaim only an idle pre-TLS socket. At the source limit
+// that socket must belong to the same normalized source; at the global limit
+// prefer a larger source's idle slot. An in-progress negotiation has a finite
+// handshake deadline and is never displaced by a new unauthenticated peer.
+// This bounds same-source churn without pretending a shared-source flood is
+// entirely preventable before authentication. Called under l.mu.
 func (l *boundedListener) victim(ip netip.Addr) *countedConn {
 	var oldest *countedConn
-	share := l.sources[ip]
+	own := l.sources[ip]
 	for _, p := range l.pending {
-		n := l.sources[p.ip]
-		if n < share || (n == l.sources[ip] && p.ip != ip) {
+		if p.negotiating {
 			continue
 		}
-		if n > share || oldest == nil || (oldest.negotiating && !p.negotiating) {
-			oldest, share = p, n
+		if own >= maxPerSource {
+			if p.ip == ip {
+				return p
+			}
+			continue
+		}
+		share := l.sources[p.ip]
+		if p.ip != ip && share <= own {
+			continue
+		}
+		if oldest == nil || share > l.sources[oldest.ip] {
+			oldest = p
 		}
 	}
 	return oldest

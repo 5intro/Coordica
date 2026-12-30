@@ -94,6 +94,75 @@ func TestSharedSourceCanRenewDespiteFullHandshakeAllowance(t *testing.T) {
 	}
 }
 
+func TestNegotiatingPeersAreNotDisplacedBySameSourceChurn(t *testing.T) {
+	for _, addresses := range [][2]string{
+		{"192.0.2.1", "::ffff:192.0.2.1"},
+		{"2001:db8::1", "2001:db8::2"},
+	} {
+		t.Run(addresses[0], func(t *testing.T) {
+			var l boundedListener
+			ip, other := netip.MustParseAddr(addresses[0]), netip.MustParseAddr(addresses[1])
+			var conns []*countedConn
+			var peers []net.Conn
+			for range maxPerSource {
+				conn, peer := reservePipe(t, &l, ip)
+				if conn == nil {
+					t.Fatal("initial allowance denied")
+				}
+				_, err := noteHello(&tls.ClientHelloInfo{Conn: conn})
+				check(t, err)
+				conns = append(conns, conn)
+				peers = append(peers, peer)
+			}
+			for range 2 * maxPerSource {
+				if conn, _ := reservePipe(t, &l, other); conn != nil {
+					t.Fatal("same-source churn was admitted above the cap")
+				}
+			}
+			if len(l.pending) != maxPerSource || len(l.sources) != 1 {
+				t.Fatal("pending allowance grew")
+			}
+			for _, peer := range peers {
+				check(t, peer.SetDeadline(time.Time{}))
+			}
+			if !conns[0].release() {
+				t.Fatal("oldest persistent negotiation lost its permit")
+			}
+			if conn, _ := reservePipe(t, &l, other); conn == nil {
+				t.Fatal("released permit was not reusable")
+			}
+		})
+	}
+}
+
+func TestGlobalNegotiatingPoolRejectsNewSourcesWithoutEviction(t *testing.T) {
+	var l boundedListener
+	var first *countedConn
+	for i := range maxPending / maxPerSource {
+		ip := netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", i+1))
+		for range maxPerSource {
+			conn, _ := reservePipe(t, &l, ip)
+			if conn == nil {
+				t.Fatal("initial allowance denied")
+			}
+			if first == nil {
+				first = conn
+			}
+			_, err := noteHello(&tls.ClientHelloInfo{Conn: conn})
+			check(t, err)
+		}
+	}
+	if conn, _ := reservePipe(t, &l, netip.MustParseAddr("203.0.113.1")); conn != nil {
+		t.Fatal("full negotiating pool admitted new peer")
+	}
+	if len(l.pending) != maxPending || !first.release() {
+		t.Fatal("full pool evicted a negotiation")
+	}
+	if conn, _ := reservePipe(t, &l, netip.MustParseAddr("203.0.113.1")); conn == nil {
+		t.Fatal("returned global permit not reusable")
+	}
+}
+
 func TestEnrollmentPromotesOnlyToAssignedRole(t *testing.T) {
 	f := newFixture(t)
 	leaf := f.clients[1].outer.Certificates[0].Leaf
