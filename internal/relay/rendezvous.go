@@ -20,9 +20,10 @@ type tenant struct {
 }
 
 type member struct {
-	role   string
-	offers chan *offer
-	slots  chan struct{}
+	role      string
+	offers    chan *offer
+	slots     chan struct{}
+	roleSlots chan struct{}
 }
 
 // No tenant ID, destination or resource selector is accepted on the wire.
@@ -35,6 +36,7 @@ func enroll(tenants []tenant) (map[[32]byte]*member, error) {
 	ids := make(map[string]bool)
 	name := regexp.MustCompile("^[a-zA-Z0-9_-]{1,64}$")
 	members := make(map[[32]byte]*member)
+	centers, runners := make(chan struct{}, 128), make(chan struct{}, 160)
 	for _, t := range tenants {
 		if !name.MatchString(t.ID) || ids[t.ID] || len(t.Runners) == 0 || len(t.Runners) > 32 {
 			return nil, invalid
@@ -50,11 +52,11 @@ func enroll(tenants []tenant) (map[[32]byte]*member, error) {
 			if members[key] != nil {
 				return nil, invalid
 			}
-			role, capacity := runnerRole, 4
+			role, capacity, pool := runnerRole, 4, runners
 			if i == 0 {
-				role, capacity = centerRole, centerSlots
+				role, capacity, pool = centerRole, centerSlots, centers
 			}
-			members[key] = &member{role, offers, make(chan struct{}, capacity)}
+			members[key] = &member{role, offers, make(chan struct{}, capacity), pool}
 		}
 	}
 	return members, nil
@@ -92,6 +94,18 @@ func (b broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.Error(w, "busy", http.StatusTooManyRequests)
 		return
+	}
+	// Only a verified, enrolled peer on its assigned route can move from
+	// the handshake pool into the dedicated capacity for its role.
+	select {
+	case m.roleSlots <- struct{}{}:
+		defer func() { <-m.roleSlots }()
+	default:
+		http.Error(w, "busy", http.StatusTooManyRequests)
+		return
+	}
+	if release, ok := r.Context().Value(handshakeKey{}).(func()); ok {
+		release()
 	}
 	expiry := b.expires
 	for _, c := range chain {

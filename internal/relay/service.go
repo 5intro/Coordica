@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"sync"
 	"time"
 )
 
@@ -58,6 +57,7 @@ func serve(ctx context.Context, ln net.Listener, roots *x509.CertPool, leaf tls.
 		Certificates: []tls.Certificate{leaf}, SessionTicketsDisabled: true,
 	}
 	srv := &http.Server{
+		ConnContext:       handshakeContext,
 		Handler:           broker{ctx, members, leaf.Leaf.NotAfter},
 		ReadHeaderTimeout: 8 * time.Second, ReadTimeout: 12 * time.Second,
 		WriteTimeout: 25 * time.Second, MaxHeaderBytes: 8 << 10,
@@ -65,7 +65,7 @@ func serve(ctx context.Context, ln net.Listener, roots *x509.CertPool, leaf tls.
 		ErrorLog:    log.New(io.Discard, "", 0),
 	}
 	srv.SetKeepAlivesEnabled(false)
-	bounded := &boundedListener{ln, make(chan struct{}, 384)}
+	bounded := &boundedListener{Listener: ln}
 	stop := context.AfterFunc(ctx, func() { _ = srv.Close() })
 	defer stop()
 	err := srv.Serve(tls.NewListener(bounded, outer))
@@ -73,35 +73,4 @@ func serve(ctx context.Context, ln net.Listener, roots *x509.CertPool, leaf tls.
 		return nil
 	}
 	return errors.New("relay listener stopped unexpectedly")
-}
-
-// Count pre-auth TLS handshakes as well as already upgraded connections.
-type boundedListener struct {
-	net.Listener
-	slots chan struct{}
-}
-
-func (l *boundedListener) Accept() (net.Conn, error) {
-	for {
-		c, err := l.Listener.Accept()
-		if err != nil {
-			return nil, err
-		}
-		select {
-		case l.slots <- struct{}{}:
-			return &countedConn{c, sync.OnceFunc(func() { <-l.slots })}, nil
-		default:
-			_ = c.Close()
-		}
-	}
-}
-
-type countedConn struct {
-	net.Conn
-	release func()
-}
-
-func (c *countedConn) Close() error {
-	defer c.release()
-	return c.Conn.Close()
 }

@@ -1250,3 +1250,4 @@
 - 联验后补充 CLI 损坏登记、过期内层证书和增发时的已撤销证书回归。未部署公网、未调用真实模型、未验证实体 Windows 或 macOS 节点。可用 `go test -race ./internal/relay ./cmd/coordica-relay` 和 `go test -race -run '^TestRelayCLI' ./cmd/coordica` 复验本地传输与 CLI。
 - 参考 T3 Code（MIT）`66cc44d75b95b76933443b6864054a5354d52c27` 的 `apps/server/src/cloud/managedTunnelStartup.ts`、`infra/relay/src/environments/ManagedTunnelLimits.ts` 及同名测试，借鉴有界会合与重连，未引入云账户或托管控制面。
 - 参考 Orca ADE（MIT）`387ffc7012111f829e79d22b80f17fad5786cdc5` 的 `cloud/apps/relay-edge/src/splice-relay.ts`、`test/harness-mvp-object.ts` 与连接收尾测试，借鉴固定角色配对，不复用移动端令牌交换或消息重放。未移植参考代码。使用 `github.com/coder/websocket` 作为 WSS 传输，许可证随仓库保留。
+- 审查后将 TLS 握手与登记中的连接按来源及总量限流。通过双向 TLS、登记和角色校验后分别使用 Center 和 Runner 的通道额度。覆盖地址归一、额度回收、错误角色拒绝及两个角色互不占用保留名额，重跑中继和配对 CLI 竞态测试。
