@@ -111,10 +111,11 @@ scope_requested 与 blocked 是停止交接，不是成功完成。
 
 _DSH_WINDOWS = r"""
 Windows dsh Web 快速接入：
-解压后确认 C:\Coordica\coordica.exe 和 C:\Coordica\coordica.cordis.yml 存在。
-PowerShell：dsh web --patch C:\Coordica\coordica.cordis.yml
-安装在其他目录时，先修改 YAML 的 command 绝对路径。
-这份配置是可选 overlay，不会覆盖已有 dsh 配置。
+安装目录可以位于 C 盘或 D 盘，先在真实程序目录打开 PowerShell。
+执行 .\coordica.exe setup --client dsh --apply，使用结果给出的 overlay 绝对路径：
+dsh web --patch "<结果中的路径>\coordica.cordis.yml"
+包内 coordica.cordis.yml 是 C:\Coordica 的可选路径示例，其他安装目录请用自动生成的配置。
+私有数据与凭据请保存在当前用户可写、支持持久 ACL 的 NTFS 目录，不要修改整个盘的权限。
 """
 
 _DSH_UNIX = r"""
