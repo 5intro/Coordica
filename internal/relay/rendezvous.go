@@ -104,8 +104,8 @@ func (b broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "busy", http.StatusTooManyRequests)
 		return
 	}
-	if release, ok := r.Context().Value(handshakeKey{}).(func()); ok {
-		release()
+	if pending, ok := r.Context().Value(handshakeKey{}).(*countedConn); ok && !pending.release() {
+		return
 	}
 	expiry := b.expires
 	for _, c := range chain {

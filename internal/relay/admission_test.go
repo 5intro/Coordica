@@ -15,38 +15,59 @@ import (
 	"time"
 )
 
+func reservePipe(t *testing.T, l *boundedListener, ip netip.Addr) (*countedConn, net.Conn) {
+	t.Helper()
+	a, b := net.Pipe()
+	t.Cleanup(func() { a.Close(); b.Close() })
+	return l.reserve(ip, a), b
+}
+
 func TestHandshakePermitsAreBoundedAndReturned(t *testing.T) {
 	var l boundedListener
-	var releases []func()
+	fresh := netip.MustParseAddr("2001:db8::1")
+	enrolled, live := reservePipe(t, &l, fresh)
+	if !enrolled.release() {
+		t.Fatal("promotion failed")
+	}
+	var sockets []*countedConn
+	var oldest net.Conn
 	for i := range maxPending / maxPerSource {
 		ip := netip.MustParseAddr(fmt.Sprintf("192.0.2.%d", i+1))
 		for range maxPerSource {
-			release := l.reserve(ip)
-			if release == nil {
+			c, other := reservePipe(t, &l, ip)
+			if c == nil {
 				t.Fatal("another source lost its handshake allowance")
 			}
-			releases = append(releases, release)
+			if oldest == nil {
+				oldest = other
+			}
+			sockets = append(sockets, c)
 		}
-		if l.reserve(netip.AddrFrom16(ip.As16())) != nil {
+		if c, _ := reservePipe(t, &l, netip.AddrFrom16(ip.As16())); c != nil {
 			t.Fatal("mapped source exceeded its allowance")
 		}
 	}
-	if l.reserve(netip.MustParseAddr("2001:db8::1")) != nil {
-		t.Fatal("exceeded shared handshake pool")
+	c, _ := reservePipe(t, &l, fresh)
+	if c == nil || len(l.pending) != maxPending || sockets[0].release() || !c.release() {
+		t.Fatal("a full handshake pool must admit new sources without reviving a displaced socket")
 	}
-	for _, release := range releases {
-		release()
-		release()
+	if err := oldest.SetDeadline(time.Time{}); err == nil {
+		t.Fatal("displaced socket still open")
 	}
-	if l.pending != 0 || len(l.sources) != 0 {
+	check(t, live.SetDeadline(time.Time{}))
+	for _, pending := range sockets {
+		check(t, pending.Close())
+		pending.release()
+	}
+	if len(l.pending) != 0 || len(l.sources) != 0 {
 		t.Fatal("permits or source entries leaked")
 	}
 	for range maxPerSource {
-		if l.reserve(netip.MustParseAddr("2001:db8::1")) == nil {
+		if pending, _ := reservePipe(t, &l, fresh); pending == nil {
 			t.Fatal("IPv6 handshake denied")
 		}
 	}
-	if l.reserve(netip.MustParseAddr("2001:db8::2")) != nil {
+	if pending, _ := reservePipe(t, &l, netip.MustParseAddr("2001:db8::2")); pending != nil {
 		t.Fatal("IPv6 subnet exceeded its allowance")
 	}
 }
@@ -70,10 +91,7 @@ func TestEnrollmentPromotesOnlyToAssignedRole(t *testing.T) {
 	}
 	var l boundedListener
 	test := func(role string, want bool) {
-		release := l.reserve(netip.MustParseAddr("192.0.2.1"))
-		a, other := net.Pipe()
-		defer other.Close()
-		c := &countedConn{a, release}
+		c, _ := reservePipe(t, &l, netip.MustParseAddr("192.0.2.1"))
 		ctx, cancel := context.WithCancel(handshakeContext(t.Context(), tls.Server(c, &tls.Config{})))
 		cancel() // Do not wait for a matching peer.
 		req := httptest.NewRequestWithContext(ctx, http.MethodGet, route+role, nil)
@@ -81,11 +99,11 @@ func TestEnrollmentPromotesOnlyToAssignedRole(t *testing.T) {
 		req.Header.Set("Sec-WebSocket-Protocol", protocol)
 		req.TLS = &tls.ConnectionState{VerifiedChains: [][]*x509.Certificate{{leaf}}}
 		b.ServeHTTP(httptest.NewRecorder(), req)
-		if (l.pending == 0) != want {
+		if (len(l.pending) == 0) != want {
 			t.Fatalf("unexpected handshake release on %s", role)
 		}
 		check(t, c.Close())
-		if l.pending != 0 || len(runner.slots) != 0 || len(center.roleSlots) != cap(center.roleSlots) {
+		if len(l.pending) != 0 || len(runner.slots) != 0 || len(center.roleSlots) != cap(center.roleSlots) {
 			t.Fatal("slot ownership changed")
 		}
 	}

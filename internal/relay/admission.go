@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 )
 
@@ -13,7 +14,7 @@ import (
 type boundedListener struct {
 	net.Listener
 	mu      sync.Mutex
-	pending int
+	pending []*countedConn // oldest first, never includes promoted sockets
 	sources map[netip.Addr]int
 }
 
@@ -22,30 +23,60 @@ const (
 	maxPerSource = 16
 )
 
-func (l *boundedListener) reserve(ip netip.Addr) func() {
+func (l *boundedListener) reserve(ip netip.Addr, socket net.Conn) *countedConn {
 	ip = ip.Unmap()
 	if ip.Is6() {
 		ip = netip.PrefixFrom(ip, 64).Masked().Addr()
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !ip.IsValid() || l.pending >= maxPending || l.sources[ip] >= maxPerSource {
+	if !ip.IsValid() || l.sources[ip] >= maxPerSource {
+		l.mu.Unlock()
 		return nil
 	}
 	if l.sources == nil {
 		l.sources = make(map[netip.Addr]int)
 	}
-	l.pending++
-	l.sources[ip]++
-	return sync.OnceFunc(func() {
-		l.mu.Lock()
-		defer l.mu.Unlock()
-		l.pending--
-		l.sources[ip]--
-		if l.sources[ip] == 0 {
-			delete(l.sources, ip)
+	var displaced *countedConn
+	if len(l.pending) == maxPending {
+		// Fair admission: the oldest handshake of the most represented
+		// source yields to a less represented one, including a new source.
+		most := l.sources[ip]
+		for _, p := range l.pending {
+			if n := l.sources[p.ip]; n > most {
+				displaced, most = p, n
+			}
 		}
-	})
+		if displaced == nil {
+			l.mu.Unlock()
+			return nil
+		}
+		l.remove(displaced)
+	}
+	c := &countedConn{socket, l, ip}
+	l.pending = append(l.pending, c)
+	l.sources[ip]++
+	l.mu.Unlock()
+	if displaced != nil {
+		// A displaced socket can no longer promote, even if its final
+		// handshake bytes arrived while the new permit was being assigned.
+		_ = displaced.Conn.Close()
+	}
+	return c
+}
+
+// Called under l.mu. Promotion, displacement and Close race for a single
+// permit. Only the first removes it, so late closes cannot affect new peers.
+func (l *boundedListener) remove(c *countedConn) bool {
+	i := slices.Index(l.pending, c)
+	if i < 0 {
+		return false
+	}
+	l.pending = slices.Delete(l.pending, i, i+1)
+	l.sources[c.ip]--
+	if l.sources[c.ip] == 0 {
+		delete(l.sources, c.ip)
+	}
+	return true
 }
 
 func (l *boundedListener) Accept() (net.Conn, error) {
@@ -55,8 +86,8 @@ func (l *boundedListener) Accept() (net.Conn, error) {
 			return nil, err
 		}
 		if addr, ok := c.RemoteAddr().(*net.TCPAddr); ok {
-			if release := l.reserve(addr.AddrPort().Addr()); release != nil {
-				return &countedConn{c, release}, nil
+			if pending := l.reserve(addr.AddrPort().Addr(), c); pending != nil {
+				return pending, nil
 			}
 		}
 		_ = c.Close()
@@ -65,11 +96,18 @@ func (l *boundedListener) Accept() (net.Conn, error) {
 
 type countedConn struct {
 	net.Conn
-	release func()
+	pool *boundedListener
+	ip   netip.Addr
+}
+
+func (c *countedConn) release() bool {
+	c.pool.mu.Lock()
+	defer c.pool.mu.Unlock()
+	return c.pool.remove(c)
 }
 
 func (c *countedConn) Close() error {
-	defer c.release()
+	c.release()
 	return c.Conn.Close()
 }
 
@@ -77,5 +115,5 @@ type handshakeKey struct{}
 
 func handshakeContext(ctx context.Context, c net.Conn) context.Context {
 	// net/http needs the *tls.Conn unwrapped to populate Request.TLS.
-	return context.WithValue(ctx, handshakeKey{}, c.(*tls.Conn).NetConn().(*countedConn).release)
+	return context.WithValue(ctx, handshakeKey{}, c.(*tls.Conn).NetConn().(*countedConn))
 }
