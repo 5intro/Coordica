@@ -31,9 +31,19 @@ export const reasonLabel = (value: string) => ({
 export const categoryLabel = (value: string) => ({ smoke: '冒烟', regression: '回归', 'white-box': '白盒', 'black-box': '黑盒', e2e: '端到端', 'golden-journey': '黄金旅程', 'long-running': '长生命周期' }[value] ?? value);
 export const stageLabel = (value: string) => ({ merge: '合并检查', project: '项目验证', release: '发布回归' }[value] ?? value);
 export const roleLabel = (value: string) => ({ implement: '开发', review: '独立审查', repair: '修复', verification: '测试验证' }[value] ?? value);
-export function Status({ value }: { value: string }) {
+export function runStatus(state: string): string {
+  if (state === 'center_running') return '中心运行中';
+  if (state === 'ready') return '待执行';
+  if (state === 'lost') return '失联 · 未确认静止';
+  if (state === 'cancel_requested') return '停止未确认';
+  if (state === 'running') return '正在执行 · 已上报活动';
+  if (state === 'claimed_unconfirmed') return '已领取 · 执行待核对';
+  return stateLabel(state);
+}
+
+export function Status({ value, label = stateLabel(value) }: { value: string; label?: string }) {
   const tone = green.has(value) ? 'green' : active.has(value) ? 'active' : red.has(value) ? 'red' : warning.has(value) ? 'warning' : 'neutral';
-  return <span className={`status ${tone}`}>{stateLabels[value] ?? value}</span>;
+  return <span className={`status ${tone}`}>{label}</span>;
 }
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="empty"><h3>{title}</h3>{children && <p>{children}</p>}</div>;

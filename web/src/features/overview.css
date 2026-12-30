@@ -125,7 +125,10 @@
 .overview .overview-attention-row:hover, .overview .overview-run:hover, .overview .overview-queue-item:hover { background: var(--surface-soft); }
 .overview-attention-arrow { color: var(--muted); }
 
-.overview-hosts a { color: var(--primary); font-size: 12px; }
+.overview-more-runs summary { padding: 4px 0; width: fit-content; }
+.overview-more-runs[open] summary span:first-child,
+.overview-more-runs:not([open]) summary span:last-child { display: none; }
+.overview-more-runs summary, .overview-hosts a { color: var(--primary); font-size: 12px; }
 .overview-queue { padding-bottom: 8px; border-bottom: 1px solid var(--border); }
 .overview-queue h3, .overview-host h3 { font-size: 13px; margin: 0; }
 .overview .overview-queue-item, .overview .overview-run {

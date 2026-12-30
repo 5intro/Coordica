@@ -87,6 +87,29 @@ describe('management records', () => {
     expect(screen.getByText('没有匹配阻断')).toBeTruthy();
   });
 
+  it('distinguishes a claimed run from reported activity, local checks and unconfirmed stops', () => {
+    const navigate = vi.fn();
+    const runs = [
+      localRun,
+      { ...localRun, id: 'active', progress: {
+        state: 'activity_observed', checked_at: localRun.started_at,
+        observation: { sequence: 1, messages: 1, tool_started: 0, tool_completed: 0, plans: 0 },
+      } },
+      { ...localRun, id: 'stop', state: 'cancel_requested' },
+      { ...localRun, id: 'check', node_id: 'center', kind: 'verification', tool: 'program' },
+      { ...localRun, id: 'absent', node_id: 'missing', state: 'lost' },
+    ];
+    render(<Agents snapshot={{ ...snapshot, tasks: [localTask], runs }} client={client} refresh={refresh} navigate={navigate} />);
+    const directory = within(screen.getByRole('region', { name: '主机与 Agent' }));
+    fireEvent.click(directory.getByRole('button', { name: /已领取 · 执行待核对/ }));
+    expect(navigate).toHaveBeenCalledWith('runs', localRun.id);
+    fireEvent.click(directory.getByRole('button', { name: /正在执行 · 已上报活动/ }));
+    expect(navigate).toHaveBeenCalledWith('runs', 'active');
+    expect(directory.getByText('停止未确认')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /中心运行中/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /主机信息缺失.*失联 · 未确认静止/ })).toBeTruthy();
+  });
+
   it('uses dynamic tools and preserves lost work on revoked nodes with combined filters', () => {
     const navigate = vi.fn();
     render(<Agents snapshot={{ ...snapshot, nodes: [{ ...nodeSnapshot.node, revoked: true, capabilities: [{ ...nodeSnapshot.node.capabilities![0], tool: 'future-tool', available: false }] }, { ...nodeSnapshot.node, id: 'empty', name: '未报告节点', capabilities: [] }], runs: [{ ...localRun, tool: 'future-tool', state: 'lost' }] }} client={client} refresh={refresh} navigate={navigate} />);
