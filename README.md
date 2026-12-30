@@ -23,10 +23,11 @@
 
 | 我想做什么 | 从哪里开始 |
 | --- | --- |
-| 在本机看看工作台 | 从 [开发预览包](#validation-reference) 解压程序，按[本机预览](#2-快速启动本地控制台)启动 Center。查看首次启动界面无需模型账号。 |
+| 查看新版中心和分节点工作台 | 从 GitHub [构建当前源码](#build-reference)。已有安装请先读[升级前检查](#source-upgrade)。两种角色使用同一程序，工作台只提供本角色的入口。 |
+| 先试用已发布的旧版 | 从 [开发预览包](#validation-reference) 解压程序，按[本机预览](#2-快速启动本地控制台)启动 Center。旧版不含新版工作台，查看首次启动界面无需模型账号。 |
 | 作为队友接入已有中心 | 看[分节点入门](#runner-start)，在自己的电脑上配对 Runner、提交需求、查进度。无需另开 Center。 |
 | 在已获授权的团队试用中交付首单 | Owner 和队友都从[固定源码](#team-trial)构建，先用一个项目和一台指定 Runner 人工核查首个候选。跨机验收见[两个 Runner 的试用入门](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md)。 |
-| 体验主干的新界面或参与开发 | 按[构建指南](#build-reference)启动当前源码。主干桌面的「总览」可进待办，「设置」可找配对与工具，「文档」可查项目已确认约定及来源。原生会话、节点调度和持续项目文档的实施阶段见[路线图](https://github.com/5intro/Coordica/blob/main/ROADMAP.md)。 |
+| 了解当前开发进展 | 主干桌面的「总览」可进待办，「设置」可找配对与工具，「文档」可查项目已确认约定及来源。原生会话、节点调度和持续项目文档的实施阶段见[路线图](https://github.com/5intro/Coordica/blob/main/ROADMAP.md)。 |
 
 个人非商业使用免费。团队、公司或商业使用需要另获书面授权。参见[许可与第三方声明](#许可与下载)。
 
@@ -74,7 +75,7 @@
 
 下载包自带程序，不需要安装 Go 或 Node。准备好 Git、所需 Agent 官方 CLI 及其登录配置。已有安装请保留原数据目录、节点身份和配置；升级步骤见[运行维护](#operations-reference)。
 
-想使用主干源码中的功能，可按[构建指南](#build-reference)自行构建。主干与发布包即使显示相同版本号，内容也可能不同。
+想使用新版工作台，请按[从 GitHub 重建中心与分节点](#build-reference)构建。已有安装先看[升级前检查](#source-upgrade)。主干与发布包即使显示相同版本号，内容也可能不同。
 
 团队试用以指定的完整提交 SHA、目标平台和二进制 SHA-256 为准。在 Actions 中打开该提交的构建，查找对应平台的 `Verify build provenance and CLI` 步骤。主干 `push` 构建的 `commit` 是实际主干提交，PR 构建可能使用 GitHub 的测试合并提交。对收到的解包二进制，Windows 用 `Get-FileHash .\coordica.exe -Algorithm SHA256`，macOS 用 `shasum -a 256 ./coordica`，结果应与该次构建记录的 `sha256` 一致。内部试用的交接说明应指向指定制品与固定源码；通用开发版本号不足以确定下载对象。[CI 构建记录](https://github.com/5intro/Coordica/actions/workflows/ci.yml)
 
@@ -146,7 +147,9 @@ Windows PowerShell：
 
 #### 分节点入门
 
-先和 Owner 核对[安装版本](#1-选择版本与安装位置)。下面以当前主干、跨机 HTTPS 和前台命令为例。参加固定版试用请按[固定版手工配对](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md#固定版手工配对)操作。已通过 [MCP 接入](#network-reference)并启动的电脑可直接看第 3 步。
+**先核对两台电脑各自的程序。** 以下说明适用于[当前主干构建](#build-reference)的分节点工作台。[旧发布包 v0.2.5-dev](https://github.com/5intro/Coordica/releases/tag/v0.2.5-dev) 来自 `8313d7b5`，不含这里的新版 Dock。同样显示 `0.2.5-dev` 的两台电脑也可能运行不同界面。先按[安装说明](#1-选择版本与安装位置)核对各自的平台和程序摘要。装有 Go 时，可用 `go version -m ./coordica`（Windows 用 `go version -m .\coordica.exe`）查看 `vcs.revision`。若没有该字段或 `vcs.modified=true`，仅凭提交号无法确认构建内容。
+
+以下以跨机 HTTPS 和前台命令为例。参加固定版试用请按[固定版手工配对](https://github.com/5intro/Coordica/blob/main/examples/acceptance/TEAM-TRIAL.md#固定版手工配对)操作。已通过 [MCP 接入](#network-reference)并启动的电脑可直接看第 3 步。
 
 **1. 向 Owner 领取配对资料。** Owner 在「Agent 管理 → 配对节点 ＋」填写节点名称，点「生成配对码」，通过可信渠道向你发送中心的完整 HTTPS 地址、公共证书 `center.crt` 和一次性配对码。每台电脑单独配对。私钥和 `owner.token` 留在中心。
 
@@ -166,9 +169,11 @@ Windows PowerShell：
 ./coordica runner --data "<节点数据目录>"
 ```
 
-- **确认接入**　在「本机活动 → 工具能力与诊断」看工具探测结果。请 Owner 在「Agent 管理 → 工具能力与技术详情」核对同一节点 ID，并确认「最后上报」持续更新。
-- **提交需求**　点「提交需求」，填写「需求标题」和「原始需求与成功条件」，点「提交到中心」。在回执上点「复制需求 ID」，发给 Owner 在中心需求池核对。Owner 决定是否创建和批准任务。
-- **查进度**　刷新后在「提交需求 → 本机提交记录」找原回执。分到这台电脑的任务可在「本机活动 → 中心记录的本机执行」查看，展开「技术详情」取得 Run ID。其他电脑的进度、候选和检查结果请 Owner 从原任务核对。
+配对后，中心和分节点共用工作台布局。分节点底部的四个图标依次是「本机活动」「提交需求」「执行记录」「工具与诊断」。悬停可看名称，也可以在图标上按左右方向键选择、按回车打开。
+
+- **确认接入**　在「工具与诊断 → 本机节点」展开「节点 ID」，请 Owner 在「Agent 管理」核对同一 ID 和持续更新的「最后上报」。工具探测通过仍需核对登录和工作区权限。
+- **提交需求**　点首页「新需求」或底部「提交需求」，填写「需求标题」和「原始需求与成功条件」，点「提交到中心」。在回执上点「复制需求 ID」，发给 Owner 在中心需求池核对。Owner 决定是否创建和批准任务。
+- **查进度**　刷新后在「提交需求 → 本机提交记录」找原回执。「本机活动」显示本机近期工作，打开「执行记录」可查看全部，展开「技术详情」取得 Run ID。若显示「已领取 · 执行待核对」或「上次快照」，先核对原记录。其他电脑的进度、候选和检查结果请 Owner 从原任务查看。
 
 **页面打不开？** 未配对时没有网页向导。若提示找不到 `runner.json`，先核对 `--data` 是否指向原目录。若提示 `Runner console unavailable; execution continues`，执行进程仍可能在运行，勿重复启动。配对码过期、证书错误或中心离线见[接入排查](#network-reference)。
 
@@ -488,7 +493,14 @@ Coordica 不会修改仓库规则或跳过额外审批。暂停项目时只核�
 
 恢复后的项目保持暂停，旧节点撤销。重新配对、核对 Git 外部状态后再恢复工作。
 
-**升级。** 先备份，确认旧执行停止，再更新中心与 Runner 并使用匹配版本。保留既有数据目录与身份，按控制台提示重新确认因政策变化失效的基线和授权。源码更新不会自动更新服务，也不会重新批准旧任务。
+<a id="source-upgrade"></a>
+
+**升级前检查**
+
+1. Owner 暂停项目，确认在途任务、进程及待送回执已收尾。失联或缺停止回执时保留现场，先核对原 Run。用原版本创建一致备份，另行保护尚未交付的节点修改、原配置和凭据。
+2. 在独立目录[构建](#build-reference)并核对同一提交的中心和各台 Runner。确认新旧版本的数据和配置可兼容再切换。未确认兼容时只使用新目录预览，勿把新程序指向原数据库。
+3. 沿用原来的启动方式安全退出旧进程，保留旧程序和数据。先更新中心，再更新执行电脑。既有服务需核对其实际加载的程序路径，勿与前台进程并行启动或对原目录重新初始化、重新配对。
+4. 核对工作台、原项目、节点 ID、持续更新的最后上报及原运行记录。按提示处理失效的授权，Owner 确认后再恢复派发。若核对失败，保持暂停，不让旧程序直接读取已被新版本改写的数据。
 
 **权限。** 只授予实际需要的文件访问权限，不为减少弹窗授予全磁盘访问。Owner token、节点凭据、私钥与模型认证不应进入仓库、反馈附件或 Agent 提示词。
 
@@ -497,31 +509,51 @@ Coordica 不会修改仓库规则或跳过额外审批。暂停项目时只核�
 <a id="build-reference"></a>
 
 <details>
-<summary><strong>构建、测试与打包</strong></summary>
+<summary><strong>从 GitHub 重建中心与分节点、测试与打包</strong></summary>
 
-源码构建需要 Go 1.26+、Node 24、npm、Git；macOS/Linux 可运行：
+准备 Git、Go 1.26 或更新版本、Node.js 24 和 npm。每台电脑在独立目录构建自己的平台版本。Web 页面嵌在程序中，先构建前端，再编译 Go。只刷新浏览器或只拉取源码不会更新运行中的页面。
+
+**取得同一份源码**　从一个尚无 `Coordica-build` 子目录的位置开始，以下 Git 命令两端通用。任一步失败就停止。
 
 ```sh
-git clone https://github.com/5intro/Coordica.git
-cd Coordica
-make build
-./bin/coordica version
+git clone --branch main https://github.com/5intro/Coordica.git Coordica-build
+cd Coordica-build
+git rev-parse HEAD
 ```
 
-Windows PowerShell：
+Owner 记录完整提交 SHA。若另一台电脑输出的提交不同，在新克隆中执行 `git checkout --detach <Owner给出的完整SHA>`，再次核对 `git rev-parse HEAD`。参加[固定版内测](#team-trial)请使用该节指定的提交与步骤。
+
+**Windows x64 · PowerShell**
 
 ```powershell
-git clone https://github.com/5intro/Coordica.git
-cd Coordica
-npm --prefix web ci --include=dev
-npm --prefix web run build
-go build -trimpath -o bin/coordica.exe ./cmd/coordica
+npm.cmd --prefix web ci --include=dev
+if ($LASTEXITCODE -ne 0) { throw "npm ci failed" }
+npm.cmd --prefix web run build
+if ($LASTEXITCODE -ne 0) { throw "web build failed" }
+go build -buildvcs=true -trimpath -o bin/coordica.exe ./cmd/coordica
+if ($LASTEXITCODE -ne 0) { throw "go build failed" }
+go version -m .\bin\coordica.exe
+Get-FileHash .\bin\coordica.exe -Algorithm SHA256
 .\bin\coordica.exe version
 ```
 
-当前源码版本号为 `0.2.5-dev`。Node 只用于构建前端，不是运行下载包的依赖。
+**macOS Apple 芯片**
 
-源码构建后，可在仓库目录用 `./bin/coordica serve --data "$HOME/coordica-first-look"` 查看控制台；Windows 使用 `.\bin\coordica.exe`。目录、登录和退出方式见[快速启动本地控制台](#2-快速启动本地控制台)。
+```sh
+(
+  set -e
+  npm --prefix web ci --include=dev
+  npm --prefix web run build
+  go build -buildvcs=true -trimpath -o bin/coordica ./cmd/coordica
+  go version -m ./bin/coordica
+  shasum -a 256 ./bin/coordica
+  ./bin/coordica version
+)
+```
+
+Linux 可用同一流程，摘要命令换为 `sha256sum ./bin/coordica`。在 `go version -m` 的输出核对 `vcs.revision` 与选定的 SHA 一致、`vcs.modified=false` 以及 `GOOS` 和 `GOARCH`（Windows x64 为 `windows/amd64`，Apple 芯片为 `darwin/arm64`）。分别记录各机摘要，不要求不同平台二进制相同。
+
+**启动**　在仓库根目录先 `cd bin`。第一次预览中心看[本机预览](#2-快速启动本地控制台)，加入已有中心看[分节点入门](#runner-start)。已配对的前台 Runner 直接从第 3 步启动并沿用原节点目录。已有安装先按[升级前检查](#source-upgrade)核对。运行编译好的程序无需 Node.js。
 
 维护者可运行 `make test` 与 `make check`；测试还需要 Python 3.10+。协议生成使用 `make generate`。打包脚本 `scripts/package-release.py` 使用已有平台二进制生成分发包与校验文件，不负责构建或上传发布。
 

@@ -28,6 +28,7 @@ import { ConnectionSettings } from './features/ConnectionSettings';
 import { RunnerWorkspace } from './features/RunnerWorkspace';
 import { isSettingsPage, settingsSection, SettingsNavigation, WorkspaceDock } from './features/WorkspaceNavigation';
 import { DetailPanel } from './components/material/DetailPanel';
+import { WorkspaceShell } from './components/WorkspaceShell';
 import { Icon } from './components/material/icons';
 import { RequirementComposer } from './features/RequirementComposer';
 import { WorkspaceSearch } from './features/WorkspaceSearch';
@@ -89,51 +90,7 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
   const project = snapshot?.project;
   const runnerURL = localConsoleURL(connection.info?.runner_console_url);
   const section = settingsSection(focusId);
-  return <div className="workspace">
-    <a href="#main-content" className="skip-link" onClick={(event) => { event.preventDefault(); document.getElementById('main-content')?.focus(); }}>跳转到主要内容</a>
-    <div className="workspace-ambient" aria-hidden="true"/>
-    <header className="workspace-topbar"><button className="workspace-brand" aria-label="Coordica 项目概览" onClick={() => navigate('overview')}><span className="wordmark">Coordica<span className="wordmark-dot"/></span></button><div className="workspace-top-actions"><button className="workspace-search" aria-label="搜索工作台" onClick={() => setSearching(true)}><Icon name="search" size={17}/><kbd>⌘ K</kbd></button></div></header>
-    <div className="main-shell">
-      <main id="main-content" tabIndex={-1}>
-        {(error || loading) && <div className="workspace-status"><span>{error ? '中心连接异常' : loading ? '正在连接中心' : '中心已连接'} · {updatedAt ? time(updatedAt) : '等待快照'}</span></div>}
-        <Feedback notice={requirementNotice} error={error ? `${error}${snapshot ? ' 当前显示上次成功取得的状态。' : ''}` : ''} />
-        <div className={isSettingsPage(page) ? 'settings-layout' : undefined}>
-          <SettingsNavigation page={page} section={section} hasProject={Boolean(project)} navigate={navigate} />
-          <div className="workspace-page-content">
-            {page === 'connection' ? <ConnectionSettings client={client} {...connection} project={project} openPolicies={() => navigate('settings', 'policy')} />
-              : !snapshot ? <div className="panel connection-panel"><Empty title={loading ? '正在读取中心状态' : '尚未取得中心状态'}>{loading ? '仅显示服务端实际记录。' : '确认 owner token 与中心连接后重试。'}</Empty>{!loading && <div className="actions"><button className="primary" onClick={refresh}>重新连接</button><button className="secondary" onClick={logout}>更换凭据</button></div>}</div>
-                : !project && !['agents', 'automation', 'planning'].includes(page) ? <ProjectSetup client={client} refresh={refresh} />
-                  : <div className={`feature-page feature-${page}`}>
-                    {page === 'documents' && <ProjectDocuments snapshot={snapshot} client={client} snapshotStale={Boolean(error)} />}
-                    {page === 'initialization' && <ProjectInitialization snapshot={snapshot} client={client} refresh={refresh} snapshotStale={Boolean(error)} />}
-                    {page === 'planning' && <Planning snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
-                    {page === 'automation' && <Automation settings={snapshot.automation} nodes={snapshot.nodes ?? []} client={client} refresh={refresh} />}
-                    {page === 'overview' && <Overview snapshot={snapshot} snapshotStale={Boolean(error)} navigate={navigate}
-                      onNewRequirement={() => { setRequirementNotice(''); setComposer(true); }} />}
-                    {visited.has('requirements') && <div hidden={page !== 'requirements'}>
-                      <Requirements key={project?.id} projectID={project?.id}
-                        canPrepare={Boolean(project?.paused && !error && !snapshot.initialization?.approved_version && !snapshot.tasks?.length)}
-                        runs={snapshot.runs ?? []} nodes={snapshot.nodes ?? []} requirements={snapshot.requirements ?? []}
-                        tasks={snapshot.tasks ?? []} navigate={navigate} client={client} refresh={refresh} />
-                    </div>}
-                    {visited.has('tasks') && <div hidden={page !== 'tasks'}>
-                      <Tasks snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} />
-                    </div>}
-                    {visited.has('blocks') && <div hidden={page !== 'blocks'}><Blocks snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} /></div>}
-                    {page === 'agents' && <Agents snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} />}
-                    {page === 'runs' && <Runs snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
-                    {visited.has('candidates') && <div hidden={page !== 'candidates'}><Candidates snapshot={snapshot} client={client} refresh={refresh} /></div>}
-                    {visited.has('testing') && <div hidden={page !== 'testing'}><Testing snapshot={snapshot} client={client} refresh={refresh} centerPlatform={['darwin', 'linux', 'windows'].includes(connection.info?.platform ?? '') ? connection.info?.platform as 'darwin' | 'linux' | 'windows' : undefined} /></div>}
-                    {page === 'audit' && <AuditPage snapshot={snapshot} client={client} focusId={focusId}
-                      stale={Boolean(error)} refreshVersion={refreshVersion} />}
-                    {page === 'settings' && project && <Settings section={section} project={project} client={client} refresh={refresh} />}
-                  </div>}
-          </div>
-        </div>
-        <footer className="workbench-footer"><span>Coordica {SOURCE_VERSION}</span>{!error && !loading && <span>中心已连接 · {updatedAt ? time(updatedAt) : '等待快照'}</span>}<button className="text-button" onClick={() => { refresh(); connection.reload(); }} aria-label="刷新中心状态">刷新状态</button>{runnerURL && <a className="text-button" href={`${runnerURL}/`}>本机 Runner ↗</a>}<button className="text-button" onClick={logout}>断开工作台</button></footer>
-      </main>
-    </div>
-    <WorkspaceDock page={page} navigate={navigate} />
+  const overlays = <>
     {composer && <DetailPanel title="新需求" onClose={() => setComposer(false)}>
       <h2>新需求</h2>
       <RequirementComposer key={project?.id} projectID={project?.id} client={client} refresh={refresh} onSaved={importedID => {
@@ -143,5 +100,67 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
       }} />
     </DetailPanel>}
     {searching && snapshot && <WorkspaceSearch snapshot={snapshot} onClose={() => setSearching(false)} navigate={(page,id) => { setSearching(false); navigate(page,id); }}/>}
-  </div>;
+  </>;
+  return <WorkspaceShell homeLabel="Coordica 项目概览" onHome={() => navigate('overview')}
+    actions={<button className="workspace-search" aria-label="搜索工作台" onClick={() => setSearching(true)}><Icon name="search" size={17}/><kbd>⌘ K</kbd></button>}
+    dock={<WorkspaceDock page={page} navigate={navigate} />} overlays={overlays}
+    footer={<>
+      <span>Coordica {SOURCE_VERSION}</span>
+      {!error && !loading && <span>中心已连接 · {updatedAt ? time(updatedAt) : '等待快照'}</span>}
+      <button className="text-button" onClick={() => { refresh(); connection.reload(); }} aria-label="刷新中心状态">刷新状态</button>
+      {runnerURL && <a className="text-button" href={`${runnerURL}/`}>本机 Runner ↗</a>}
+      <button className="text-button" onClick={logout}>断开工作台</button>
+    </>}>
+    {(error || loading) && <div className="workspace-status">
+      <span>{error ? '中心连接异常' : loading ? '正在连接中心' : '中心已连接'} · {updatedAt ? time(updatedAt) : '等待快照'}</span>
+    </div>}
+    <Feedback notice={requirementNotice} error={error ? `${error}${snapshot ? ' 当前显示上次成功取得的状态。' : ''}` : ''} />
+    <div className={isSettingsPage(page) ? 'settings-layout' : undefined}>
+      <SettingsNavigation page={page} section={section} hasProject={Boolean(project)} navigate={navigate} />
+      <div className="workspace-page-content">
+        {page === 'connection' ? <ConnectionSettings client={client} {...connection} project={project} openPolicies={() => navigate('settings', 'policy')} />
+          : !snapshot ? <div className="panel connection-panel">
+            <Empty title={loading ? '正在读取中心状态' : '尚未取得中心状态'}>
+              {loading ? '仅显示服务端实际记录。' : '确认 owner token 与中心连接后重试。'}
+            </Empty>
+            {!loading && <div className="actions">
+              <button className="primary" onClick={refresh}>重新连接</button>
+              <button className="secondary" onClick={logout}>更换凭据</button>
+            </div>}
+          </div>
+            : !project && !['agents', 'automation', 'planning'].includes(page) ? <ProjectSetup client={client} refresh={refresh} />
+              : <div className={`feature-page feature-${page}`}>
+                {page === 'documents' && <ProjectDocuments snapshot={snapshot} client={client} snapshotStale={Boolean(error)} />}
+                {page === 'initialization' && <ProjectInitialization snapshot={snapshot} client={client} refresh={refresh} snapshotStale={Boolean(error)} />}
+                {page === 'planning' && <Planning snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
+                {page === 'automation' && <Automation settings={snapshot.automation} nodes={snapshot.nodes ?? []} client={client} refresh={refresh} />}
+                {page === 'overview' && <Overview snapshot={snapshot} snapshotStale={Boolean(error)} navigate={navigate}
+                  onNewRequirement={() => { setRequirementNotice(''); setComposer(true); }} />}
+                {visited.has('requirements') && <div hidden={page !== 'requirements'}>
+                  <Requirements key={project?.id} projectID={project?.id}
+                    canPrepare={Boolean(project?.paused && !error && !snapshot.initialization?.approved_version && !snapshot.tasks?.length)}
+                    runs={snapshot.runs ?? []} nodes={snapshot.nodes ?? []} requirements={snapshot.requirements ?? []}
+                    tasks={snapshot.tasks ?? []} navigate={navigate} client={client} refresh={refresh} />
+                </div>}
+                {visited.has('tasks') && <div hidden={page !== 'tasks'}>
+                  <Tasks snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} />
+                </div>}
+                {visited.has('blocks') && <div hidden={page !== 'blocks'}>
+                  <Blocks snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} />
+                </div>}
+                {page === 'agents' && <Agents snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} />}
+                {page === 'runs' && <Runs snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
+                {visited.has('candidates') && <div hidden={page !== 'candidates'}><Candidates snapshot={snapshot} client={client} refresh={refresh} /></div>}
+                {visited.has('testing') && <div hidden={page !== 'testing'}>
+                  <Testing snapshot={snapshot} client={client} refresh={refresh}
+                    centerPlatform={['darwin', 'linux', 'windows'].includes(connection.info?.platform ?? '')
+                      ? connection.info?.platform as 'darwin' | 'linux' | 'windows' : undefined} />
+                </div>}
+                {page === 'audit' && <AuditPage snapshot={snapshot} client={client} focusId={focusId}
+                  stale={Boolean(error)} refreshVersion={refreshVersion} />}
+                {page === 'settings' && project && <Settings section={section} project={project} client={client} refresh={refresh} />}
+              </div>}
+      </div>
+    </div>
+  </WorkspaceShell>;
 }
