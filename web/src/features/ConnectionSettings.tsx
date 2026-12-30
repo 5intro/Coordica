@@ -27,6 +27,7 @@ export function ConnectionSettings({ client, info, error, loading, reload, proje
   const pendingPairing = useRef<{ name: string; key: string } | undefined>(undefined);
   const expired = generated ? new Date(generated.expiresAt).getTime() <= now : false;
   const remoteURL = info ? remoteRunnerURL(info.runner_url) : undefined;
+  const relayed = info?.runner_transport === 'relay';
   const runnerURL = localConsoleURL(info?.runner_console_url);
 
   useEffect(() => {
@@ -38,7 +39,7 @@ export function ConnectionSettings({ client, info, error, loading, reload, proje
   async function copy(value: GeneratedConnection) {
     if (!navigator.clipboard?.writeText) throw new Error('浏览器无法自动复制，请在下面文本框中手动复制。');
     await navigator.clipboard.writeText(value.text);
-    setNotice('接入配置已复制。发给另一台电脑的 Agent 即可开始初始化。');
+    setNotice(relayed ? '接入配置已复制。请通过可信渠道交给持有本机中继配置的队友。' : '接入配置已复制。发给另一台电脑的 Agent 即可开始初始化。');
   }
 
   async function generate(event: FormEvent<HTMLFormElement>) {
@@ -85,7 +86,12 @@ export function ConnectionSettings({ client, info, error, loading, reload, proje
     <p>接入权限：Owner 在中心管理；节点凭据仅管理所属节点；有限对话凭据不获得任务执行、项目授权或 Owner 权限。远端 TLS 接入不等于 Owner 登录。</p><Feedback error={error} />
     {!info ? <section className="panel"><Empty title={loading ? '正在读取中心部署' : '尚未取得中心部署信息'}>中心部署信息需要当前 owner 凭据。</Empty></section> : <>
       <div className="settings-grid connection-settings">
-        <section className="panel policy-panel"><h2>为另一台电脑生成接入配置</h2><p>让那台电脑的 Agent 安装 MCP、写入公共 CA，并初始化自己的后台 Runner。</p>{!remoteURL && <p className="feedback error">当前没有可供其他电脑访问的 HTTPS Runner 入口。请在中心启动配置中设置真实局域网地址；回环地址和通配监听地址不能分享。</p>}
+        <section className="panel policy-panel"><h2>为另一台电脑生成接入配置</h2>
+          <p>{relayed ? '队友先单独取得本机专用的 runner.json。将下方配置私下交给队友保存为 invite.json，私钥始终留在各自电脑上。'
+            : '让那台电脑的 Agent 安装 MCP、写入公共 CA，并初始化自己的后台 Runner。'}</p>
+          {!remoteURL && <p className="feedback error">当前没有可供其他电脑访问的 HTTPS Runner 入口。请在中心启动配置中设置真实局域网地址；回环地址和通配监听地址不能分享。</p>}
+          {relayed && <><p>队友首次在新目录配对，成功后删除 invite.json。以后只需在原目录启动 Runner。</p>
+            <pre>coordica pair --relay-config runner.json --invite-file invite.json{'\n'}coordica runner</pre></>}
           <Feedback error={failure} notice={notice} />
           <form className="pairing-form" onSubmit={generate}><Field label="接入节点名称"><input required value={name} onChange={(event) => setName(event.target.value)} placeholder="例如 Windows-dsh" maxLength={200} /></Field><button className="primary" disabled={busy || loading || !!error || !remoteURL || !name.trim()}>{generated ? '重新生成并复制接入配置' : '生成并复制接入配置'}</button></form>
           <p className="muted">每份配置仅供一个节点使用一次；到期后请重新生成。配对码只保存在当前页面，刷新或离开页面后清除。</p>
@@ -95,10 +101,10 @@ export function ConnectionSettings({ client, info, error, loading, reload, proje
           <dt>运行版本</dt><dd><code>{info.version}</code></dd>
           <dt>中心工作台</dt><dd><code>{info.console_url}</code></dd>
           <dt>控制台监听</dt><dd><code>{info.console_listen}</code></dd>
-          <dt>Runner 入口</dt><dd><code>{info.runner_url || '未设置可分享地址'}</code></dd>
-          <dt>Runner 监听</dt><dd><code>{info.runner_listen}</code></dd>
+          <dt>{relayed ? '中心证书地址' : 'Runner 入口'}</dt><dd><code>{info.runner_url || '未设置可分享地址'}</code></dd>
+          <dt>Runner 监听</dt><dd>{relayed ? '中继模式 · 无入站监听' : <code>{info.runner_listen}</code>}</dd>
           <dt>中心数据目录</dt><dd><code>{info.data_dir}</code></dd>
-        </dl><p className="muted">中心工作台仅在此电脑访问。其他电脑通过 HTTPS Runner 入口接入。</p>{runnerURL && <><a className="secondary local-workspace-link" href={`${runnerURL}/`}>本机 Runner 默认入口 ↗</a><p className="muted">这是本机页面入口，是否已启动请以 Runner 实际状态为准。</p></>}</section>
+        </dl><p className="muted">中心工作台仅在此电脑访问。{relayed ? '中心和 Runner 均主动连接中继。连接状态请核对节点上报。' : '其他电脑通过 HTTPS Runner 入口接入。'}</p>{runnerURL && <><a className="secondary local-workspace-link" href={`${runnerURL}/`}>本机 Runner 默认入口 ↗</a><p className="muted">这是本机页面入口，是否已启动请以 Runner 实际状态为准。</p></>}</section>
         <section className="panel"><h2>中心公共证书</h2>{info.certificate_pem ? <><p>公共 CA 可以交给其他电脑，用于验证中心的 HTTPS 连接。</p><dl className="facts"><dt>证书 SHA-256（DER）</dt><dd><code>{info.certificate_sha256}</code></dd></dl><button className="secondary" onClick={downloadCertificate}>下载公共 CA</button><details className="certificate-details"><summary>查看公共证书 PEM</summary><pre>{info.certificate_pem}</pre></details></> : <p className="muted">当前没有公共 CA。远端接入需要中心提供有效的 HTTPS 证书。</p>}</section>
         <section className="panel policy-panel"><div className="subheading"><h2>当前有效项目设置</h2>{project && <button className="text-button" onClick={openPolicies}>管理政策与恢复 →</button>}</div>{project ? <><dl className="facts"><dt>项目</dt><dd>{project.name}</dd><dt>目标分支</dt><dd><code>{project.target_branch}</code></dd><dt>有效政策</dt><dd>v{project.policy_version} · {project.paused ? '已暂停' : '允许调度'}</dd><dt>受保护路径</dt><dd className="code-list">{(project.protected_paths ?? []).map((path) => <code key={path}>{path}</code>)}{!(project.protected_paths ?? []).length && '未设置路径'}</dd></dl><p>累计活动 {duration(project.used_seconds)} · 当前预留 {duration(project.reserved_seconds)}（统计，无项目总额度）</p><h3>最低检查</h3><div className="policy-checks">{(project.checks ?? []).map((check, index) => <div key={`${check.name}-${index}`}><strong>{check.name}</strong><code>{check.command} {(check.args ?? []).join(' ')}</code><small>超时 {check.timeout_seconds} 秒</small></div>)}</div></> : <p className="muted">中心尚未创建项目。可以先配对节点，再从项目概览完成项目设置。</p>}</section>
       </div>

@@ -1851,6 +1851,9 @@
         "runner_listen": {
           "type": "string"
         },
+        "runner_transport": {
+          "type": "string"
+        },
         "runner_url": {
           "type": "string"
         },

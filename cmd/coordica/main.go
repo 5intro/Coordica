@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -32,6 +31,7 @@ import (
 	"coordica/internal/gitops"
 	"coordica/internal/httpapi"
 	"coordica/internal/mcp"
+	"coordica/internal/relay"
 	"coordica/internal/runner"
 	"coordica/internal/store"
 	"coordica/web"
@@ -97,6 +97,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	leaderExecutables := executableFlags{}
 	f.Var(&leaderExecutables, "leader-tool-executable", "Trusted Leader tool=executable override (repeatable)")
 	addr := f.String("listen", "127.0.0.1:8080", "HTTP(S) listen address")
+	relayFile := relayConfigFlag(f)
 	console := f.String("console-listen", "127.0.0.1:8080", "Machine-local HTTP console address")
 	runnerURL := f.String("runner-url", "", "Advertised HTTPS Runner URL (required for wildcard listeners to produce remote setup instructions)")
 	runnerConsole := f.String("local-runner-console", "http://127.0.0.1:8081", "Local Runner viewer link (off hides it; does not start a Runner)")
@@ -109,11 +110,10 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	if e := f.Parse(args); e != nil {
 		return e
 	}
-	leader, e := newLeaderExecutor(*leaderExecutable, *leaderTools, leaderExecutables)
-	if e != nil {
-		return e
+	if f.NArg() != 0 {
+		return errors.New("serve takes flags only")
 	}
-	runnerAddr, consoleAddr, shared, e := centerAddresses(*addr, *console, *cert, *key)
+	leader, e := newLeaderExecutor(*leaderExecutable, *leaderTools, leaderExecutables)
 	if e != nil {
 		return e
 	}
@@ -125,14 +125,9 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	if e != nil {
 		return e
 	}
-	if e = centerhost.ValidateCredentialPaths(absolute, []string{*authFile, *githubTokenFile}, *cert, *key); e != nil {
+	route := centerRoute{runner: *addr, console: *console, advertised: *runnerURL, cert: *cert, key: *key}
+	if e = route.configure(f, *relayFile, absolute, []string{*authFile, *githubTokenFile}); e != nil {
 		return e
-	}
-	var tlsPair tls.Certificate
-	if *cert != "" {
-		if tlsPair, e = tls.LoadX509KeyPair(*cert, *key); e != nil {
-			return e
-		}
 	}
 	if e = os.MkdirAll(absolute, 0700); e != nil {
 		return e
@@ -142,6 +137,9 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		return fmt.Errorf("center directory already in use: %w", e)
 	}
 	defer release()
+	if e = route.loadTLS(absolute); e != nil {
+		return e
+	}
 	db, e := store.Open(filepath.Join(absolute, "coordica.db"))
 	if e != nil {
 		return e
@@ -193,6 +191,10 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		return e
 	}
 	privatePaths := []string{absolute}
+	if route.via != nil {
+		privatePaths = append(privatePaths, route.via.PrivatePaths()...)
+		privatePaths = append(privatePaths, route.key)
+	}
 	if *leaderTools != "" {
 		privatePaths = append(privatePaths, *leaderTools)
 	}
@@ -219,28 +221,31 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		api.Host = manager
 	}
 	var endpoints []centerEndpoint
-	runnerHandler := api.RunnerHandler()
-	if shared {
-		runnerHandler = api.Handler()
+	if route.via == nil {
+		handler := api.RunnerHandler()
+		if route.shared {
+			handler = api.Handler()
+		}
+		listen, err := net.Listen("tcp", route.runner)
+		if err != nil {
+			return err
+		}
+		defer listen.Close()
+		route.runner = listen.Addr().String()
+		endpoints = append(endpoints, centerEndpoint{server: consoleHTTPServer(handler), listener: listen, cert: *cert, key: *key})
 	}
-	listen, e := net.Listen("tcp", runnerAddr)
-	if e != nil {
-		return e
-	}
-	defer listen.Close()
-	endpoints = append(endpoints, centerEndpoint{server: consoleHTTPServer(runnerHandler), listener: listen, cert: *cert, key: *key})
-	if !shared {
-		local, err := net.Listen("tcp", consoleAddr)
+	if !route.shared {
+		local, err := net.Listen("tcp", route.console)
 		if err != nil {
 			return fmt.Errorf("console listen: %w", err)
 		}
 		defer local.Close()
 		endpoints = append(endpoints, centerEndpoint{server: consoleHTTPServer(api.AdminHandler()), listener: local})
-		consoleAddr = local.Addr().String()
+		route.console = local.Addr().String()
 	} else {
-		consoleAddr = listen.Addr().String()
+		route.console = route.runner
 	}
-	api.ConnectionInfo, e = centerConnectionInfo(listen.Addr().String(), consoleAddr, *runnerURL, absolute, tlsPair)
+	api.ConnectionInfo, e = centerConnectionInfo(route.runner, route.console, route.advertised, absolute, route.pair)
 	if e != nil {
 		return e
 	}
@@ -278,7 +283,14 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		}
 		return planning.Tick(ctx)
 	})
-	result := make(chan error, len(endpoints))
+	result := make(chan error, len(endpoints)+1)
+	if route.via != nil {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			result <- relay.ServeCenter(workerCtx, *route.via, route.serverTLS, api.RunnerHandler())
+		}()
+	}
 	for _, endpoint := range endpoints {
 		go func() {
 			if endpoint.cert != "" {
@@ -288,7 +300,8 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 			}
 		}()
 	}
-	slog.Info("center ready", "listen", listen.Addr(), "console", "http://"+consoleAddr, "owner_token_file", tokenPath, "version", version)
+	slog.Info("center ready", "listen", route.runner, "relay_configured", route.via != nil,
+		"console", "http://"+route.console, "owner_token_file", tokenPath, "version", version)
 	select {
 	case e = <-result:
 	case <-ctx.Done():
@@ -313,6 +326,8 @@ func pair(ctx context.Context, args []string) error {
 	dir := f.String("data", ".coordica-runner", "Runner directory")
 	center := f.String("center", "http://127.0.0.1:8080", "Center URL")
 	ca := f.String("ca", "", "Trusted center certificate")
+	relayFile := relayConfigFlag(f)
+	invitation := f.String("invite-file", "", "Owner relay invitation JSON file (- for stdin)")
 	codeFile := f.String("code-file", "", "File with one-time pairing code (or read stdin)")
 	name := f.String("name", "", "Node name")
 	capacity := f.Int("capacity", 2, "Parallel runs, 1 or 2")
@@ -326,9 +341,21 @@ func pair(ctx context.Context, args []string) error {
 	if e := f.Parse(args); e != nil {
 		return e
 	}
+	if f.NArg() != 0 {
+		return errors.New("pair takes flags only")
+	}
 	var raw []byte
+	var certPEM string
 	var e error
-	if *codeFile != "" {
+	if supplied(f, "invite-file") {
+		invite, err := readRelayInvitation(f, *relayFile, *invitation)
+		if err != nil {
+			return err
+		}
+		*center, *name, certPEM, raw = invite.CenterURL, invite.Name, invite.CertificatePEM, []byte(invite.Code)
+	} else if *relayFile != "" && *ca == "" {
+		return errors.New("relay pairing requires --invite-file or an explicit --ca for the inner Center")
+	} else if *codeFile != "" {
 		raw, e = os.ReadFile(*codeFile)
 	} else {
 		raw, e = io.ReadAll(io.LimitReader(os.Stdin, 4096))
@@ -374,7 +401,13 @@ func pair(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	r, e := runner.New(runner.Config{CenterURL: *center, DataDir: *dir, Name: *name, TLSCA: caPath, Capacity: *capacity, Executables: executables, Tools: tools})
+	cfg := runner.Config{DataDir: *dir, Name: *name, TLSCA: caPath, Capacity: *capacity, Executables: executables, Tools: tools}
+	if *relayFile == "" {
+		cfg.CenterURL = *center
+	} else {
+		cfg.Relay = &runner.RelayRoute{CenterURL: *center, ConfigFile: *relayFile, CertificatePEM: certPEM}
+	}
+	r, e := runner.New(cfg)
 	if e != nil {
 		return e
 	}
@@ -535,7 +568,7 @@ func serveMCP(ctx context.Context, args []string) error {
 	if e != nil {
 		return e
 	}
-	client, e := apiclient.New(cfg.CenterURL, cfg.Token, cfg.TLSCA)
+	client, e := cfg.NodeAPI()
 	if e != nil {
 		return e
 	}

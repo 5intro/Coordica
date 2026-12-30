@@ -13,6 +13,31 @@ function show(client: ApiClient, info = connectionInfo) {
 function fillNode() { fireEvent.change(screen.getByLabelText('接入节点名称'), { target: { value: 'Windows-dsh' } }); }
 
 describe('center connection settings', () => {
+  it('pairs via the pre-enrolled Runner relay configuration without sharing the Center route or suggesting direct bootstrap', async () => {
+    const clipboard = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { clipboard: { writeText: clipboard } });
+    const client = new ApiClient('private-owner-token');
+    const write = vi.spyOn(client, 'write').mockResolvedValue({ code: 'pair_once', expires_at: '2030-01-01T00:00:00Z' });
+    const info = { ...connectionInfo, runner_transport: 'relay', runner_url: 'https://center.invalid', runner_listen: '',
+      relay_key: 'private-relay-secret', relay_url: 'wss://private-relay.invalid' };
+    show(client, info);
+    expect(screen.getByText('中继模式 · 无入站监听')).toBeTruthy();
+    expect(screen.queryByText(/安装 MCP/)).toBeNull();
+    fillNode();
+    fireEvent.click(screen.getByRole('button', { name: '生成并复制接入配置' }));
+    await screen.findByRole('status');
+    expect(write).toHaveBeenCalledTimes(1);
+    const text = clipboard.mock.calls[0][0] as string;
+    expect(screen.getByText(/coordica pair --relay-config runner.json --invite-file invite.json/)).toBeTruthy();
+    expect(screen.getByText(/coordica runner/)).toBeTruthy();
+    expect(text).not.toMatch(/private-|initialize_runner|wss:/);
+    expect(JSON.parse(text)).toEqual({
+      version: info.version, center_url: info.runner_url, ca_certificate_pem: info.certificate_pem,
+      ca_sha256: info.certificate_sha256, pairing_code: 'pair_once', name: 'Windows-dsh',
+      expires_at: '2030-01-01T00:00:00Z', runner_transport: 'relay',
+    });
+  });
+
   it('creates one pairing and copies an initialization instruction without owner credentials or center paths', async () => {
     const clipboard = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText: clipboard } });

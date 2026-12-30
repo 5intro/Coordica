@@ -8,6 +8,7 @@ type ConnectionInfo struct {
 	APIVersion        string `json:"api_version"`
 	Version           string `json:"version"`
 	RunnerListen      string `json:"runner_listen"`
+	RunnerTransport   string `json:"runner_transport,omitempty"`
 	ConsoleListen     string `json:"console_listen"`
 	ConsoleURL        string `json:"console_url"`
 	RunnerURL         string `json:"runner_url"`
