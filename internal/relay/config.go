@@ -27,6 +27,7 @@ const (
 	maxFrame    = 32 << 10
 	lifetime    = 2 * time.Minute
 	centerSlots = 8
+	runnerSlots = 4
 )
 
 type inlinePEM struct {

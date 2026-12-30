@@ -43,9 +43,6 @@ func TestHandshakePermitsAreBoundedAndReturned(t *testing.T) {
 			}
 			sockets = append(sockets, c)
 		}
-		if c, _ := reservePipe(t, &l, netip.AddrFrom16(ip.As16())); c != nil {
-			t.Fatal("mapped source exceeded its allowance")
-		}
 	}
 	c, _ := reservePipe(t, &l, fresh)
 	if c == nil || len(l.pending) != maxPending || sockets[0].release() || !c.release() {
@@ -62,13 +59,38 @@ func TestHandshakePermitsAreBoundedAndReturned(t *testing.T) {
 	if len(l.pending) != 0 || len(l.sources) != 0 {
 		t.Fatal("permits or source entries leaked")
 	}
-	for range maxPerSource {
-		if pending, _ := reservePipe(t, &l, fresh); pending == nil {
-			t.Fatal("IPv6 handshake denied")
-		}
-	}
-	if pending, _ := reservePipe(t, &l, netip.MustParseAddr("2001:db8::2")); pending != nil {
-		t.Fatal("IPv6 subnet exceeded its allowance")
+}
+
+func TestSharedSourceCanRenewDespiteFullHandshakeAllowance(t *testing.T) {
+	for _, addresses := range [][2]string{
+		{"192.0.2.1", "::ffff:192.0.2.1"},
+		{"2001:db8::1", "2001:db8::2"},
+	} {
+		t.Run(addresses[0], func(t *testing.T) {
+			var l boundedListener
+			ip, other := netip.MustParseAddr(addresses[0]), netip.MustParseAddr(addresses[1])
+			enrolled, live := reservePipe(t, &l, ip)
+			if !enrolled.release() {
+				t.Fatal("enrollment failed")
+			}
+			active, negotiating := reservePipe(t, &l, ip)
+			_, err := noteHello(&tls.ClientHelloInfo{Conn: active})
+			check(t, err)
+			idle, dropped := reservePipe(t, &l, ip)
+			for i := 2; i < maxPerSource; i++ {
+				reservePipe(t, &l, ip)
+			}
+			fresh, _ := reservePipe(t, &l, other)
+			if fresh == nil || len(l.pending) != maxPerSource || len(l.sources) != 1 ||
+				idle.release() || dropped.SetDeadline(time.Time{}) == nil {
+				t.Fatal("shared source did not reclaim an idle handshake")
+			}
+			check(t, live.SetDeadline(time.Time{}))
+			check(t, negotiating.SetDeadline(time.Time{}))
+			if !fresh.release() || !active.release() {
+				t.Fatal("live handshakes failed to promote")
+			}
+		})
 	}
 }
 

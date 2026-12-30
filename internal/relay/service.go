@@ -54,7 +54,8 @@ func serve(ctx context.Context, ln net.Listener, roots *x509.CertPool, leaf tls.
 	outer := &tls.Config{
 		MinVersion: tls.VersionTLS13, NextProtos: []string{"http/1.1"},
 		ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots,
-		Certificates: []tls.Certificate{leaf}, SessionTicketsDisabled: true,
+		GetConfigForClient: noteHello,
+		Certificates:       []tls.Certificate{leaf}, SessionTicketsDisabled: true,
 	}
 	srv := &http.Server{
 		ConnContext:       handshakeContext,

@@ -19,8 +19,9 @@ type boundedListener struct {
 }
 
 const (
-	maxPending   = 96
-	maxPerSource = 16
+	maxPending = 96
+	// Two independent Center/Runner pairs may start simultaneously behind one NAT.
+	maxPerSource = 2 * (centerSlots + runnerSlots)
 )
 
 func (l *boundedListener) reserve(ip netip.Addr, socket net.Conn) *countedConn {
@@ -29,7 +30,7 @@ func (l *boundedListener) reserve(ip netip.Addr, socket net.Conn) *countedConn {
 		ip = netip.PrefixFrom(ip, 64).Masked().Addr()
 	}
 	l.mu.Lock()
-	if !ip.IsValid() || l.sources[ip] >= maxPerSource {
+	if !ip.IsValid() {
 		l.mu.Unlock()
 		return nil
 	}
@@ -37,22 +38,11 @@ func (l *boundedListener) reserve(ip netip.Addr, socket net.Conn) *countedConn {
 		l.sources = make(map[netip.Addr]int)
 	}
 	var displaced *countedConn
-	if len(l.pending) == maxPending {
-		// Fair admission: the oldest handshake of the most represented
-		// source yields to a less represented one, including a new source.
-		most := l.sources[ip]
-		for _, p := range l.pending {
-			if n := l.sources[p.ip]; n > most {
-				displaced, most = p, n
-			}
-		}
-		if displaced == nil {
-			l.mu.Unlock()
-			return nil
-		}
+	if l.sources[ip] == maxPerSource || len(l.pending) == maxPending {
+		displaced = l.victim(ip)
 		l.remove(displaced)
 	}
-	c := &countedConn{socket, l, ip}
+	c := &countedConn{Conn: socket, pool: l, ip: ip}
 	l.pending = append(l.pending, c)
 	l.sources[ip]++
 	l.mu.Unlock()
@@ -62,6 +52,36 @@ func (l *boundedListener) reserve(ip netip.Addr, socket net.Conn) *countedConn {
 		_ = displaced.Conn.Close()
 	}
 	return c
+}
+
+// With a full pool, a less represented source can take a slot from the
+// largest group. Otherwise a source at its limit rotates its own pending
+// sockets, so a shared NAT cannot permanently pin every slot. At equal
+// load prefer an idle socket over one that has started negotiating TLS.
+// Never consider enrolled channels. Called under l.mu on a nonempty pool.
+func (l *boundedListener) victim(ip netip.Addr) *countedConn {
+	var oldest *countedConn
+	share := l.sources[ip]
+	for _, p := range l.pending {
+		n := l.sources[p.ip]
+		if n < share || (n == l.sources[ip] && p.ip != ip) {
+			continue
+		}
+		if n > share || oldest == nil || (oldest.negotiating && !p.negotiating) {
+			oldest, share = p, n
+		}
+	}
+	return oldest
+}
+
+// A ClientHello is a scheduling hint only. mTLS and the registered leaf
+// still have to be verified before the broker can take an active slot.
+func noteHello(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+	c := hello.Conn.(*countedConn)
+	c.pool.mu.Lock()
+	c.negotiating = true
+	c.pool.mu.Unlock()
+	return nil, nil
 }
 
 // Called under l.mu. Promotion, displacement and Close race for a single
@@ -96,8 +116,9 @@ func (l *boundedListener) Accept() (net.Conn, error) {
 
 type countedConn struct {
 	net.Conn
-	pool *boundedListener
-	ip   netip.Addr
+	pool        *boundedListener
+	ip          netip.Addr
+	negotiating bool // guarded by pool.mu
 }
 
 func (c *countedConn) release() bool {

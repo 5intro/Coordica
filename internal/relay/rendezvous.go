@@ -52,7 +52,7 @@ func enroll(tenants []tenant) (map[[32]byte]*member, error) {
 			if members[key] != nil {
 				return nil, invalid
 			}
-			role, capacity, pool := runnerRole, 4, runners
+			role, capacity, pool := runnerRole, runnerSlots, runners
 			if i == 0 {
 				role, capacity, pool = centerRole, centerSlots, centers
 			}
