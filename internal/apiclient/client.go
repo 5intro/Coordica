@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -20,6 +21,7 @@ import (
 	"time"
 
 	"coordica/internal/domain"
+	"coordica/internal/relay"
 )
 
 const maxResponseBytes = 16 << 20
@@ -42,6 +44,54 @@ type Client struct {
 }
 
 func New(center, token, ca string) (*Client, error) {
+	var roots []byte
+	if ca != "" {
+		data, err := os.ReadFile(ca)
+		if err != nil {
+			return nil, err
+		}
+		if len(data) == 0 {
+			return nil, errors.New("invalid CA certificate")
+		}
+		roots = data
+	}
+	return newClient(center, token, roots, nil, false)
+}
+
+// NewRelayedRunner shares the same validated, fixed destination between the
+// node's local console and its streaming bundle/lease client. Neither dials the
+// inner HTTPS origin directly, even if the relay becomes unavailable.
+func NewRelayedRunner(center, token, configFile string, ca []byte, pinLeaf bool) (*Client, *http.Client, error) {
+	if len(ca) == 0 || configFile == "" {
+		return nil, nil, errors.New("relay requires both a Center CA and a Runner relay configuration")
+	}
+	cfg, err := relay.LoadClient(configFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	api, err := newClient(center, token, ca, &cfg, pinLeaf)
+	if err != nil {
+		return nil, nil, err
+	}
+	raw := *api.http
+	raw.Timeout = time.Minute
+	return api, &raw, nil
+}
+
+// CheckRelayCenterValidity rejects an out-of-date inner identity at startup
+// on both peers. The TLS handshake still verifies the presented chain and name.
+func CheckRelayCenterValidity(leaf *x509.Certificate) error {
+	now := time.Now()
+	if now.Before(leaf.NotBefore) {
+		return errors.New("relay Center TLS certificate is not yet valid; check the clock and certificate")
+	}
+	if !now.Before(leaf.NotAfter) {
+		return errors.New("relay Center TLS certificate has expired; check the clock and arrange certificate renewal")
+	}
+	return nil
+}
+
+func newClient(center, token string, ca []byte, via *relay.ClientConfig, pinLeaf bool) (*Client, error) {
 	u, e := url.Parse(center)
 	if e != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" && u.Path != "/" {
 		return nil, errors.New("invalid center URL")
@@ -55,22 +105,56 @@ func New(center, token, ca string) (*Client, error) {
 	base := strings.TrimRight(center, "/")
 	authority := sha256.New()
 	_, _ = io.WriteString(authority, base+"\x00")
-	if ca != "" {
-		b, e := os.ReadFile(ca)
-		if e != nil {
-			return nil, e
+	if len(ca) > 0 {
+		pool := x509.NewCertPool()
+		if via == nil {
+			if system, err := x509.SystemCertPool(); err == nil {
+				pool = system
+			}
 		}
-		pool, e := x509.SystemCertPool()
-		if e != nil {
-			pool = x509.NewCertPool()
-		}
-		if !pool.AppendCertsFromPEM(b) {
+		if !pool.AppendCertsFromPEM(ca) {
 			return nil, errors.New("invalid CA certificate")
 		}
 		cfg.RootCAs = pool
-		_, _ = authority.Write(b)
+		_, _ = authority.Write(ca)
 	}
-	h := &http.Client{Timeout: 90 * time.Second, Transport: &http.Transport{TLSClientConfig: cfg}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
+	var transport http.RoundTripper = &http.Transport{TLSClientConfig: cfg}
+	if via != nil {
+		if u.Scheme != "https" || u.ForceQuery || strings.Contains(center, "#") {
+			return nil, errors.New("relay requires a plain HTTPS Center origin")
+		}
+		cfg.MinVersion = tls.VersionTLS13
+		cfg.ServerName = u.Hostname()
+		if pinLeaf {
+			// An invitation names a specific Center leaf, even when that
+			// self-signed certificate could also sign other certificates.
+			block, rest := pem.Decode(ca)
+			if block == nil || block.Type != "CERTIFICATE" || len(bytes.TrimSpace(rest)) != 0 {
+				return nil, errors.New("invalid invited Center certificate")
+			}
+			leaf, err := x509.ParseCertificate(block.Bytes)
+			if err != nil {
+				return nil, errors.New("invalid invited Center certificate")
+			}
+			if err := CheckRelayCenterValidity(leaf); err != nil {
+				return nil, err
+			}
+			cfg.VerifyConnection = func(state tls.ConnectionState) error {
+				if len(state.PeerCertificates) == 0 || !bytes.Equal(state.PeerCertificates[0].Raw, block.Bytes) {
+					return errors.New("Center certificate does not match the invitation")
+				}
+				return nil
+			}
+		}
+		transport, e = via.RoundTripper(base, cfg)
+		if e != nil {
+			return nil, e
+		}
+	}
+	h := &http.Client{
+		Timeout: 90 * time.Second, Transport: transport,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") },
+	}
 	return &Client{base: base, token: strings.TrimSpace(token), scope: hex.EncodeToString(authority.Sum(nil)), http: h}, nil
 }
 

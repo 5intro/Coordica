@@ -1241,3 +1241,15 @@
 - 在 `web` 运行 `npm test -- src/features/RunnerWorkspace.test.tsx src/App.test.tsx`。编译版隔离 Linux Chromium 核对本机配对、切页、原回执、一次提交、领取、上报活动、完成静止记录和断线。第二组将中心与分节点放在独立网络空间中，经 HTTPS 配对和一次提交，刷新读回原 ID，未出现同机管理入口。执行使用本地替身，不含真人设备或模型服务。
 - 参考 T3 Code（MIT）`66cc44d75b95b76933443b6864054a5354d52c27` 的 `apps/web/src/components/` 下 `AppSidebarLayout.tsx`、`AppSidebarLayout.browser.test.tsx`、`Sidebar.logic.ts` 与 `Sidebar.logic.test.ts`，共用框架并区分过时状态，保留本机领取与执行证据的区别。
 - 参考 Orca ADE（MIT）`387ffc7012111f829e79d22b80f17fad5786cdc5` 的 `src/renderer/src/` 下 `app-shell/AppWorkspaceShell.tsx`、`app-shell/chrome/AppShellLeftColumn.tsx` 及同名测试、`components/app-rail/app-rail-navigation.ts` 和 `app-rail-navigation.activity.test.ts`，保留切页时的表单，按实际视图标出当前位置。不引入 Electron 导航或自动重配。未移植代码。
+
+### 分布式团队的出站中继
+
+- 单独的 `coordica-relay` 以 IP 或域名初始化，接入文件按角色独立交付。Center 和 Runner 都主动连接，沿用 Runner HTTPS、Owner 一次性配对、节点及 Run 回执。中继限定登记身份和通道，不指定目标，不转发管理控制台，不缓存业务消息。原直连和固定试用版不变。
+- 首版用于新建的前台实例。参考 [中继部署](../examples/relay/README.md)与[两端配对](../examples/acceptance/RELAY-CLIENTS.md)。在临时、相互隔离的两个 Linux 网络中由中继连接两端，未映射宿主端口。编译版 Chromium 首次生成接入配置、提需求各一次，重启两端后核对原节点、内层证书、新心跳及原需求。提交本身未创建任务。
+- 单文件接入的独立演练中，Owner 在 Chromium 生成邀请，Runner 提交需求，Owner 批准。样例项目、目标和草稿通过 Owner API 准备。本地合成工具执行期间停中继约 10 秒，断线时原进程仍在且无候选。重连后原 Run 续约，实施只领取一次，只有一份候选，两项检查通过。重启后新浏览器按原 ID 读回，未新增领取。
+- 联验后补充 CLI 损坏登记、过期内层证书和增发时的已撤销证书回归。未部署公网、未调用真实模型、未验证实体 Windows 或 macOS 节点。可用 `go test -race ./internal/relay ./cmd/coordica-relay` 和 `go test -race -run '^TestRelayCLI' ./cmd/coordica` 复验本地传输与 CLI。
+- 参考 T3 Code（MIT）`66cc44d75b95b76933443b6864054a5354d52c27` 的 `apps/server/src/cloud/managedTunnelStartup.ts`、`infra/relay/src/environments/ManagedTunnelLimits.ts` 及同名测试，借鉴有界会合与重连，未引入云账户或托管控制面。
+- 参考 Orca ADE（MIT）`387ffc7012111f829e79d22b80f17fad5786cdc5` 的 `cloud/apps/relay-edge/src/splice-relay.ts`、`test/harness-mvp-object.ts` 与连接收尾测试，借鉴固定角色配对，不复用移动端令牌交换或消息重放。未移植参考代码。使用 `github.com/coder/websocket` 作为 WSS 传输，许可证随仓库保留。
+- 审查后将 TLS 握手与登记中的连接按来源及总量限流。通过双向 TLS、登记和角色校验后分别使用 Center 和 Runner 的通道额度。覆盖地址归一、额度回收、错误角色拒绝及两个角色互不占用保留名额，重跑中继和配对 CLI 竞态测试。
+- 握手等待区达到上限时，向占用较少的来源让出机会，仅置换占用最多来源的最早待核验连接。内存连接回归核对新来源准入、已登记连接不受影响、被置换连接不能在迟到时转入活动区。此措施不替代公网基础设施的流量防护。
+- 共享出口的节点也能在来源限额已满时回收自己的待核验连接。优先保留开始 TLS 协商的连接，ClientHello 不授予权限。两对客户端同时启动时原 16 个待核验名额会先被两台 Center 各自的 8 条通道占满，按两组正常并发调整为 24 个，服务总量仍为 96。IPv4 共享出口、IPv6 同网段、池满准入和双组大响应定向竞态回归连续四次通过。

@@ -41,6 +41,10 @@ export function validateConnectionInfo(value: ConnectionInfo): ConnectionInfo {
     || value.certificate_pem.includes('PRIVATE KEY'))) {
     throw new ApiError('incompatible_response', '中心公共证书格式无效，已停止展示。');
   }
+  if (value.runner_transport !== undefined && (value.runner_transport !== 'relay' || value.runner_listen
+    || !value.certificate_pem || !value.certificate_sha256 || !remoteRunnerURL(value.runner_url))) {
+    throw new ApiError('incompatible_response', '无法确认 Runner 接入方式，请核对中心部署。');
+  }
   return value;
 }
 
@@ -48,6 +52,7 @@ export interface PairingReceipt { code: string; expires_at: string }
 export interface GeneratedConnection { text: string; expiresAt: string; name: string }
 
 export function connectionInstruction(info: ConnectionInfo, pairing: PairingReceipt, name: string): GeneratedConnection {
+  validateConnectionInfo(info);
   const center = remoteRunnerURL(info.runner_url);
   if (!center) throw new ApiError('invalid_connection', '请先为中心配置可供其他电脑访问的 HTTPS Runner 入口。');
   if (!pairing || typeof pairing.code !== 'string' || !pairing.code || typeof pairing.expires_at !== 'string'
@@ -58,6 +63,7 @@ export function connectionInstruction(info: ConnectionInfo, pairing: PairingRece
   // filesystem paths must never be part of a configuration sent elsewhere.
   const config = {
     version: info.version,
+    ...(info.runner_transport === 'relay' ? { runner_transport: 'relay' } : {}),
     center_url: center,
     ca_certificate_pem: info.certificate_pem,
     ca_sha256: info.certificate_sha256,
@@ -65,6 +71,9 @@ export function connectionInstruction(info: ConnectionInfo, pairing: PairingRece
     expires_at: pairing.expires_at,
     name,
   };
+  if (info.runner_transport === 'relay') {
+    return { text: JSON.stringify(config, null, 2), expiresAt: pairing.expires_at, name };
+  }
   const text = `请在当前电脑安装 Coordica 的 MCP，并初始化后台 Runner，加入这个中心的多 Agent 协作。
 项目地址：https://github.com/5intro/Coordica；使用与下面 version 一致、适合当前系统的发行包。已有安装时优先复用。
 

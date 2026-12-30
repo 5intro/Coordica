@@ -73,9 +73,18 @@ func centerConnectionInfo(runnerAddress, consoleAddress, advertised, dataDir str
 		APIVersion: domain.APIVersion, Version: version, ConsoleURL: "http://" + consoleAddress,
 		RunnerConsoleURL: "http://127.0.0.1:8081", RunnerListen: runnerAddress, ConsoleListen: consoleAddress, DataDir: dataDir,
 	}
-	host, _, err := net.SplitHostPort(runnerAddress)
-	if err != nil {
-		return info, err
+	var host string
+	var err error
+	if runnerAddress == "" {
+		info.RunnerTransport = "relay"
+		if advertised == "" || strings.ContainsAny(advertised, "#?%*") {
+			return info, errors.New("relay requires a fixed HTTPS --runner-url to identify the Center")
+		}
+	} else {
+		host, _, err = net.SplitHostPort(runnerAddress)
+		if err != nil {
+			return info, err
+		}
 	}
 	scheme := "http"
 	var leaf *x509.Certificate
@@ -84,6 +93,11 @@ func centerConnectionInfo(runnerAddress, consoleAddress, advertised, dataDir str
 		leaf, err = x509.ParseCertificate(pair.Certificate[0])
 		if err != nil {
 			return info, err
+		}
+		if info.RunnerTransport == "relay" {
+			if err := apiclient.CheckRelayCenterValidity(leaf); err != nil {
+				return info, err
+			}
 		}
 		fingerprint := sha256.Sum256(leaf.Raw)
 		info.CertificateSHA256 = hex.EncodeToString(fingerprint[:])
@@ -160,6 +174,9 @@ func runRunner(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	if cfg.Relay != nil && (*dshAssignment || *dshData != "") {
+		return errors.New("DSH loopback experiments are not available through a relay")
+	}
 	if err = runner.ValidateHTTPSProxy(cfg.HTTPSProxy); err != nil {
 		return err
 	}
@@ -209,10 +226,11 @@ func runRunner(ctx context.Context, args []string) error {
 		}
 	}
 	if address != "off" {
-		api, err := apiclient.New(cfg.CenterURL, cfg.Token, cfg.TLSCA)
+		api, err := r.ConsoleAPI()
 		if err != nil {
 			return err
 		}
+		defer api.CloseIdleConnections()
 		view := &nodeconsole.Server{API: api, UI: web.FS(), CenterURL: cfg.CenterURL}
 		if *dshData != "" {
 			view.DshResults, err = pairedDshResults(*dshData, cfg.NodeID, api)

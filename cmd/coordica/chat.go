@@ -47,6 +47,9 @@ func chatInit(ctx context.Context, args []string) error {
 		if e != nil {
 			return errors.New("cannot load paired Runner configuration")
 		}
+		if cfg.Relay != nil {
+			return errors.New("node chat credentials are not available through a relay")
+		}
 		opts.CenterURL = cfg.CenterURL
 		opts.TLSCA = cfg.TLSCA
 		opts.NodeID = cfg.NodeID

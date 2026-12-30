@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"coordica/internal/agent"
+	"coordica/internal/apiclient"
 	"coordica/internal/domain"
 	"coordica/internal/filelock"
 	"coordica/internal/gitops"
@@ -25,6 +26,7 @@ import (
 type Config struct {
 	HTTPSProxy    string             `json:"https_proxy,omitempty"`
 	CenterURL     string             `json:"center_url"`
+	Relay         *RelayRoute        `json:"relay,omitempty"`
 	DataDir       string             `json:"data_dir"`
 	Name          string             `json:"name"`
 	TLSCA         string             `json:"tls_ca"`
@@ -50,6 +52,7 @@ type Runner struct {
 	DSHFollowupExecution bool
 	config               Config
 	http                 *http.Client
+	relayAPI             *apiclient.Client
 	base                 *url.URL
 	git                  *gitops.Client
 	registry             *agent.Registry
@@ -120,7 +123,7 @@ func New(config Config) (*Runner, error) {
 	if err != nil {
 		return nil, err
 	}
-	client, base, err := newHTTPClient(config)
+	client, base, api, err := runnerClients(config)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +136,11 @@ func New(config Config) (*Runner, error) {
 	if err = localfile.Protect(filepath.Join(config.DataDir, "spool")); err != nil {
 		return nil, err
 	}
-	r := &Runner{config: config, http: client, base: base, git: gitops.New("git"), registry: registry, execute: registry.Execute, active: map[string]bool{}, lastLog: map[string]string{}}
+	r := &Runner{
+		config: config, http: client, base: base, relayAPI: api,
+		git: gitops.New("git"), registry: registry, execute: registry.Execute,
+		active: map[string]bool{}, lastLog: map[string]string{},
+	}
 	r.readReviewInput = r.reviewInput
 	return r, nil
 }
@@ -160,6 +167,11 @@ func (r *Runner) Register(ctx context.Context, code string) error {
 		return err
 	}
 	defer unlock()
+	// Only a readable direct registration can be replaced by another direct
+	// pairing. A read error leaves the prior node and its transport unknown.
+	if prior, err := Load(r.config.DataDir); !os.IsNotExist(err) && (err != nil || r.config.Relay != nil || prior.Relay != nil) {
+		return errors.New("Runner directory already has a registration or cannot be checked; use the original runner command or a new directory")
+	}
 	request := domain.RegisterRequest{Code: code, Name: r.config.Name, Platform: runtime.GOOS + "/" + runtime.GOARCH, Capacity: r.config.Capacity, Capabilities: r.capabilities(ctx)}
 	var response domain.RegisterResponse
 	if _, err = r.json(ctx, "POST", "/api/v1/runner/register", "", request, &response); err != nil {
@@ -169,6 +181,7 @@ func (r *Runner) Register(ctx context.Context, code string) error {
 		return errors.New("center returned incomplete node identity")
 	}
 	r.config.NodeID, r.config.Token = response.NodeID, response.Token
+	r.relayAPI = nil // Any API created before registration has no node token.
 	return writePrivateJSON(filepath.Join(r.config.DataDir, "runner.json"), r.config)
 }
 

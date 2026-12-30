@@ -13,11 +13,48 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"coordica/internal/apiclient"
 	"coordica/internal/domain"
 )
+
+// Store the inner origin only on the relay route. A direct-only or older
+// client reading the same registration must not send the token via LAN.
+type RelayRoute struct {
+	CenterURL      string `json:"center_url"`
+	ConfigFile     string `json:"config_file"`
+	CertificatePEM string `json:"certificate_pem,omitempty"`
+}
+
+func (config Config) relayClients() (*apiclient.Client, *http.Client, error) {
+	route := config.Relay
+	if config.CenterURL != "" || !filepath.IsAbs(route.ConfigFile) || (route.CertificatePEM == "") == (config.TLSCA == "") {
+		return nil, nil, errors.New("relay registration requires a single relay route and one fixed Center trust source")
+	}
+	ca := []byte(route.CertificatePEM)
+	if config.TLSCA != "" {
+		if !filepath.IsAbs(config.TLSCA) {
+			return nil, nil, errors.New("relay requires a fixed absolute Center CA path")
+		}
+		var err error
+		if ca, err = os.ReadFile(config.TLSCA); err != nil {
+			return nil, nil, err
+		}
+	}
+	return apiclient.NewRelayedRunner(route.CenterURL, config.Token, route.ConfigFile, ca, route.CertificatePEM != "")
+}
+
+// NodeAPI preserves the paired transport for local node operations.
+func (config Config) NodeAPI() (*apiclient.Client, error) {
+	if config.Relay != nil {
+		api, _, err := config.relayClients()
+		return api, err
+	}
+	return apiclient.New(config.CenterURL, config.Token, config.TLSCA)
+}
 
 type responseClock struct {
 	Server         time.Time
@@ -30,6 +67,28 @@ type apiError struct {
 
 func (e *apiError) Error() string {
 	return fmt.Sprintf("center returned HTTP %d (%s): %s", e.Status, e.Problem.Code, e.Problem.Message)
+}
+
+// ConsoleAPI reuses the relay identity loaded at Runner startup. Config.NodeAPI
+// remains available for the separate stdio process.
+func (r *Runner) ConsoleAPI() (*apiclient.Client, error) {
+	if r.relayAPI != nil {
+		return r.relayAPI, nil
+	}
+	return r.config.NodeAPI()
+}
+
+func runnerClients(config Config) (*http.Client, *url.URL, *apiclient.Client, error) {
+	if config.Relay != nil {
+		api, client, err := config.relayClients()
+		if err != nil {
+			return nil, nil, nil, err
+		}
+		u, err := url.Parse(config.Relay.CenterURL)
+		return client, u, api, err
+	}
+	client, u, err := newHTTPClient(config)
+	return client, u, nil, err
 }
 
 func newHTTPClient(config Config) (*http.Client, *url.URL, error) {

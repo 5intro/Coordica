@@ -37,5 +37,10 @@ describe('connection configuration boundaries', () => {
     expect(validateConnectionInfo(connectionInfo)).toBe(connectionInfo);
     expect(() => validateConnectionInfo({ ...connectionInfo, api_version: 'v2' })).toThrow('契约不兼容');
     expect(() => validateConnectionInfo({ ...connectionInfo, certificate_pem: '-----BEGIN PRIVATE KEY-----' })).toThrow('公共证书格式无效');
+    const route = { ...connectionInfo, runner_transport: 'relay', runner_listen: '' };
+    expect(validateConnectionInfo(route)).toBe(route);
+    for (const config of [{ runner_transport: 'other' }, { runner_listen: '127.0.0.1:8080' }, { certificate_pem: '' }, { certificate_sha256: '' }]) {
+      expect(() => validateConnectionInfo({ ...route, ...config })).toThrow('无法确认 Runner 接入方式');
+    }
   });
 });
