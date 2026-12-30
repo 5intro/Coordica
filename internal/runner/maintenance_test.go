@@ -96,3 +96,44 @@ func TestRunnerMaintenanceRequiresAllStopAndDeliveryEvidence(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRunnerMaintenanceRetiresExactClaimOnlyWithTerminalReceipt(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		status      int
+		want        bool
+	}{
+		{"sealed", `{"key":"pending","state":"sealed_no_assignment"}`, 200, true},
+		{"foreign", `{"key":"other","state":"sealed_no_assignment"}`, 200, false},
+		{"conflict", `{"code":"conflict","message":"already assigned"}`, 409, false},
+		{"old center", `{}`, 404, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.URL.Path != "/api/v1/runner/claim-retire" || req.Header.Get("Idempotency-Key") != "pending" {
+					t.Errorf("wrong original claim retirement %s", req.URL.Path)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.reply))
+			}))
+			defer server.Close()
+			r := testRunner(t, server)
+			path := filepath.Join(r.config.DataDir, "claim.json")
+			if err := writePrivateJSON(path, claimPending{Key: "pending"}); err != nil {
+				t.Fatal(err)
+			}
+			committed := false
+			req := maintenanceRequest{ctx: t.Context(), commit: func() error { committed = true; return nil }, result: make(chan error, 1)}
+			ok := r.decideMaintenance(req)
+			err := <-req.result
+			if ok != tc.want || committed != tc.want || (err == nil) != tc.want {
+				t.Fatalf("unsafe retirement result %v %v %v", ok, committed, err)
+			}
+			_, err = os.Stat(path)
+			if os.IsNotExist(err) != tc.want {
+				t.Fatal("incorrect claim receipt retention", err)
+			}
+		})
+	}
+}
