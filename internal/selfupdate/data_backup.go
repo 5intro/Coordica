@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"coordica/internal/localfile"
@@ -64,6 +65,7 @@ func backupStoppedData(ctx context.Context, data string) (string, error) {
 	}
 	m := dataBackupManifest{Version: 1, CreatedAt: time.Now().UTC()}
 	var total int64
+	seen := map[string]bool{}
 	err = filepath.WalkDir(data, func(path string, entry fs.DirEntry, e error) error {
 		if e != nil {
 			return e
@@ -83,6 +85,11 @@ func backupStoppedData(ctx context.Context, data string) (string, error) {
 			return e
 		}
 		record := backupEntry{Path: filepath.ToSlash(rel), Mode: info.Mode()}
+		name := strings.ToLower(record.Path)
+		if seen[name] {
+			return errors.New("data backup has ambiguous file names")
+		}
+		seen[name] = true
 		if info.IsDir() {
 			if rel != "." {
 				if e = os.Mkdir(filepath.Join(payload, rel), 0700); e != nil {
@@ -108,11 +115,16 @@ func backupStoppedData(ctx context.Context, data string) (string, error) {
 	if err = ctx.Err(); err != nil {
 		return "", err
 	}
+	raw, err := json.Marshal(m)
+	if err != nil || len(raw) > maxBackupManifest {
+		return "", errors.New("backup manifest exceeds size budget")
+	}
 	f, err := os.OpenFile(filepath.Join(stage, "manifest.json"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return "", err
 	}
-	err = errors.Join(json.NewEncoder(f).Encode(m), f.Sync(), f.Close())
+	_, err = f.Write(raw)
+	err = errors.Join(err, f.Sync(), f.Close())
 	if err != nil {
 		return "", err
 	}

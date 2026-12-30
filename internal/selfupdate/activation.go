@@ -23,7 +23,8 @@ type ActivationResult struct {
 // acquired the installation maintenance lock, established process shutdown,
 // validated candidate build provenance and saved a recoverable data backup.
 // Neither the HTTP handler nor Stage calls it directly. probe must report
-// whether an attempted launch is confirmed stopped if it returns an error.
+// whether an attempted launch is confirmed stopped and its data safe to
+// roll back if it returns an error.
 func replaceStopped(target, candidate, expectedOldSHA string, a Artifact, probe func() (stopped bool, err error)) (ActivationResult, error) {
 	var result ActivationResult
 	if !filepath.IsAbs(target) || !filepath.IsAbs(candidate) || target == candidate || probe == nil || !digestRE.MatchString(expectedOldSHA) {
@@ -69,7 +70,7 @@ func replaceStopped(target, candidate, expectedOldSHA string, a Artifact, probe 
 	}
 	if !stopped {
 		result.State = "rollback_blocked"
-		return result, fmt.Errorf("new process stop not confirmed; keep binary backup: %w", err)
+		return result, fmt.Errorf("new process stop or safe data rollback not confirmed; keep binary backup: %w", err)
 	}
 	return result, rollbackStopped(target, backup, expectedOldSHA, oldInfo.Mode().Perm(), &result, err)
 }
