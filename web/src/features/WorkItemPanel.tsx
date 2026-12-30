@@ -5,7 +5,7 @@ import { duration, reasonLabel, roleLabel, Status, time } from '../components/ui
 import { DetailPanel } from '../components/material/DetailPanel';
 import { Glass } from '../components/material/Glass';
 import { blockRecords } from './management';
-import { taskDisplayState } from './taskState';
+import { runDetailState, taskDisplayState } from './taskState';
 import { recordedNodeName, TaskPreviewNodes } from './TaskPreviewNodes';
 
 export type WorkTarget = { page: Page; id: string };
@@ -33,12 +33,14 @@ export function WorkItemPanel({ snapshot, snapshotStale = false, target, onClose
     task.requirement_ids?.forEach((id) => { const item = snapshot.requirements?.find((r) => r.id === id); if (item) related.push({ page: 'requirements', id, title: item.title }); });
     if (target.page !== 'tasks') addTask(task.id);
     else { task.dependencies?.forEach(addTask); if (task.current_candidate_id) { const c = snapshot.candidates?.find((r) => r.id === task.current_candidate_id); if (c) related.push({ page: 'candidates', id: c.id, title: '当前审查候选', state: c.state }); } }
-    snapshot.runs?.filter((r) => r.task_id === task.id && r.id !== run?.id).slice(-3).reverse().forEach((r) => related.push({ page: 'runs', id: r.id, title: `${r.tool} · ${roleLabel(r.kind)}`, state: r.state }));
+    snapshot.runs?.filter((r) => r.task_id === task.id && r.id !== run?.id).slice(-3).reverse().forEach((r) => {
+      related.push({ page: 'runs', id: r.id, title: `${r.tool} · ${roleLabel(r.kind)}`, state: runDetailState(r) });
+    });
   }
   const objectIds = new Set([target.id, task?.id, run?.id, candidate?.id, block?.decision?.id]);
   const events = (snapshot.events ?? []).filter((e) => objectIds.has(e.object_id)).slice(-10).reverse();
   const label = ({ requirements: '需求池', tasks: '任务池', candidates: '审查池', blocks: '阻断池', runs: '运行记录' } as Partial<Record<Page, string>>)[target.page] ?? '工作详情';
-  const status = run?.state ?? candidate?.state ?? (target.page === 'tasks' && task ? taskDisplayState(task, snapshot.runs ?? []) : undefined);
+  const status = run ? runDetailState(run) : candidate?.state ?? (target.page === 'tasks' && task ? taskDisplayState(task, snapshot.runs ?? []) : undefined);
   const source = block?.decision ? { page: 'blocks' as Page, id: block.decision.id } : block ? { page: block.page, id: block.target } : target;
   return <DetailPanel title={title} onClose={onClose} back={back}>
     <p className="inspection-pool">{label}</p>{status && <Status value={status}/>}<h2>{title}</h2>

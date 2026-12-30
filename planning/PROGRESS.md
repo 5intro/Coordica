@@ -1225,3 +1225,12 @@
 - 可在 `web` 下运行 `npm test -- src/features/Overview.test.tsx src/features/OverviewHighlights.test.tsx src/features/MaterialWorkbench.test.tsx`。隔离 Chromium 复验用临时 Center 的空项目和草稿，再用合成快照对照两台登记节点、中心执行、未匹配的运行及刷新失败与恢复。未连接实际团队设备或模型。
 - 对照 T3 Code（MIT）`66cc44d75b95b76933443b6864054a5354d52c27` 的 `apps/web/src/components/Sidebar.logic.ts`、`Sidebar.logic.test.ts`，保留优先处理人工请求的层级，不把排队等同于运行。
 - 对照 Orca ADE（MIT）`387ffc7012111f829e79d22b80f17fad5786cdc5` 下 `src/renderer/src/components/` 的 `dashboard/board/agent-board-projection.ts`、`dashboard-popout/snapshot/dashboard-agent-status-patch.ts` 和 `tab-bar/terminal-tabs/use-terminal-tab-activity.performance.test.ts`。采用精确标识关联活动，沿用本项目的待核对语义和四池导航，不移植终端看板或推断主机空闲。
+
+### 首页按主机查看其余活动
+
+基线 `7caad056b4fd261b4abcc7d4889fdb2b037ed7d8`。在 Agent 管理筛选 Windows，回到首页点击 Mac 的第三项入口会回到 Windows 筛选。编译版 Chromium 在 1440×900 和 1920×1080 均复现。仅领取的记录在 Agent 管理也误显为运行中。
+
+- 首页按节点就地展开两项以外的活动，沿用原 Run 详情和管理页筛选。Agent 管理与首页共用活动上报判断，运行预览及关联项沿用运行详情的证据规则。不改快照、调度或权限。
+- 在 `web` 运行 `npm test -- src/features/Overview.test.tsx src/features/Management.test.tsx`。隔离 Chromium 用合成快照检查两个登记节点、Center、本机未上报活动、停止未确认和失联。键盘可定位 Mac 第三条原 Run，返回管理页仍是 Windows 筛选，导航没有写请求。未连真实设备或模型。
+- 参考 T3 Code（MIT）`66cc44d75b95b76933443b6864054a5354d52c27` 的 `apps/web/src/components/Sidebar.tsx`、`Sidebar.logic.ts` 和 `Sidebar.logic.test.ts`，借鉴按组展开，不引入会话导航或把排队当作执行。
+- 参考 Orca ADE（MIT）`387ffc7012111f829e79d22b80f17fad5786cdc5` 的 `src/renderer/src/components/` 下 `dashboard/board/agent-board-projection.ts`、`dashboard-popout/snapshot/dashboard-agent-status-patch.ts` 与 `tab-bar/terminal-tabs/use-terminal-tab-activity.performance.test.ts`，用稳定身份区分同名活动，不从终端文本推断状态。未移植代码。

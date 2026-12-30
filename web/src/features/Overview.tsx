@@ -1,6 +1,6 @@
 import { LeaderEntry } from './leader/LeaderEntry';
 import { requirementTasks } from './requirementState';
-import { duration, reasonLabel, roleLabel, stateLabel, Status } from '../components/ui';
+import { duration, reasonLabel, roleLabel, runStatus, stateLabel, Status } from '../components/ui';
 import { useState, type ReactNode } from 'react';
 import { PoolRow } from '../components/material/PoolRow';
 import { Glass } from '../components/material/Glass';
@@ -12,7 +12,7 @@ import type { Page } from '../App';
 import { ProjectBrief } from './OverviewHighlights';
 import { blockRecords, currentWork, protectedCandidate } from './management';
 import './overview.css';
-import { awaitingFirstClaimInSnapshot, currentTaskRun, firstClaimLabel, observedRunState, taskExecutionState, terminalTask } from './taskState';
+import { activityState, awaitingFirstClaimInSnapshot, currentTaskRun, firstClaimLabel, taskExecutionState, terminalTask } from './taskState';
 
 type Entry = { id: string; title: string; detail: string; status: ReactNode; page: Page; target: string };
 const candidateLabels: Record<string, string> = {
@@ -53,21 +53,6 @@ function requirementStatus(current: Task[], states: ReadonlyMap<string, string>)
   if (values.has('claimed_unconfirmed')) return '本版已领取 · 执行待核对';
   if (values.has('execution_unknown')) return '本版执行待核对';
   return '本版有任务';
-}
-
-function activityState(run: Run): string {
-  // The Center records its own checks without a Runner claim or progress report.
-  return run.node_id === 'center' && run.state === 'running' ? 'center_running' : observedRunState(run);
-}
-
-function runStatus(state: string): string {
-  if (state === 'center_running') return '中心运行中';
-  if (state === 'ready') return '待执行';
-  if (state === 'lost') return '失联 · 未确认静止';
-  if (state === 'cancel_requested') return '停止未确认';
-  if (state === 'running') return '正在执行 · 已上报活动';
-  if (state === 'claimed_unconfirmed') return '已领取 · 执行待核对';
-  return stateLabel(state);
 }
 
 function taskRowDetail(task: Task, snapshot: Snapshot, snapshotStale: boolean, run?: Run): string {
@@ -189,6 +174,15 @@ export function Overview({ snapshot, snapshotStale = false, navigate, onNewRequi
   function link(page: Page, label: string, id?: string) {
     return <a href={`#${page}${id ? `?id=${encodeURIComponent(id)}` : ''}`} onClick={(event) => { event.preventDefault(); navigate(page, id); }}>{label}</a>;
   }
+  function runRow(run: Run) {
+    return <li key={run.id}>
+      <button className="overview-run" onClick={() => inspect('runs', run.id)}>
+        <strong>{taskTitle(run.task_id)}</strong>
+        <span><small>{run.tool} · {roleLabel(run.kind)} · {duration(run.elapsed_seconds)}</small>
+          <span>{snapshotStale ? '运行状态待核对' : runStatus(activityState(run))}</span></span>
+      </button>
+    </li>;
+  }
   function row(entry: Entry) {
     return <li key={entry.id}><Glass className="work-card" radius={14}><button className="overview-row" onClick={() => inspect(entry.page, entry.target)}><strong>{entry.title}</strong><span className="overview-row-meta"><span className="overview-state">{entry.status}</span><small>{entry.detail}</small></span></button></Glass></li>;
   }
@@ -264,14 +258,11 @@ export function Overview({ snapshot, snapshotStale = false, navigate, onNewRequi
                 {node && !node.revoked && node.capacity > 0 && <small>配置并发 {node.capacity}</small>}
                 {node?.revoked ? <span>已撤销</span> : !work.length && <span>{snapshotStale ? '运行状态待核对' : '无活动运行记录'}</span>}
               </div>
-              {work.length ? <ul>{work.slice(0, 2).map((run) => <li key={run.id}>
-                <button className="overview-run" onClick={() => inspect('runs', run.id)}>
-                  <strong>{taskTitle(run.task_id)}</strong>
-                  <span><small>{run.tool} · {roleLabel(run.kind)} · {duration(run.elapsed_seconds)}</small>
-                    <span>{snapshotStale ? '运行状态待核对' : runStatus(activityState(run))}</span></span>
-                </button>
-              </li>)}</ul> : node?.revoked && <p className="overview-empty">暂无运行实例</p>}
-              {work.length > 2 && link('agents', `查看其余 ${work.length - 2} 项活动`)}
+              {work.length ? <ul>{work.slice(0, 2).map(runRow)}</ul> : node?.revoked && <p className="overview-empty">暂无运行实例</p>}
+              {work.length > 2 && <details className="overview-more-runs">
+                <summary><span>查看其余 {work.length - 2} 项活动</span><span>收起其余活动</span></summary>
+                <ul>{work.slice(2).map(runRow)}</ul>
+              </details>}
             </section>;
           })}</div> : <p className="overview-empty">{snapshotStale ? '运行状态待核对' : '尚无主机或运行记录'}</p>}
         </aside>

@@ -1,8 +1,9 @@
+import { activityState } from './taskState';
 import { useRouteField } from '../hooks/useRouteField';
 import type { Snapshot } from '../api.generated';
 import type { Page } from '../App';
 import { ApiClient } from '../api/client';
-import { Empty, SectionTitle, Status, roleLabel, platformLabel, duration, time } from '../components/ui';
+import { Empty, SectionTitle, Status, runStatus, roleLabel, platformLabel, duration, time } from '../components/ui';
 import { NodeManagement, RevokeNode } from './NodeManagement';
 import { NodeConfigure } from './NodeConfigure';
 import { AgentSettings } from './AgentSettings';
@@ -29,12 +30,24 @@ export function Agents({ snapshot, client, refresh, navigate }: { snapshot: Snap
     <div className={`agent-layout ${selection ? 'has-selection' : ''}`}><section className="panel agent-directory" aria-label="主机与 Agent">{shown.length ? <div className="table-scroll"><table className="agent-directory-table"><thead><tr><th>主机</th><th>Agent</th><th>接到的任务</th></tr></thead><tbody>{nodes.flatMap((node) => shown.filter((row) => row.node.id === node.id).map(({ capability, toolId }, index, hostRows) => <tr key={`${node.id}/${toolId}`}>
       {index === 0 && <td rowSpan={hostRows.length} className="agent-host-cell"><strong>{node.name}</strong><small>{platformLabel(node.platform)}</small><small>节点活动 {live.filter((r) => r.node_id === node.id).length} / 容量 {node.capacity}</small><small>最后上报 {time(node.last_seen)}</small></td>}
       <td><button className="agent-pick" aria-pressed={selection?.node.id === node.id && selection?.toolId === toolId} onClick={() => setSelected(`${node.id}/${toolId}`)}><strong>{toolId || (node.capabilities?.length ? '未发现已安装工具' : '未报告工具')}</strong><span>{state(node, capability, toolId)}</span></button></td>
-      <td className="agent-work-cell">{work(node.id, toolId).length ? work(node.id, toolId).map((run) => <button key={run.id} className="agent-work" onClick={() => navigate('runs', run.id)}><strong>{snapshot.tasks?.find((t) => t.id === run.task_id)?.title ?? '未命名任务'}</strong><small>{roleLabel(run.kind)} · {run.state === 'lost' ? '失联 · 未确认静止' : <Status value={run.state}/>} · {duration(run.elapsed_seconds)}</small>{(run.model || run.reasoning_effort) && <small>{run.model} {run.reasoning_effort}</small>}</button>) : <span className="muted">暂无活动任务</span>}</td>
+      <td className="agent-work-cell">{work(node.id, toolId).length ? work(node.id, toolId).map((run) => {
+        const status = activityState(run);
+        return <button key={run.id} className="agent-work" onClick={() => navigate('runs', run.id)}>
+          <strong>{snapshot.tasks?.find((t) => t.id === run.task_id)?.title ?? '未命名任务'}</strong>
+          <small>{roleLabel(run.kind)} · <Status value={status} label={runStatus(status)}/> · {duration(run.elapsed_seconds)}</small>
+          {(run.model || run.reasoning_effort) && <small>{run.model} {run.reasoning_effort}</small>}
+        </button>;
+      }) : <span className="muted">暂无活动任务</span>}</td>
     </tr>))}</tbody></table></div> : <Empty title={nodes.length ? '没有匹配 Agent' : '尚无 Agent 节点'}>配对主机后显示实际工具报告。</Empty>}</section>
     {selection && <PoolInspection title={`${selection.toolId || selection.node.name} 配置`}><section className="panel agent-editor"><div className="subheading"><h2>{selection.toolId || '主机配置'}</h2><button className="text-button" onClick={() => setSelected('none')}>取消选择</button></div><p className="muted">{selection.node.name}</p>{selection.toolId && <AgentSettings key={`${selection.node.id}/${selection.toolId}`} node={selection.node} defaults={snapshot.automation} capability={selection.capability} tool={selection.toolId} client={client} refresh={refresh}/>}
       <details><summary>主机设置</summary><p className="muted">排空、禁用或撤销不表示进程已经停止。</p><NodeConfigure node={selection.node} client={client} refresh={refresh}/><RevokeNode node={selection.node} client={client} refresh={refresh}/></details>
       <details><summary>工具能力与技术详情</summary><p><span>执行认证未提供</span>。版本探测通过不代表执行认证；最后上报时间不代表在线。</p><code>{selection.node.id}</code><p>{selection.capability?.protocol || '协议未报告'} · {selection.capability?.version || '版本未知'}</p>{selection.capability ? <><p>结构化 {selection.capability.structured ? '是' : '否'} · 取消 {selection.capability.cancel ? '是' : '否'} · 评审 {selection.capability.review ? '是' : '否'}</p><p>只读 {selection.capability.read_only ? '是' : '否'} · 恢复 {selection.capability.resume ? '是' : '否'}</p><p>{selection.capability.detail}</p></> : <p>尚无能力报告</p>}</details>
     </section></PoolInspection>}{selected && selected !== 'none' && !selection && <PoolInspection title="Agent 不在当前列表"><section className="panel"><Empty title="Agent 不在当前列表">调整筛选，或选择其他 Agent。</Empty></section></PoolInspection>}</div>
-    {!!orphaned.length && <section className="panel"><h2>{orphaned.every((r) => r.node_id === 'center') ? '中心程序执行' : '主机信息缺失的活动记录'}</h2>{orphaned.map((run) => <button className="text-button work-link" key={run.id} onClick={() => navigate('runs', run.id)}>{snapshot.tasks?.find((t) => t.id === run.task_id)?.title ?? '未命名任务'} · {run.state === 'lost' ? '失联 · 未确认静止' : run.state}</button>)}</section>}
+    {!!orphaned.length && <section className="panel">
+      <h2>{orphaned.every((r) => r.node_id === 'center') ? '中心程序执行' : '其他活动记录'}</h2>
+      {orphaned.map((run) => <button className="text-button work-link" key={run.id} onClick={() => navigate('runs', run.id)}>
+        {snapshot.tasks?.find((t) => t.id === run.task_id)?.title ?? '未命名任务'} · {run.node_id === 'center' ? '中心程序' : '主机信息缺失'} · {runStatus(activityState(run))}
+      </button>)}
+    </section>}
   </>;
 }

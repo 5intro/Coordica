@@ -229,6 +229,29 @@ describe('Overview factual work lists', () => {
     expect(screen.queryByRole('region', { name: '人工待办' })).toBeNull();
   });
 
+  it('expands the selected host in place and opens the exact run even after the hosts reorder', () => {
+    const navigate = vi.fn();
+    const nodes = [nodeSnapshot.node, { ...nodeSnapshot.node, id: 'mac', name: 'Mac' }];
+    const runs = nodes.flatMap((node) => [1, 2, 3].map((n) => ({ ...localRun, id: node.id + ':run/' + n, node_id: node.id })));
+    const snapshot = { ...centerSnapshot, nodes, tasks: [localTask], runs };
+    const view = render(<Overview snapshot={snapshot} navigate={navigate} />);
+    const disclosure = (name: string) => within(screen.getByRole('region', { name })).getByText('查看其余 1 项活动').closest('details')!;
+    const mac = disclosure('Mac');
+    expect(mac.open).toBe(false);
+    fireEvent.click(mac.querySelector('summary')!);
+    view.rerender(<Overview snapshot={{ ...snapshot, nodes: [...nodes].reverse() }} navigate={navigate} />);
+    expect(disclosure('Mac').open).toBe(true);
+    expect(disclosure(nodes[0].name).open).toBe(false);
+    fireEvent.click(within(mac).getByRole('button', { name: /已领取 · 执行待核对/ }));
+    expect(navigate).not.toHaveBeenCalled();
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('已领取 · 执行待核对')).toBeTruthy();
+    fireEvent.click(dialog.getByRole('tab', { name: /关联/ }));
+    expect(dialog.getAllByRole('button', { name: /已领取 · 执行待核对/ })).toHaveLength(3);
+    fireEvent.click(dialog.getByRole('button', { name: '打开运行页面 →' }));
+    expect(navigate).toHaveBeenCalledWith('runs', 'mac:run/3');
+  });
+
   it('groups actual instances by host, keeps unknown and lost hosts and never instantiates capabilities', () => {
     const navigate = show({ ...centerSnapshot, tasks: [localTask], nodes: [nodeSnapshot.node, { ...nodeSnapshot.node, id: 'idle', name: '空闲主机', revoked: true }], runs: [localRun, { ...localRun, id: 'review-run', kind: 'review' }, { ...localRun, id: 'lost-run', node_id: 'unknown-host', state: 'lost' }, { ...localRun, id: 'finished', state: 'succeeded' }] });
     const hosts = within(screen.getByRole('complementary', { name: '主机运行动态' }));

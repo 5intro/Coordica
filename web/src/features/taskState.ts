@@ -37,6 +37,11 @@ export function observedRunState(run: Run): string {
   return run.state;
 }
 
+export function activityState(run: Run): string {
+  // The Center records its own checks without a Runner claim or progress report.
+  return run.node_id === 'center' && run.state === 'running' ? 'center_running' : observedRunState(run);
+}
+
 export function runDetailState(run: Run): string {
   return run.node_id && run.node_id !== 'center' ? observedRunState(run) : run.state;
 }
