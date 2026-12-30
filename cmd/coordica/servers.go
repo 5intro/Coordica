@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"coordica/internal/localhttp"
 	"coordica/internal/nodeconsole"
 	"coordica/internal/runner"
+	"coordica/internal/selfupdate"
 	"coordica/web"
 )
 
@@ -213,7 +215,7 @@ func runRunner(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		view := &nodeconsole.Server{API: api, UI: web.FS(), CenterURL: cfg.CenterURL}
+		view := &nodeconsole.Server{API: api, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
 		if *dshData != "" {
 			view.DshResults, err = pairedDshResults(*dshData, cfg.NodeID, api)
 			if err != nil {

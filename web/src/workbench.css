@@ -96,3 +96,10 @@ main#main-content { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
 @media (max-width: 680px) { .settings-row { gap: 12px; flex-wrap: wrap; } .settings-form .field { grid-template-columns: minmax(0, 1fr) minmax(60px, 120px); } }
 
 @media (max-width: 680px) { .segmented button, .pool-switch button, .settings-switch button { min-height: 40px; } }
+
+/* Local update information remains colocated with the shared workbench header. */
+.workspace-update { position: relative; }
+.workspace-update summary { cursor: pointer; white-space: nowrap; }
+.workspace-update-panel { position: absolute; right: 0; top: calc(100% + 8px); width: min(320px, 85vw); z-index: 40; padding: 16px; background: #fff; border: 1px solid rgba(40,35,25,.15); border-radius: 12px; box-shadow: 0 12px 36px rgba(40,35,25,.12); }
+.workspace-update-panel small { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+.workspace-update-panel p { margin: 10px 0; }

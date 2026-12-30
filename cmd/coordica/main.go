@@ -33,6 +33,7 @@ import (
 	"coordica/internal/httpapi"
 	"coordica/internal/mcp"
 	"coordica/internal/runner"
+	"coordica/internal/selfupdate"
 	"coordica/internal/store"
 	"coordica/web"
 )
@@ -213,7 +214,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	if githubAdapter != nil {
 		integration.PullRequests = githubAdapter
 	}
-	api := &httpapi.Server{Service: s, Integration: integration, UI: web.FS()}
+	api := &httpapi.Server{Service: s, Integration: integration, UI: web.FS(), Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(absolute, "updates"))}
 	if host != nil {
 		manager := centerManager(hostPath)
 		api.Host = manager

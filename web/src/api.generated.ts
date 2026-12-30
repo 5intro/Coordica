@@ -882,6 +882,7 @@ export interface CenterEntry {
 export interface LocalInfo {
   mode: string;
   center_console_url?: string;
+  update_supported?: boolean;
 }
 export interface Check {
   required_paths?: (string)[] | null;

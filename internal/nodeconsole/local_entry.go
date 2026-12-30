@@ -17,7 +17,7 @@ import (
 // hosted on this computer. Older/offline centers keep the ordinary Runner page
 // usable; this optional probe never exposes owner credentials or configuration.
 func (s *Server) localInfo(w http.ResponseWriter, r *http.Request) {
-	info := domain.LocalInfo{Mode: "runner"}
+	info := domain.LocalInfo{Mode: "runner", UpdateSupported: s.Updates != nil}
 	center, valid := connectionURL(s.CenterURL)
 	if !valid || s.API == nil || !centerOnThisMachine(center) {
 		respond(w, http.StatusOK, info)

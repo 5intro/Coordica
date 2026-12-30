@@ -18,6 +18,7 @@ import (
 	"coordica/internal/apiclient"
 	"coordica/internal/domain"
 	"coordica/internal/localhttp"
+	"coordica/internal/selfupdate"
 )
 
 // Client is the center transport needed by the local console. Credentials and
@@ -31,11 +32,17 @@ type Server struct {
 	UI         fs.FS
 	CenterURL  string
 	DshResults DshResultsReader
+	Updates    *selfupdate.Manager
 }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/local/info", s.localInfo)
+	if s.Updates != nil {
+		for _, route := range []string{"GET /api/v1/local/update", "POST /api/v1/local/update/check", "POST /api/v1/local/update/stage"} {
+			mux.HandleFunc(route, s.Updates.HTTP)
+		}
+	}
 	mux.HandleFunc("GET /api/v1/local/state", s.state)
 	if s.DshResults != nil {
 		mux.HandleFunc("GET /api/v1/local/dsh-results", s.dshResults)

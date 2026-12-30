@@ -17,6 +17,7 @@ import (
 	"coordica/internal/domain"
 	"coordica/internal/jsoninput"
 	"coordica/internal/localhttp"
+	"coordica/internal/selfupdate"
 )
 
 type HostLifecycle interface {
@@ -29,6 +30,7 @@ type Server struct {
 	Integration    *app.Integrator
 	UI             fs.FS
 	ConnectionInfo domain.ConnectionInfo
+	Updates        *selfupdate.Manager
 }
 
 // Handler combines console and runner operations for a loopback listener.
@@ -51,11 +53,16 @@ func (s *Server) handler(runners, admin bool) http.Handler {
 	})
 	if admin {
 		mux.HandleFunc("GET /api/v1/local/info", func(w http.ResponseWriter, r *http.Request) {
-			respond(w, domain.LocalInfo{Mode: "center", CenterConsoleURL: s.ConnectionInfo.ConsoleURL}, nil)
+			respond(w, domain.LocalInfo{Mode: "center", CenterConsoleURL: s.ConnectionInfo.ConsoleURL, UpdateSupported: s.Updates != nil}, nil)
 		})
 	}
 	if runners {
 		mux.HandleFunc("POST /api/v1/runner/register", s.register)
+	}
+	if admin && s.Updates != nil {
+		for _, route := range []string{"GET /api/v1/local/update", "POST /api/v1/local/update/check", "POST /api/v1/local/update/stage"} {
+			mux.HandleFunc(route, s.auth("owner", s.Updates.HTTP))
+		}
 	}
 	if admin {
 		registerCoordination(mux, s)
