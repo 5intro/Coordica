@@ -39,7 +39,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/local/info", s.localInfo)
 	if s.Updates != nil {
-		for _, route := range []string{"GET /api/v1/local/update", "POST /api/v1/local/update/check", "POST /api/v1/local/update/stage"} {
+		for _, route := range []string{"GET /api/v1/local/update", "POST /api/v1/local/update/check", "POST /api/v1/local/update/stage", "POST /api/v1/local/update/install"} {
 			mux.HandleFunc(route, s.Updates.HTTP)
 		}
 	}

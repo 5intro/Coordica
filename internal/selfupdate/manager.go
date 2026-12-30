@@ -4,12 +4,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"net/http"
-	"os"
-	"strings"
 	"sync"
 	"time"
 )
@@ -23,11 +20,12 @@ type Offer struct {
 	Artifact Artifact `json:"artifact"`
 }
 type Status struct {
-	Build     Build     `json:"build"`
-	State     string    `json:"state"`
-	Message   string    `json:"message"`
-	CheckedAt time.Time `json:"checked_at,omitempty"`
-	Offer     *Offer    `json:"offer,omitempty"`
+	Build       Build     `json:"build"`
+	State       string    `json:"state"`
+	Message     string    `json:"message"`
+	CheckedAt   time.Time `json:"checked_at,omitempty"`
+	Offer       *Offer    `json:"offer,omitempty"`
+	CanActivate bool      `json:"can_activate,omitempty"`
 }
 
 // Manager owns one machine-local release check and one explicit download at a
@@ -45,15 +43,11 @@ type Manager struct {
 	status          Status
 	signed          []byte
 	stagedPath      string
+	activate        func(string, []byte, string) error
 }
 
 func NewManager(ctx context.Context, apiVersion, dir string) *Manager {
-	encoded := strings.TrimSpace(os.Getenv("COORDICA_UPDATE_PUBLIC_KEY"))
-	key, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		key = nil
-	}
-	return newManager(ctx, Client(), key, CurrentBuild(), apiVersion, dir, time.Now)
+	return newManager(ctx, Client(), ConfiguredKey(), CurrentBuild(), apiVersion, dir, time.Now)
 }
 func newManager(ctx context.Context, client *http.Client, key ed25519.PublicKey, b Build, apiVersion, dir string, now func() time.Time) *Manager {
 	m := &Manager{ctx: ctx, client: client, key: append(ed25519.PublicKey(nil), key...), build: b, apiVersion: apiVersion, dir: dir, now: now, status: Status{Build: b, State: "idle"}}
@@ -84,7 +78,7 @@ func (m *Manager) copyStatus() Status {
 	return s
 }
 func (m *Manager) checkLocked(force bool) {
-	if len(m.key) != ed25519.PublicKeySize || m.status.State == "checking" || m.status.State == "staging" || m.status.State == "staged" {
+	if len(m.key) != ed25519.PublicKeySize || m.status.State == "checking" || m.status.State == "staging" || (m.status.State == "staged" && !force) || m.status.State == "activating" {
 		return
 	}
 	now := m.now()
@@ -141,7 +135,9 @@ func (m *Manager) StartStage(id string) (Status, error) {
 		return m.copyStatus(), errors.New("update offer changed; check again")
 	}
 	switch m.status.State {
-	case "staging", "staged":
+	case "staging", "activating":
+		return m.copyStatus(), nil
+	case "staged":
 		return m.copyStatus(), nil
 	case "available":
 	default:
@@ -168,4 +164,45 @@ func (m *Manager) stage(raw []byte) {
 	m.stagedPath = path
 	m.status.State = "staged"
 	m.status.Message = "新版制品已核验并暂存；尚未替换或重启程序。"
+	if m.activate != nil {
+		m.beginActivateLocked()
+	}
+}
+
+// EnableActivation is called once by the trusted supervised local startup.
+// The ordinary and remote consoles cannot configure a stop or install action.
+func (m *Manager) EnableActivation(fn func(string, []byte, string) error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if fn != nil {
+		m.activate = fn
+		m.status.CanActivate = true
+	}
+}
+func (m *Manager) beginActivateLocked() {
+	offerID, raw, stage, fn := m.status.Offer.ID, append([]byte(nil), m.signed...), m.stagedPath, m.activate
+	m.status.State = "activating"
+	m.status.Message = "已核验，正在确认任务安全停止并准备重启。"
+	go func() {
+		err := fn(offerID, raw, stage)
+		if err == nil {
+			return
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.status.State = "staged"
+		m.status.Message = "未安装：请先暂停项目、结束未确认执行，再重试更新。"
+	}()
+}
+
+// RetryActivation is a separate explicit user action. Transport retries of
+// the earlier download request cannot initiate another stop attempt.
+func (m *Manager) RetryActivation(id string) (Status, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.activate == nil || m.status.Offer == nil || m.status.Offer.ID != id || m.status.State != "staged" {
+		return m.copyStatus(), errors.New("no verified staged activation")
+	}
+	m.beginActivateLocked()
+	return m.copyStatus(), nil
 }

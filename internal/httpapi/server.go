@@ -60,7 +60,7 @@ func (s *Server) handler(runners, admin bool) http.Handler {
 		mux.HandleFunc("POST /api/v1/runner/register", s.register)
 	}
 	if admin && s.Updates != nil {
-		for _, route := range []string{"GET /api/v1/local/update", "POST /api/v1/local/update/check", "POST /api/v1/local/update/stage"} {
+		for _, route := range []string{"GET /api/v1/local/update", "POST /api/v1/local/update/check", "POST /api/v1/local/update/stage", "POST /api/v1/local/update/install"} {
 			mux.HandleFunc(route, s.auth("owner", s.Updates.HTTP))
 		}
 	}

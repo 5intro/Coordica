@@ -21,7 +21,7 @@ func (m *Manager) HTTP(w http.ResponseWriter, r *http.Request) {
 		send(http.StatusOK, m.Status())
 		return
 	}
-	if r.Method != http.MethodPost || (r.URL.Path != "/api/v1/local/update/check" && r.URL.Path != "/api/v1/local/update/stage") {
+	if r.Method != http.MethodPost || (r.URL.Path != "/api/v1/local/update/check" && r.URL.Path != "/api/v1/local/update/stage" && r.URL.Path != "/api/v1/local/update/install") {
 		http.NotFound(w, r)
 		return
 	}
@@ -55,7 +55,12 @@ func (m *Manager) HTTP(w http.ResponseWriter, r *http.Request) {
 		send(http.StatusOK, m.Refresh())
 		return
 	}
-	status, err := m.StartStage(input.OfferID)
+	var status Status
+	if r.URL.Path == "/api/v1/local/update/install" {
+		status, err = m.RetryActivation(input.OfferID)
+	} else {
+		status, err = m.StartStage(input.OfferID)
+	}
 	if err != nil {
 		problem(http.StatusConflict, "更新候选已变化或不可下载，请刷新状态。")
 		return

@@ -17,3 +17,15 @@ it('offers verified download but never claims the binary is installed',async()=>
  await screen.findByText('安装与重启尚未执行。');
  expect(screen.queryByText('已安装新版')).toBeNull();
 });
+
+it('allows managed update and only reports success after observing the target build',async()=>{
+ const client=new ApiClient('');
+ const read=vi.spyOn(client,'read').mockResolvedValue({build,state:'available',offer,can_activate:true,message:'发现已验证的新版本。'});
+ const write=vi.spyOn(client,'write').mockResolvedValue({build,state:'activating',offer,can_activate:true,message:'正在准备重启。'});
+ render(<UpdateControl client={client}/>);
+ fireEvent.click(await screen.findByText('发现更新'));
+ read.mockResolvedValue({build:{...build,commit:offer.commit},state:'current',can_activate:true,message:'当前版本。'});
+ fireEvent.click(screen.getByRole('button',{name:'更新并重启'}));
+ await waitFor(()=>expect(write).toHaveBeenCalledWith('/local/update/stage',{offer_id:offer.id},undefined,{'X-Coordica-Local':'1'},expect.any(Function)));
+ await screen.findByText('已启动目标版本。');
+});
