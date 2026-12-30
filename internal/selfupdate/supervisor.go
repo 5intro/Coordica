@@ -53,8 +53,8 @@ func ConfiguredKey() ed25519.PublicKey {
 // the stopped target. This does not authorize starting or stopping arbitrary
 // existing processes, nor a shared or externally service-managed installation.
 func Supervise(ctx context.Context, c SupervisorConfig) error {
-	if len(c.Key) != ed25519.PublicKeySize || c.APIVersion == "" || !filepath.IsAbs(c.Target) || !filepath.IsAbs(c.Data) || !validServeArguments(c.Args, c.Data) {
-		return errors.New("supervisor requires trusted key and a dedicated Center executable/data directory")
+	if len(c.Key) != ed25519.PublicKeySize || c.APIVersion == "" || !filepath.IsAbs(c.Target) || !filepath.IsAbs(c.Data) || !validManagedArguments(c.Args, c.Data) {
+		return errors.New("supervisor requires trusted key and a dedicated executable/data directory")
 	}
 	if filepath.Clean(c.Target) != c.Target || filepath.Clean(c.Data) != c.Data {
 		return errors.New("supervised installation paths must be canonical")
@@ -145,7 +145,7 @@ func Supervise(ctx context.Context, c SupervisorConfig) error {
 		// Acquiring/releasing the original application lock confirms the
 		// known old instance no longer owns it. The installation lease
 		// stays held across this stopped-only transaction and the restart.
-		if err = confirmDataReleased(c.Data); err != nil {
+		if err = confirmDataReleased(c.Data, c.Args[0]); err != nil {
 			return err
 		}
 		manifest, err := Verify(req.Signed, c.Key, time.Now())
@@ -169,7 +169,7 @@ func Supervise(ctx context.Context, c SupervisorConfig) error {
 			// awaiting its permit exits by itself; wait for positive proof.
 			select {
 			case <-next.done:
-				if lockErr := confirmDataReleased(c.Data); lockErr != nil {
+				if lockErr := confirmDataReleased(c.Data, c.Args[0]); lockErr != nil {
 					return false, errors.Join(err, lockErr)
 				}
 				return true, err
@@ -206,10 +206,14 @@ func Supervise(ctx context.Context, c SupervisorConfig) error {
 	}
 }
 
-func confirmDataReleased(data string) error {
-	unlock, err := filelock.Acquire(filepath.Join(data, "center.lock"))
+func confirmDataReleased(data, role string) error {
+	name := "center.lock"
+	if role == "runner" {
+		name = "runner.lock"
+	}
+	unlock, err := filelock.Acquire(filepath.Join(data, name))
 	if err != nil {
-		return fmt.Errorf("Center data not confirmed released: %w", err)
+		return fmt.Errorf("managed data not confirmed released: %w", err)
 	}
 	unlock()
 	return nil
@@ -320,8 +324,8 @@ func (m *managedProcess) awaitHandshake(ctx context.Context, announce, permit st
 	}
 }
 
-func validServeArguments(args []string, data string) bool {
-	if len(args) < 3 || args[0] != "serve" || args[1] != "--data" || args[2] != data {
+func validManagedArguments(args []string, data string) bool {
+	if len(args) < 3 || (args[0] != "serve" && args[0] != "runner") || args[1] != "--data" || args[2] != data {
 		return false
 	}
 	for _, arg := range args[3:] {

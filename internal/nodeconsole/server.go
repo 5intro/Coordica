@@ -37,6 +37,9 @@ type Server struct {
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		respond(w, http.StatusOK, domain.CenterHealth{Status: "ok", APIVersion: domain.APIVersion})
+	})
 	mux.HandleFunc("GET /api/v1/local/info", s.localInfo)
 	if s.Updates != nil {
 		for _, route := range []string{"GET /api/v1/local/update", "POST /api/v1/local/update/check", "POST /api/v1/local/update/stage", "POST /api/v1/local/update/install"} {

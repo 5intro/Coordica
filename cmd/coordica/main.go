@@ -56,8 +56,8 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	if child != nil && args[0] != "serve" {
-		return errors.New("supervised child supports only foreground Center serve")
+	if child != nil && args[0] != "serve" && args[0] != "runner" {
+		return errors.New("supervised child supports only foreground Center or Runner")
 	}
 	if child == nil {
 		unlock, err := selfupdate.GuardDedicatedInstallation()

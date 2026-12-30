@@ -18,11 +18,12 @@ func main() {
 	defer stop()
 	f := flag.NewFlagSet("coordica-updater", flag.ContinueOnError)
 	target := f.String("target", "", "Dedicated Coordica executable, separate from this updater")
-	data := f.String("data", "", "Dedicated Center data directory")
+	data := f.String("data", "", "Dedicated managed data directory")
+	role := f.String("role", "serve", "Dedicated role: serve or runner")
 	if err := f.Parse(os.Args[1:]); err != nil {
 		os.Exit(2)
 	}
-	if *target == "" || *data == "" {
+	if *target == "" || *data == "" || (*role != "serve" && *role != "runner") {
 		f.Usage()
 		os.Exit(2)
 	}
@@ -36,7 +37,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	args := append([]string{"serve", "--data", dataPath}, f.Args()...)
+	args := append([]string{*role, "--data", dataPath}, f.Args()...)
 	if err = selfupdate.Supervise(ctx, selfupdate.SupervisorConfig{Target: targetPath, Data: dataPath, APIVersion: domain.APIVersion, Args: args, Key: selfupdate.ConfiguredKey(), Stdout: os.Stdout, Stderr: os.Stderr}); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
