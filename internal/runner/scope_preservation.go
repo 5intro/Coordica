@@ -194,7 +194,7 @@ func loadScopeRecord(dir string) (scopeLocalRecord, error) {
 	return record, nil
 }
 
-func (r *Runner) verifyScopePreservation(record spool, receipt *domain.ScopePreservationReceipt) error {
+func (r *Runner) verifyScopePreservation(ctx context.Context, record spool, receipt *domain.ScopePreservationReceipt) error {
 	if receipt == nil {
 		return errors.New("scope preservation receipt missing")
 	}
@@ -209,6 +209,26 @@ func (r *Runner) verifyScopePreservation(record spool, receipt *domain.ScopePres
 	if !reflect.DeepEqual(local.Receipt, *receipt) || local.NodeID != record.Assignment.Run.NodeID || local.TaskID != record.Assignment.Task.ID || local.AuthorizationVersion != record.Assignment.Run.AuthorizationVersion ||
 		domain.ValidateScopePreservation(receipt, record.Assignment.Run) != nil {
 		return errors.New("scope preservation no longer matches original Run")
+	}
+	if !scopeManagedWorkdir(r.config.DataDir, record.WorkDir) || !reflect.DeepEqual(local.AllowedPaths, record.Assignment.Task.AllowedPaths) ||
+		!reflect.DeepEqual(local.ProtectedPaths, record.Assignment.Project.ProtectedPaths) {
+		return errors.New("scope preservation no longer matches original workspace or authorization")
+	}
+	return r.verifyScopeWorktree(ctx, record.Assignment, record.WorkDir, local)
+}
+
+// The immutable journal must still describe the actual stopped workspace on
+// receipt replay, and the newly restored workspace before starting the tool.
+func (r *Runner) verifyScopeWorktree(ctx context.Context, a domain.Assignment, workdir string, local scopeLocalRecord) error {
+	actual, err := r.git.CaptureScopeChanges(ctx, workdir, gitops.OID(a.Run.Base), a.Task.AllowedPaths, a.Project.ProtectedPaths)
+	if err != nil || actual.OmittedCount != 0 || len(actual.Changes) != len(local.Entries) {
+		return scopeSafeFailure("scope workspace could not be verified", err)
+	}
+	for i, ch := range actual.Changes {
+		e := local.Entries[i]
+		if ch.Path != e.Path || ch.Status != e.Status || ch.SHA256 != e.SHA256 || ch.Size != e.Size || ch.Mode != e.Mode || ch.BaseOID != e.BaseOID {
+			return errors.New("scope workspace does not match preserved manifest")
+		}
 	}
 	return nil
 }

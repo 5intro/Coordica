@@ -407,7 +407,10 @@ func TestLegacyPhaseAToolsKeepTheirExistingCompletionProtocol(t *testing.T) {
 func TestPendingScopeReplayRechecksUnchangedPhysicalWorkspace(t *testing.T) {
 	f := newIntentFixture(t)
 	f.lostScopeACK = true
-	f.r.execute = func(context.Context, agent.Request, func(agent.Event)) (agent.Result, error) {
+	f.r.execute = func(_ context.Context, req agent.Request, _ func(agent.Event)) (agent.Result, error) {
+		if err := os.WriteFile(filepath.Join(req.WorkDir, "test/greeting.test.mjs"), []byte("original authorized work"), 0600); err != nil {
+			t.Fatal(err)
+		}
 		return agent.Result{TreeStopped: true, OutputText: scopeIntentText()}, nil
 	}
 	f.perform(context.Background())
@@ -423,6 +426,14 @@ func TestPendingScopeReplayRechecksUnchangedPhysicalWorkspace(t *testing.T) {
 	}
 	if f.scopeCalls != 2 || f.completeCalls != 1 || f.artifactCalls != 0 {
 		t.Fatal("restart submitted scope or snapshotted unauthorized changed workspace")
+	}
+	if f.snapshot(t).Runs[0].ScopePreservation != nil {
+		t.Fatal("completion attested stale evidence after a lost request response")
+	}
+	dir := scopePreservationDir(f.r.config.DataDir, f.record.Assignment.Run.ID)
+	local, err := loadScopeRecord(dir)
+	if err != nil || len(local.Entries) != 1 || local.Entries[0].SHA256 != scopeDigest([]byte("original authorized work")) {
+		t.Fatal("original journal lost or replaced", err)
 	}
 	head, err := f.r.git.Head(context.Background(), f.record.WorkDir)
 	if err != nil || head != f.base {

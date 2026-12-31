@@ -57,7 +57,7 @@ func (r *Runner) attemptIntent(ctx context.Context, record *spool) error {
 		}
 		var err error
 		if p.Preservation != nil {
-			err = r.verifyScopePreservation(*record, p.Preservation)
+			err = r.verifyScopePreservation(ctx, *record, p.Preservation)
 			if err == nil && (p.Preservation.State == "partial" || !reflect.DeepEqual(p.Preservation, p.Completion.ScopePreservation)) {
 				err = errors.New("scope preservation is incomplete or changed")
 			}
@@ -73,6 +73,9 @@ func (r *Runner) attemptIntent(ctx context.Context, record *spool) error {
 			// Recheck physical inputs before every replay, not merely before
 			// persisting the original receipt. Never snapshot to make it clean.
 			p.Settled = true
+			// An earlier request may already be waiting at Center after a
+			// lost response. Do not attest a stale receipt at completion.
+			p.Completion.ScopePreservation = nil
 			p.Completion.Detail = r.safeText("native scope receipt suppressed; original preservation cannot be verified: " + shortDetail(err))
 			if errors.Is(err, process.ErrTreeNotStopped) {
 				p.Completion.Quiescent = false

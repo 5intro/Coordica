@@ -181,17 +181,7 @@ func (r *Runner) restoreScopePreservation(ctx context.Context, a domain.Assignme
 	}
 	// Verify actual restored bytes, modes, deletions, base and absence of any
 	// additional changed path. A failed restore never falls through to agent run.
-	actual, err := r.git.CaptureScopeChanges(ctx, workdir, gitops.OID(c.Base), a.Task.AllowedPaths, a.Project.ProtectedPaths)
-	if err != nil || actual.OmittedCount != 0 || len(actual.Changes) != len(local.Entries) {
-		return scopeSafeFailure("scope continuation restored state could not be verified", err)
-	}
-	for i, ch := range actual.Changes {
-		e := local.Entries[i]
-		if ch.Path != e.Path || ch.Status != e.Status || ch.SHA256 != e.SHA256 || ch.Size != e.Size || ch.Mode != e.Mode || ch.BaseOID != e.BaseOID {
-			return errors.New("scope continuation restored content does not match manifest")
-		}
-	}
-	return nil
+	return r.verifyScopeWorktree(ctx, a, workdir, local)
 }
 
 func safeScopePreservationDir(dataDir, dir string) error {
