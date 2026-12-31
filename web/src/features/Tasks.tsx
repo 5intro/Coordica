@@ -4,9 +4,10 @@ import type { Snapshot, Task } from '../api.generated';
 import { ApiClient } from '../api/client';
 import { PoolInspection } from '../components/material/PoolInspection';
 import { Glass } from '../components/material/Glass';
-import { Budget, Empty, Feedback, Field, SectionTitle, Status, duration, lines, time } from '../components/ui';
+import { Budget, Empty, Feedback, Field, SectionTitle, Status, duration, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
 import { TaskForm } from './TaskForm';
+import { scopeLines, scopeInputHint } from './taskScopeInput';
 import { TaskAllowedPaths, TaskApprovalEvidence } from './TaskApprovalEvidence';
 import { usePoolSearch } from '../hooks/usePoolSearch';
 import { routeName, routeParams, useRouteField } from '../hooks/useRouteField';
@@ -145,6 +146,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   const explainPausedResources = !snapshotStale && !terminal && task.hold_reason === 'paused'
     && Boolean(task.hot_resources?.length) && runs.some((run) => run.kind === 'implement');
   const pendingApproval = task.state === 'draft';
+  const scopeIssue = pendingApproval ? snapshot.task_scope_issues?.[task.id] : undefined;
   const explainApprovalScope = pendingApproval && task.tool === 'codex';
   const goal = snapshot.planning_document;
   const approvedAfterGoalChange = task.hold_reason === 'goal_changed' && task.state === 'ready' &&
@@ -157,7 +159,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   }
   async function expand(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const data = new FormData(event.currentTarget);
-    if (await action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/scope`, { expected_version: scopeDraft?.version, allowed_paths: lines(String(data.get('paths'))), reason: String(data.get('reason')).trim() }), '范围新版本已提交。')) setScopeDraft(undefined);
+    if (await action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/scope`, { expected_version: scopeDraft?.version, allowed_paths: scopeLines(String(data.get('paths'))), reason: String(data.get('reason')).trim() }), '范围新版本已提交。')) setScopeDraft(undefined);
   }
   return <article className="panel task-detail"><div className="record-meta"><Status value={taskDisplayState(task, runs)} /></div>{!pendingApproval && task.codex_pilot_node_id && <p>Codex 内测执行主机 {pilotNode?.name ?? task.codex_pilot_node_id}</p>}<details><summary>技术详情</summary><p>任务：<code>{task.id}</code> · v{task.version}</p><p>候选：<code>{task.current_candidate_id || '无'}</code></p><p>运行：<code>{task.current_run_id || '无'}</code></p><p>阻断原因原始值：<code>{task.hold_reason || '无'}</code></p></details><h2>{task.title}</h2><a className="pool-detail-link" href={`#tasks?id=${encodeURIComponent(task.id)}`}>任务永久链接</a><details><summary>技术详情：授权版本</summary><div className="contract-meta"><span>契约 v{task.version}</span><span>授权 v{task.authorization_version}</span><span>分配代次 {task.generation}</span></div></details>
     {(linkedRun || candidate) && <nav className="task-record-links" aria-label="任务记录">
@@ -171,10 +173,14 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
       {approvedAfterGoalChange && `。任务已批准，请点击「${resumeLabel}」后再等待领取。`}
     </p>}
     {explainPausedResources && <p className="muted">进程确认静止后，暂停任务仍保留已取得的排他资源。</p>}
-    {pendingApproval && <TaskApprovalEvidence task={task} runner={pilotNode} nodes={snapshot.nodes ?? []} snapshotStale={Boolean(snapshotStale)} />}
+    <div className="task-authorization-status">
+      <p>任务契约：{pendingApproval || !task.approved_version ? '未批准' : '已批准'}</p>
+      <p>当前派发：{snapshotStale ? '中心状态待核对' : snapshot.project?.paused ? '项目调度暂停（不能领取）' : pendingApproval ? '等待契约批准' : '项目未暂停，仍需满足执行前置条件'}</p>
+    </div>
+    {pendingApproval && <TaskApprovalEvidence task={task} runner={pilotNode} nodes={snapshot.nodes ?? []} snapshotStale={Boolean(snapshotStale)} scopeIssue={scopeIssue} />}
     {explainApprovalScope && <p id={approvalScopeId} className="muted">此处仅授权 Runner 启动任务。工作台无法处理 Codex 命令审批。</p>}
     <div className="actions task-actions">
-      {pendingApproval && <button className="primary" disabled={action.busy}
+      {pendingApproval && <button className="primary" disabled={action.busy || Boolean(scopeIssue && !snapshotStale)}
         aria-describedby={explainApprovalScope ? approvalScopeId : undefined}
         onClick={() => transition('approve', '任务契约已批准。')}>批准执行</button>}
       {!terminal && (blocked
@@ -193,7 +199,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     <Feedback {...action} />
     {dshRun && <DSHResume key={`${dshRun.id}:${dshRun.version}:${task.version}`} task={task} run={dshRun}
       client={client} nodeName={dshNode?.name} workbenchResume={workbenchResume} sendFollowup={workbenchResume && dshNode?.capabilities?.some((cap) => cap.tool === 'dsh' && cap.available && cap.dsh_followup_execution)} prepareFollowup={workbenchResume && dshNode?.capabilities?.some((cap) => cap.tool === 'dsh' && cap.available && cap.dsh_workbench_resume && cap.dsh_followup_preparation)} />}
-    {!terminal && budgetDraft && <BudgetEditor task={budgetDraft} client={client} refresh={refresh} onClose={() => setBudgetDraft(undefined)} />}{!terminal && scopeDraft && <form className="scope-form form-stack" onSubmit={expand}><Field label="完整允许路径" hint="提交新范围版本，不修改已发生的授权事实。"><textarea name="paths" rows={4} required defaultValue={scopeDraft.paths.join('\n')} /></Field><Field label="变更理由"><textarea name="reason" rows={2} required /></Field><button className="primary align-end" disabled={action.busy}>批准新范围</button></form>}<WorkHistory client={client} anchor={{ kind: 'task', id: task.id }} />
+    {!terminal && budgetDraft && <BudgetEditor task={budgetDraft} client={client} refresh={refresh} onClose={() => setBudgetDraft(undefined)} />}{!terminal && scopeDraft && <form className="scope-form form-stack" onSubmit={expand}><Field label="完整允许路径" hint={scopeInputHint + (pendingApproval ? " 保存草稿范围不会批准任务。" : " 提交新范围版本，不修改已发生的授权事实。")}><textarea name="paths" rows={4} required defaultValue={scopeDraft.paths.join('\n')} /></Field><Field label="变更理由"><textarea name="reason" rows={2} required /></Field><button className="primary align-end" disabled={action.busy}>{pendingApproval ? "保存草稿范围" : "批准新范围"}</button></form>}<WorkHistory client={client} anchor={{ kind: 'task', id: task.id }} />
     {!pendingApproval && <>
       <section className="detail-section"><h3>目标与非目标</h3><p className="preserve-lines">{task.description}</p></section>
       <section className="detail-section"><h3>验收</h3><p className="preserve-lines">{task.acceptance}</p></section>

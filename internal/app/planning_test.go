@@ -107,6 +107,18 @@ func TestPlanningApprovalGuidanceIsSpecificToAnOutsideRequirement(t *testing.T) 
 				Tool: "codex", AllowedPaths: []string{test.path}, RequirementIDs: []string{test.requirementID},
 				BudgetSeconds: 30, MaxRunSeconds: 10,
 			})
+			if test.name == "outside-path" {
+				var issue *domain.ScopePathError
+				if !errors.As(err, &issue) || issue.Issue.Category != "outside" {
+					t.Fatalf("new draft should reject the path: %v", err)
+				}
+				// An existing pre-fix draft still requires validation at approval.
+				legacy := domain.Task{ID: "legacy-outside-goal", Version: 1, State: "draft", Title: test.name, Description: "Implement change", Acceptance: "Checks pass", Tool: "codex", AllowedPaths: []string{test.path}, RequirementIDs: []string{test.requirementID}, BudgetSeconds: 30, MaxRunSeconds: 10}
+				if e := f.s.DB.Update(ctx, func(tx *store.Tx) error { return tx.Put("task", legacy.ID, legacy) }); e != nil {
+					t.Fatal(e)
+				}
+				body, err = json.Marshal(legacy)
+			}
 			draft := decodeTest[domain.Task](t, body, err)
 			_, err = f.s.TaskAction(ctx, f.owner, test.name+"-approve", draft.ID, "approve", domain.VersionRequest{ExpectedVersion: draft.Version})
 			var problem *domain.Error

@@ -707,6 +707,10 @@ func respond(w http.ResponseWriter, value any, err error) {
 		status := 500
 		problem := domain.Problem{Code: "internal_error", Message: "中心处理失败，请查看运行日志"}
 		var e *domain.Error
+		var scopeErr *domain.ScopePathError
+		if errors.As(err, &scopeErr) {
+			problem.ScopeIssue = &scopeErr.Issue
+		}
 		if errors.As(err, &e) {
 			problem.Code = e.Code
 			problem.Message = e.Message

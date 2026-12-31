@@ -1280,6 +1280,7 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  task_scope_issues?: Record<string, ScopePathIssue>;
   codex_pilot_routing?: boolean;
   test_suites?: (TestSuite)[] | null;
   initialization?: Initialization | null;
@@ -1395,7 +1396,14 @@ export interface CompleteRequest {
   intent_status?: string;
   review?: Review | null;
 }
+export interface ScopePathIssue {
+  category: string;
+  line: number;
+  path: string;
+  message: string;
+}
 export interface Problem {
+  scope_issue?: ScopePathIssue | null;
   code: string;
   message: string;
 }

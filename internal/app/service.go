@@ -191,6 +191,23 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 		if err = phaseBSnapshot(tx, &v); err != nil {
 			return err
 		}
+		if v.Project != nil {
+			baseline, goal, protected, scopeErr := taskScopeInputs(tx)
+			if scopeErr != nil {
+				return scopeErr
+			}
+			for _, task := range v.Tasks {
+				if task.State != "draft" {
+					continue
+				}
+				if issue := taskScopeIssue(task.AllowedPaths, baseline, goal, protected); issue != nil {
+					if v.TaskScopeIssues == nil {
+						v.TaskScopeIssues = map[string]domain.ScopePathIssue{}
+					}
+					v.TaskScopeIssues[task.ID] = *issue
+				}
+			}
+		}
 		v.Events, err = tx.Events(eventLimit)
 		return err
 	})
@@ -283,16 +300,19 @@ func (s *Service) CreateTask(ctx context.Context, a Actor, key string, t domain.
 	if err := validateCodexPilotTask(s.CodexPilotRouting, t); err != nil {
 		return nil, err
 	}
+	if issue := taskScopeIssue(t.AllowedPaths, nil, nil, nil); issue != nil {
+		return nil, &domain.ScopePathError{Issue: *issue}
+	}
 	if err := domain.ValidateTask(t); err != nil {
 		return nil, err
-	}
-	if _, err := gitops.NewScope(t.AllowedPaths, nil); err != nil {
-		return nil, domain.Fail("invalid_input", err.Error())
 	}
 	return s.mutateWithCheck(ctx, a, key, "task.create", t, func(tx *store.Tx) error { return baselineGate(tx, nil, false) }, func(tx *store.Tx) (any, error) {
 		var p domain.Project
 		if e := tx.Get("project", "project", &p); e != nil {
 			return nil, e
+		}
+		if err := validateTaskScope(tx, t.AllowedPaths); err != nil {
+			return nil, err
 		}
 		for _, id := range t.Dependencies {
 			var d domain.Task
@@ -351,6 +371,9 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 		case "approve":
 			if t.State != "draft" {
 				return nil, domain.Fail("conflict", "只能批准草稿任务")
+			}
+			if e := validateTaskScope(tx, t.AllowedPaths); e != nil {
+				return nil, e
 			}
 			if e := goalGate(tx, &t, true); e != nil {
 				return nil, e
@@ -567,8 +590,13 @@ func (s *Service) Scope(ctx context.Context, a Actor, key, id string, req domain
 			}
 		}
 		t.AllowedPaths = req.AllowedPaths
-		if e := goalGate(tx, &t, true); e != nil {
+		if e := validateTaskScope(tx, t.AllowedPaths); e != nil {
 			return nil, e
+		}
+		if t.ApprovedVersion != 0 {
+			if e := goalGate(tx, &t, true); e != nil {
+				return nil, e
+			}
 		}
 		if _, e := gitops.NewScope(t.AllowedPaths, nil); e != nil {
 			return nil, domain.Fail("invalid_input", e.Error())
