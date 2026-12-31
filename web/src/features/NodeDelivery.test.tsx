@@ -113,3 +113,47 @@ describe('project node delivery', () => {
     expect(screen.queryByText(/中心已核对固定 PR 合并回执/)).toBeNull();
   });
 });
+
+describe('member delivery and Center final merge policy', () => {
+  it('requires affirmative new capability in addition to legacy node delivery', () => {
+    const { rerender } = render(<PublicationSettings project={project} nodeDeliverySupported
+      client={new ApiClient('fixture')} refresh={refresh} />);
+    expect(screen.queryByRole('option', { name: /成员自测交付/ })).toBeNull();
+    const hybrid = { ...project, publication: { ...project.publication!, delivery_mode: 'node_center_merge' } };
+    rerender(<PublicationSettings key="hybrid" project={hybrid} nodeDeliverySupported
+      client={new ApiClient('fixture')} refresh={refresh} />);
+    expect((screen.getByRole('option', { name: /成员自测交付/ }) as HTMLOptionElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '保存发布方式' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/不会自动切换旧策略|不自动切换旧策略/)).toBeTruthy();
+  });
+
+  it('keeps existing node merge strategy until explicit Owner selection and confirmation', async () => {
+    const legacy = { ...project, publication: { ...project.publication!, delivery_mode: 'node' } };
+    const client = new ApiClient('fixture');
+    const write = vi.spyOn(client, 'write').mockResolvedValue({ ...legacy, version: 2 });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    render(<PublicationSettings project={legacy} nodeDeliverySupported nodeCenterMergeSupported nodes={[node]} client={client} refresh={refresh} />);
+    expect((screen.getByLabelText('交付责任') as HTMLSelectElement).value).toBe('node');
+    expect(screen.getByText(/不会自动迁移/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('交付责任'), { target: { value: 'node_center_merge' } });
+    expect(screen.getByText(/最终合并仅由 Center/)).toBeTruthy();
+    expect(screen.getByText(/无合格复核节点则等待/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '保存发布方式' }));
+    expect(write).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '保存发布方式' }));
+    await waitFor(() => expect(write).toHaveBeenCalledExactlyOnceWith('/project/publication', {
+      expected_version: legacy.version, policy: { mode: 'github', delivery_mode: 'node_center_merge', required_checks: ['ci'] },
+    }));
+    confirm.mockRestore();
+  });
+
+  it('shows member delivery pending independent review without inventing merge success', () => {
+    const hybrid = { ...snapshot, project: { ...project, publication: { ...project.publication!, delivery_mode: 'node_center_merge' } } };
+    const { rerender } = render(<NodeDeliveryEvidence candidate={candidate} snapshot={hybrid} />);
+    expect(screen.getByText(/仍无节点交付回执/)).toBeTruthy();
+    rerender(<NodeDeliveryEvidence candidate={{ ...candidate, node_delivery: receipt }} snapshot={hybrid} />);
+    expect(screen.getByText(/等待独立复核与中心核对 GitHub 检查/)).toBeTruthy();
+    expect(screen.getByText(/节点已记录自审.*不替代 GitHub/)).toBeTruthy();
+    expect(screen.queryByText(/中心已核对固定 PR 合并回执/)).toBeNull();
+  });
+});

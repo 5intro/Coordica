@@ -72,6 +72,9 @@ func (s *Service) ConfigureAutomation(ctx context.Context, a Actor, key string, 
 				return nil, e
 			}
 		}
+		// The delegated approval grant has its own explicitly versioned
+		// Owner operation. Older settings clients must not change it.
+		v.AutoApproveTasks = old.AutoApproveTasks
 		v.Version = old.Version + 1
 		if e = tx.Put("automation", "current", v); e != nil {
 			return nil, e
@@ -411,6 +414,9 @@ func requireLeaderFields(raw json.RawMessage, typ reflect.Type) error {
 			if !ok {
 				// Optional attribution added to v1. Legacy durable Leader receipts
 				// omit it; no authorization or scope is derived from this field.
+				if typ == reflect.TypeOf(domain.LeaderResult{}) && name == "task_approvals" {
+					continue
+				}
 				if typ == reflect.TypeOf(domain.TaskProposal{}) && (name == "test_run_id" || name == "work_share_id" || name == "work_share_title" || name == "proposed_node_id" || name == "parent_task_id") {
 					continue
 				}

@@ -2,6 +2,38 @@ import type { LeaderActivityPage, LeaderActivityEvent, LeaderExecution } from '.
 
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const number = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
+const boundedText = (value: unknown): value is string => typeof value === 'string'
+  && value.length > 0 && Array.from(value).length <= 128 && !/[\u0000-\u001f\u007f]/.test(value);
+const opaqueId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value);
+export const leaderBusinessObjectKinds = ['requirement', 'requirement_change', 'scope_request', 'task',
+  'failure_assessment', 'document_proposal', 'decision', 'conversation'] as const;
+export type LeaderBusinessObjectKind = typeof leaderBusinessObjectKinds[number];
+export interface LeaderBusinessFactView {
+  kind: string;
+  label: string;
+  count?: number;
+  object_kind?: LeaderBusinessObjectKind;
+  object_ids?: string[];
+}
+export interface LeaderBusinessView { summary: string; facts: LeaderBusinessFactView[] }
+
+function businessFact(value: unknown): value is LeaderBusinessFactView {
+  return object(value) && typeof value.kind === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(value.kind)
+    && boundedText(value.label) && (value.count === undefined || number(value.count) && value.count > 0)
+    && (value.object_kind === undefined || leaderBusinessObjectKinds.includes(value.object_kind as LeaderBusinessObjectKind))
+    && (value.object_ids === undefined || value.object_kind !== undefined && Array.isArray(value.object_ids)
+      && value.object_ids.length <= 8 && value.object_ids.every(opaqueId)
+      && new Set(value.object_ids).size === value.object_ids.length);
+}
+
+export function businessProjection(value: unknown): value is LeaderBusinessView {
+  return object(value) && boundedText(value.summary) && Array.isArray(value.facts)
+    && value.facts.length <= 12 && value.facts.every(businessFact);
+}
+export function leaderBusiness(execution: LeaderExecution | undefined): LeaderBusinessView | undefined {
+  const value = (execution as (LeaderExecution & { business?: unknown }) | undefined)?.business;
+  return businessProjection(value) ? value : undefined;
+}
 function binding(value: unknown): boolean {
   return object(value) && ['planning', 'initialization'].includes(String(value.kind))
     && typeof value.id === 'string' && value.id.length <= 128 && number(value.generation) && number(value.input_version);
@@ -10,13 +42,15 @@ function event(value: unknown): value is LeaderActivityEvent {
   return object(value) && number(value.sequence) && binding(value.execution) && typeof value.key === 'string'
     && ['started', 'message', 'tool_started', 'tool_completed', 'plan', 'result_received', 'turn_finished', 'turn_failed', 'gap']
       .includes(String(value.kind)) && typeof value.text === 'string' && new TextEncoder().encode(value.text).length <= 2048
-    && typeof value.time === 'string';
+    && typeof value.time === 'string'
+    && (value.priority === undefined || value.priority === 'status' || value.priority === 'diagnostic');
 }
 function execution(value: unknown): value is LeaderExecution {
   return object(value) && binding(value.ref) && number(value.version) && typeof value.purpose === 'string'
     && typeof value.source_id === 'string' && typeof value.state === 'string'
-    && (value.source_kind === undefined || ['', 'conversation', 'requirement_change', 'scope_request'].includes(String(value.source_kind)))
-    && typeof value.tree_stopped === 'boolean' && typeof value.settled === 'boolean';
+    && (value.source_kind === undefined || value.source_kind === '' || leaderBusinessObjectKinds.includes(value.source_kind as LeaderBusinessObjectKind))
+    && typeof value.tree_stopped === 'boolean' && typeof value.settled === 'boolean'
+    && (value.business === undefined || businessProjection(value.business));
 }
 
 export class ActivityStreamError extends Error {
@@ -27,6 +61,7 @@ export function activityPage(value: unknown): LeaderActivityPage {
     || !Array.isArray(value.events) || value.events.length > 100 || !value.events.every(event)
     || !Array.isArray(value.executions) || value.executions.length > 40 || !value.executions.every(execution)
     || typeof value.truncated !== 'boolean' || typeof value.has_more !== 'boolean' || typeof value.queried_at !== 'string'
+    || value.executions.reduce((total, item) => total + (leaderBusiness(item)?.facts.reduce((count, fact) => count + (fact.object_ids?.length ?? 0), 0) ?? 0), 0) > 128
     || value.events.some((item, index, events) => item.sequence > Number(value.cursor)
       || index > 0 && item.sequence <= events[index - 1].sequence)) throw new Error('活动契约不兼容，请更新中心与页面。');
   return value as unknown as LeaderActivityPage;

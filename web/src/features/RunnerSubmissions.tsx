@@ -1,6 +1,7 @@
 import type { FormEvent, ReactNode } from 'react';
 import type { NodeSnapshot, Requirement } from '../api.generated';
 import type { LocalClient } from '../api/localClient';
+import { runnerAllows } from '../api/workspaceAccess';
 import { Empty, Feedback, Field, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
 import { RunnerRequirementID } from './RunnerRequirementReceipt';
@@ -20,10 +21,13 @@ type Props = {
 export function RunnerSubmissions({ visible, snapshot, stale, related, setRelated, client, refresh, onReceipt, receipt }: Props) {
   const action = useAction(refresh);
   const { node } = snapshot;
-  const requirements = snapshot.requirements ?? [];
-  const tasks = snapshot.workbench ? snapshot.tasks ?? [] : [];
+  const canSubmit = runnerAllows(snapshot, 'submit_requirement');
+  const requirements = runnerAllows(snapshot, 'read_own_requirements') ? snapshot.requirements ?? [] : [];
+  const tasks = snapshot.workbench ? (snapshot.tasks ?? []).filter(task =>
+    Boolean(snapshot.runs?.some(run => run.node_id === node.id && run.task_id === task.id)) &&
+    (snapshot.assigned_task_ids?.includes(task.id) ? runnerAllows(snapshot, 'read_assigned_tasks') : runnerAllows(snapshot, 'read_own_runs'))) : [];
   const missing = Boolean(related && !tasks.some(task => task.id === related));
-  const blocked = action.busy || stale || !snapshot.project_name || missing;
+  const blocked = action.busy || stale || !canSubmit || missing;
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,10 +55,10 @@ export function RunnerSubmissions({ visible, snapshot, stale, related, setRelate
       <div>
         <Feedback error={action.error} notice={stale ? undefined : action.notice} />
         <form className="panel form-stack runner-requirement-form" onSubmit={submit}>
-          <Field label="需求标题"><input disabled={action.busy} name="title" required maxLength={200} /></Field>
-          <Field label="原始需求与成功条件"><textarea disabled={action.busy} name="body" required rows={6} /></Field>
+          <Field label="需求标题"><input disabled={action.busy || !canSubmit} name="title" required maxLength={200} /></Field>
+          <Field label="原始需求与成功条件"><textarea disabled={action.busy || !canSubmit} name="body" required rows={6} /></Field>
           {(tasks.length > 0 || missing) && <Field label="关联本机任务">
-            <select name="related_task_id" value={related} onChange={event => setRelated(event.target.value)} disabled={action.busy || stale}>
+            <select name="related_task_id" value={related} onChange={event => setRelated(event.target.value)} disabled={action.busy || stale || !canSubmit}>
               <option value="">不关联任务</option>
               {missing && <option disabled value={related}>原关联任务已不可用</option>}
               {tasks.map(task => <option key={task.id} value={task.id}>{task.title} · {task.id.slice(-8)}</option>)}
@@ -67,6 +71,7 @@ export function RunnerSubmissions({ visible, snapshot, stale, related, setRelate
             <button className="primary" disabled={blocked}>提交到中心</button>
           </div>
           {!snapshot.project_name && <p className="muted">中心尚未创建项目，请联系 Owner 完成项目设置。</p>}
+          {snapshot.project_name && !canSubmit && <p className="muted">本机没有提交需求权限，请联系 Owner 核对。</p>}
         </form>
       </div>
       {visible && <div className="overview-priority">

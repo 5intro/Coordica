@@ -590,7 +590,7 @@ func (s *Service) applyRequirementPlan(tx *store.Tx, r *domain.PlanningRun, d do
 			return e
 		}
 		t.GoalVersion, t.GoalAuthorizationVersion = d.Version, d.AuthorizationVersion
-		t.State, t.ApprovedVersion, t.CreatedAt = "ready", 1, s.Now()
+		t.State, t.ApprovedVersion, t.CreatedAt = "draft", 0, s.Now()
 		t.Dependencies, e = resolveDeps(q.Dependencies)
 		if e != nil {
 			return e
@@ -679,6 +679,29 @@ func (s *Service) applyRequirementPlan(tx *store.Tx, r *domain.PlanningRun, d do
 	}
 	if e = s.retireRequirementDecisions(tx); e != nil {
 		return e
+	}
+	// Only freshly derived tasks use delegated approval. The requirement
+	// admission and exact content revision are now persisted in this atomic
+	// transaction, so the shared goal gate can verify them.
+	auto, err := leaderTaskApprovalEnabled(tx, *r, d, p, settings, true)
+	if err != nil {
+		return err
+	}
+	if auto {
+		for id, t := range proposed {
+			if existingIDs[id] {
+				continue
+			}
+			approved, err := s.approveLeaderTask(tx, *r, &t, p, false)
+			if err != nil {
+				return err
+			}
+			if approved {
+				if e = tx.Put("task", id, t); e != nil {
+					return e
+				}
+			}
+		}
 	}
 	return s.audit(tx, Actor{ID: "leader"}, "requirement.plan_applied", change.ID, result.Reply)
 }

@@ -36,7 +36,7 @@ export function Settings({ section, project, client, refresh, snapshot, snapshot
   return <><SectionTitle title="项目设置" /><Feedback {...action} /><div className="settings-groups">
     {/* Keep the editor and any in-flight save alive when switching categories. */}
     {(openedPublication || section === 'publication') && <div hidden={section !== 'publication'}>
-      <PublicationSettings key={project.publication?.mode ?? 'git'} project={project} nodes={snapshot?.nodes ?? []} nodeDeliverySupported={snapshot?.node_delivery_supported === true} snapshotStale={snapshotStale} client={client} refresh={refresh} />
+      <PublicationSettings key={project.publication?.mode ?? 'git'} project={project} nodes={snapshot?.nodes ?? []} nodeDeliverySupported={snapshot?.node_delivery_supported === true} nodeCenterMergeSupported={snapshot?.node_center_merge_supported === true} snapshotStale={snapshotStale} client={client} refresh={refresh} />
     </div>}
     {section === 'control' && <section aria-labelledby="project-control">
       <h2 id="project-control">项目控制</h2>

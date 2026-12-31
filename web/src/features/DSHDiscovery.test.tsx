@@ -1,5 +1,5 @@
 import { fireEvent,render,screen,waitFor } from '@testing-library/react';
-import { expect,it,vi,describe } from 'vitest';
+import { expect,it,vi,describe,beforeEach,afterEach } from 'vitest';
 import { ApiClient } from '../api/client';
 import { LocalClient, type LocalDSHCLI } from '../api/localClient';
 import { centerSnapshot } from '../test/connectionInfo';
@@ -8,6 +8,11 @@ import { Agents } from './Agents';
 import { DSHDiscovery } from './DSHDiscovery';
 import { RunnerWorkspace } from './RunnerWorkspace';
 import { LocalDSHConfig } from './LocalDSHConfig';
+
+// Shared workspace routing intentionally persists in the URL. Isolate each
+// independent browser fixture without resetting production navigation.
+beforeEach(()=>window.history.replaceState({}, '', '#overview'));
+afterEach(()=>window.history.replaceState({}, '', '#overview'));
 
 const refresh=()=>undefined;
 const raw='C:\\Users\\private\\dsh.exe private-env=secret';
@@ -92,7 +97,8 @@ it('polls only readback after explicit probe request, with no repeated mutation'
 
 it('does not present aged Runner discovery as current capability',async()=>{
  const client=new LocalClient();
- vi.spyOn(client,'snapshot').mockResolvedValue({...nodeSnapshot,node:{...node,last_seen:new Date(Date.now()-60000).toISOString(),capabilities:[{...cap,available:true,discovery_code:'ready'}]}});
+ const readyCapability={...cap,available:true,discovery_code:'ready'};
+ const read=vi.spyOn(client,'snapshot').mockResolvedValue({...nodeSnapshot,node:{...node,last_seen:new Date(Date.now()-60000).toISOString(),capabilities:[readyCapability]}});
  render(<RunnerWorkspace client={client}/>);
  await screen.findByText('规范化问候姓名');
  fireEvent.click(screen.getByRole('button',{name:'Agent 管理'}));
@@ -100,4 +106,11 @@ it('does not present aged Runner discovery as current capability',async()=>{
  expect(screen.getByText(/当前节点未核实。上次发现/)).toBeTruthy();
  expect(screen.queryByText(/最近发现状态/)).toBeNull();
  expect(screen.queryByText('探测可用')).toBeNull();
+ // A fresh report, rather than route navigation or merely a cached ready
+ // field, must be what restores the current discovery badge.
+ read.mockResolvedValue({...nodeSnapshot,node:{...node,last_seen:new Date().toISOString(),capabilities:[readyCapability]}});
+ fireEvent.click(screen.getByRole('button',{name:'刷新 ↻'}));
+ expect(await screen.findByText('探测可用')).toBeTruthy();
+ expect(screen.getByText(/最近发现状态/)).toBeTruthy();
+ expect(screen.queryByText('上次报告 · 待核对')).toBeNull();
 });

@@ -10,7 +10,7 @@ import (
 	"coordica/internal/store"
 )
 
-func TestLeaderOriginalProseCannotCrossLimitedHTTPOrMCP(t *testing.T) {
+func TestLeaderOriginalProseCannotCrossActivityHTTPOrMCP(t *testing.T) {
 	b := newPreparationBridge(t)
 	f := b.fixture
 	secret := "未公布的部署约定松石钟楼"
@@ -26,8 +26,8 @@ func TestLeaderOriginalProseCannotCrossLimitedHTTPOrMCP(t *testing.T) {
 	}
 	for _, handler := range []http.Handler{f.server.AdminHandler(), f.server.Handler()} {
 		owner := boundaryRequest(handler, "GET", "/api/v1/leader/activity", f.owner, "")
-		if owner.Code != http.StatusOK || !strings.Contains(owner.Body.String(), secret) {
-			t.Fatal("Owner display lost original text", owner.Code, owner.Body.String())
+		if owner.Code != http.StatusOK || strings.Contains(owner.Body.String(), secret) || !strings.Contains(owner.Body.String(), "Leader 已更新进展") {
+			t.Fatal("Owner activity leaked raw text or lost status", owner.Code, owner.Body.String())
 		}
 		limited := boundaryRequest(handler, "POST", "/api/v1/chat/leader/activity", b.chat.Token, `{"limit":10}`)
 		if limited.Code != http.StatusOK || strings.Contains(limited.Body.String(), secret) ||

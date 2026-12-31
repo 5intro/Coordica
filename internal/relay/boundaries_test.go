@@ -257,3 +257,45 @@ func TestRelayAllowsOnlyExactClaimRetirementPost(t *testing.T) {
 		t.Fatalf("unexpected retirement receipt: status %d, body %q, requests %d", res.StatusCode, raw, hits.Load())
 	}
 }
+
+func TestNodeTestsRelayExactRunnerSurface(t *testing.T) {
+	f := newFixture(t)
+	var hits atomic.Int32
+	f.center(t, 0, func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil || r.URL.Path != "/api/v1/runner/tests" || r.Header.Get("Authorization") != "Bearer fixture" {
+			t.Error("unexpected relay request")
+			http.Error(w, "unexpected", 400)
+			return
+		}
+		hits.Add(1)
+		_, _ = io.WriteString(w, `{"checks":[],"tests":[]}`)
+	})
+	runner := f.runner(t, 1)
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		req, err := http.NewRequestWithContext(t.Context(), method, serviceURL+"/api/v1/runner/tests", nil)
+		check(t, err)
+		req.Header.Set("Authorization", "Bearer fixture")
+		res, err := runner.Do(req)
+		check(t, err)
+		res.Body.Close()
+		if res.StatusCode != 200 {
+			t.Fatal(res.StatusCode)
+		}
+	}
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPut, "/api/v1/runner/tests"},
+		{http.MethodPost, "/api/v1/runner/tests/other"},
+		{http.MethodGet, "/api/v1/nodes/fixture/tests"},
+		{http.MethodPost, "/api/v1/nodes/fixture/tests/permission"},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), tc.method, serviceURL+tc.path, nil)
+		check(t, err)
+		if res, err := runner.Do(req); err == nil {
+			res.Body.Close()
+			t.Fatal("wrong relay audience", tc)
+		}
+	}
+	if hits.Load() != 2 {
+		t.Fatal(hits.Load())
+	}
+}

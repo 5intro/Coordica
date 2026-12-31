@@ -25,12 +25,13 @@ export function taskWait(task: Task) {
 
 export function boundQueue(snapshot: NodeSnapshot) {
   const assigned = new Set(snapshot.assigned_task_ids);
-  return (snapshot.tasks ?? []).filter(task => assigned.has(task.id) && !task.verification &&
+  return (snapshot.tasks ?? []).filter(task => assigned.has(task.id) && snapshot.runs?.some(run => run.node_id === snapshot.node.id && run.task_id === task.id) && !task.verification &&
     awaitingFirstClaimInSnapshot(task, snapshot.runs));
 }
 
 export function runnerTaskStatus(task: Task, snapshot: NodeSnapshot, stale: boolean) {
   if (stale) return '上次记录 · 状态待核对';
+  if (snapshot.historical_task_ids?.includes(task.id)) return '本机历史 · ' + stateLabel(task.state);
   const wait = taskWait(task);
   if (wait) return wait;
   if (task.state === 'executing') {

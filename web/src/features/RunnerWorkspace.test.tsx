@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { LocalClient } from '../api/localClient';
 import { nodeSnapshot, localRun } from '../test/nodeSnapshot';
 import { RunnerWorkspace } from './RunnerWorkspace';
 
+beforeEach(() => { window.history.replaceState(null, '', '/'); vi.spyOn(window,'scrollTo').mockImplementation(() => {}); });
 afterEach(() => vi.unstubAllGlobals());
 
 const progress = {

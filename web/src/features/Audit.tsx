@@ -19,11 +19,13 @@ export function AuditPage({ snapshot, client, focusId, stale, refreshVersion }: 
   return <CommandReviewAudit key={`${focusId}:${refreshVersion}:${latest?.sequence}`} id={focusId} client={client} stale={stale} />;
 }
 
+const eventLabel = (event: Event): string => commandEventLabel(event) || (event.kind === 'task.leader_approved' ? 'Leader 自动批准任务' : event.kind === 'task.leader_approval_deferred' ? 'Leader 暂缓任务批准' : '');
+
 export function Audit({ events }: { events: Event[] }) {
   const [query, setQuery] = useState('');
   const exact = query.trim();
   const filtered = [...events].sort((a, b) => b.sequence - a.sequence).filter((event) =>
-    `${event.kind} ${commandEventLabel(event)} ${event.actor} ${event.detail} ${event.object_id}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+    `${event.kind} ${eventLabel(event)} ${event.actor} ${event.detail} ${event.object_id}`.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   return <>
     <SectionTitle title="审计记录" />
     <label className="search audit-search">
@@ -56,10 +58,11 @@ function AuditEvents({ events }: { events: Event[] }) {
       <thead><tr><th>序号 / 时间</th><th>动作</th><th>操作者</th><th>对象与依据</th></tr></thead>
       <tbody>{events.map((event) => <tr key={event.sequence}>
         <td><code>#{event.sequence}</code><small>{time(event.time)}</small></td>
-        <td><strong>{commandEventLabel(event) || event.kind}</strong>
-          {commandEventLabel(event) && <small>{event.kind}</small>}</td>
+        <td><strong>{eventLabel(event) || event.kind}</strong>
+          {eventLabel(event) && <small>{event.kind}</small>}</td>
         <td><code>{event.actor}</code></td>
-        <td>{commandEventLabel(event) && <a href={`#audit?id=${event.object_id}`}>核对命令回执</a>}
+        <td>{['task.leader_approved','task.leader_approval_deferred'].includes(event.kind) && <a href={`#tasks?id=${encodeURIComponent(event.object_id)}`}>核对任务批准回执</a>}
+          {commandEventLabel(event) && <a href={`#audit?id=${event.object_id}`}>核对命令回执</a>}
           <details><summary>技术详情：对象与依据</summary><code>{event.object_id}</code>
           <p className="preserve-lines">{event.detail}</p></details></td>
       </tr>)}</tbody>

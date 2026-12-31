@@ -36,6 +36,11 @@ func planningFixture(t *testing.T, enabled bool) (*serviceFixture, domain.Planni
 	if _, e = f.s.ConfigureAutomation(ctx, f.owner, "b-auto", domain.AutomationRequest{ExpectedVersion: settings.Version, Settings: settings}); e != nil {
 		t.Fatal(e)
 	}
+	if enabled {
+		if _, e = f.s.ConfigureTaskApprovalAutomation(ctx, f.owner, "b-delegated-approve", domain.TaskApprovalAutomationRequest{ExpectedVersion: settings.Version + 1, Enabled: &enabled}); e != nil {
+			t.Fatal(e)
+		}
+	}
 	result := domain.LeaderResult{Reply: "Ready", Ready: true, MissingItems: []string{}, Clarifications: []string{}, Scopes: []domain.ScopeProposal{}, MajorDecisions: []domain.MajorDecisionProposal{}, Tasks: []domain.TaskProposal{{Key: "a", Title: "A", Objective: "Build", Acceptance: "Check", RequirementIDs: []string{req.ID}, Paths: []string{"src/**"}, Dependencies: []string{}, HotResources: []string{}, BudgetSeconds: 100, MaxRunSeconds: 30, MaxRepairs: 1, MaxRetries: 1}}}
 	return f, d, result
 }

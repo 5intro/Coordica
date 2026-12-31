@@ -21,6 +21,7 @@ type itFixture struct {
 	owner, node Actor
 	remote      string
 	b           gitops.OID
+	localCenter bool
 }
 
 func itDecode[T any](t *testing.T, data []byte, err error) T {
@@ -141,10 +142,10 @@ func (f *itFixture) claim(t *testing.T, kind string) domain.Assignment {
 		t.Fatal(err)
 	}
 	repo := ""
-	if domain.NodePublication(project) {
+	if domain.NodePublication(project) && !f.localCenter {
 		repo, _ = domain.GitHubRepository(project.RepositoryURL)
 	}
-	data, err := f.s.Claim(context.Background(), f.node, ID("claim_"), domain.ClaimRequest{NodeDeliveryRepository: repo, ReviewContractVersion: domain.ReviewContractVersion, AssignmentContextVersion: domain.AssignmentContextVersion, Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true, Review: true}, {Tool: "claude", Available: true, Structured: true, Cancel: true, Review: true}}}, base)
+	data, err := f.s.Claim(context.Background(), f.node, ID("claim_"), domain.ClaimRequest{NodeDeliveryRepository: repo, NodeCenterMergeVersion: domain.NodeCenterMergeVersion, ReviewContractVersion: domain.ReviewContractVersion, AssignmentContextVersion: domain.AssignmentContextVersion, Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true, Review: true}, {Tool: "claude", Available: true, Structured: true, Cancel: true, Review: true}}}, base)
 	assignment := itDecode[*domain.Assignment](t, data, err)
 	if assignment == nil || assignment.Run.Kind != kind {
 		t.Fatalf("expected %s assignment: %+v", kind, assignment)

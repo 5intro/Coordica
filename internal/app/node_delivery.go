@@ -62,6 +62,12 @@ func (s *Service) NextNodeDelivery(ctx context.Context, a Actor) (*nodedelivery.
 				if b.Phase == "failed" || b.Phase == "merged" || b.Grant.NodeID != a.NodeID {
 					continue
 				}
+				// Once Center has the exact member PR handoff, the member
+				// must not poll for a merge grant. A rebuilt candidate with
+				// a different head/base can still obtain a new branch lease.
+				if g.CenterFinalMerge && b.Phase == "review_wait" && b.Grant.Spec.Head == g.Spec.Head && b.Grant.Spec.Base == g.Spec.Base {
+					continue
+				}
 			} else if !errors.Is(err, domain.ErrNotFound) {
 				return err
 			}
@@ -101,6 +107,9 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 		}
 		if a.NodeID != r.Grant.NodeID {
 			return domain.Fail("forbidden", "节点交付回执身份不符")
+		}
+		if r.Grant.CenterFinalMerge && (r.Stage == "merge_pending" || r.Stage == "merged") {
+			return domain.Fail("forbidden", "本项目仅 Center 可提交或确认合并")
 		}
 		r.Acknowledged = false
 		if r.PullRequest != nil {
@@ -301,7 +310,7 @@ func (w *Integrator) nodeMergeWaiting(ctx context.Context, in domain.Intent) (bo
 		if err != nil {
 			return err
 		}
-		if !domain.NodePublication(p) || in.PublicationMode != "github" {
+		if !domain.NodeFinalMerge(p) || in.PublicationMode != "github" {
 			return nil
 		}
 		project = p
@@ -368,12 +377,22 @@ func validDeliveryRepository(name string) string {
 	}
 	return ""
 }
+func validNodeCenterMergeVersion(v int) int {
+	if v == domain.NodeCenterMergeVersion {
+		return v
+	}
+	return 0
+}
 func nodeDeliveryEligible(p domain.Project, n domain.Node) bool {
 	if !domain.NodePublication(p) {
 		return true
 	}
 	repo, err := domain.GitHubRepository(p.RepositoryURL)
-	return err == nil && n.NodeDeliveryRepository == repo
+	if err == nil && domain.NodeCenterFinalMerge(p) && n.LocalCenter {
+		return true
+	}
+	return err == nil && n.NodeDeliveryRepository == repo &&
+		(!domain.NodeCenterFinalMerge(p) || n.NodeCenterMergeVersion == domain.NodeCenterMergeVersion)
 }
 
 func nodeDeliveryQuiet(tx *store.Tx) error {
@@ -440,6 +459,18 @@ func (s *Service) RetryNodeDeliveryTest(ctx context.Context, a Actor, key, id st
 // Owner presentation is derived, never a permission grant.
 func deliveryPresentation(tx *store.Tx, p domain.Project, c *domain.Candidate, now time.Time) error {
 	if !domain.NodePublication(p) || c.Commit == "" || c.State == "landed" {
+		return nil
+	}
+	local, err := localCenterCandidate(tx, p, *c)
+	if err != nil {
+		// Keep snapshot readable when publication authority is fenced.
+		if c.NodeDelivery == nil {
+			c.NodeDelivery = &domain.NodeDeliverySummary{Phase: "waiting", Head: c.Commit}
+		}
+		c.NodeDelivery.WaitReason = "node_delivery_unavailable"
+		return nil
+	}
+	if local {
 		return nil
 	}
 	var t domain.Task

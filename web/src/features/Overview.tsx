@@ -2,7 +2,7 @@ import { LeaderEntry } from './leader/LeaderEntry';
 import { requirementTasks } from './requirementState';
 import { duration, reasonLabel, roleLabel, runStatus, stateLabel, Status } from '../components/ui';
 import { useState, type ReactNode } from 'react';
-import { PoolRow } from '../components/material/PoolRow';
+import { WorkspaceOverviewPools } from '../components/WorkspaceOverview';
 import { Glass } from '../components/material/Glass';
 import { Icon, type IconName } from '../components/material/icons';
 import { DetailPanel } from '../components/material/DetailPanel';
@@ -268,23 +268,7 @@ export function Overview({ snapshot, snapshotStale = false, navigate, onNewRequi
         </aside>
         <LeaderEntry snapshot={snapshot} stale={snapshotStale} />
       </div>
-      <div className="overview-pools">{[pools.slice(0, 2), pools.slice(2)].map((pair, rowIndex) =>
-        <PoolRow row={rowIndex} count={Math.max(...pair.map((pool) => pool.entries.length))} key={rowIndex}>
-          {pair.map((pool) => <section className="overview-pool-group" key={pool.page} data-pool={pool.page} aria-label={pool.title}>
-            <header>
-              <h2>
-                <Icon name={pool.icon} size={17} />
-                {link(pool.page, pool.title)}
-                <span aria-label={`${pool.title}活动总数`}>{pool.entries.length}</span>
-              </h2>
-            </header>
-            <div className="overview-pool pool-well">{pool.entries.length ? <ul>{pool.entries.map(row)}</ul> : <div className="overview-pool-empty">
-              <Icon name={pool.icon} size={22} />
-              <span>{snapshotStale ? '上次没有记录，待核对' : pool.empty}</span>
-              {!snapshotStale && <small>{pool.hint}</small>}
-            </div>}</div>
-          </section>)}
-        </PoolRow>)}</div>
+      <WorkspaceOverviewPools pools={pools} stale={snapshotStale} open={link} row={row}/>
     </div>
     <details className="overview-management"><summary>项目管理</summary><nav className="overview-tools" aria-label="项目管理入口">{link('initialization', '初始化')}{link('planning', 'Leader 规划与咨询')}{link('automation', '自动化')}{link('runs', '运行与恢复')}{link('audit', '审计历史')}{link('settings', '项目设置')}</nav></details>
     {selection.length > 0 && <WorkItemPanel snapshot={snapshot} snapshotStale={snapshotStale} target={selection.at(-1)!}

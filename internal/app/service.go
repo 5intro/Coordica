@@ -150,7 +150,7 @@ func (s *Service) Export(ctx context.Context, a Actor) (domain.Snapshot, error) 
 	return s.snapshot(ctx, a, -1)
 }
 func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain.Snapshot, error) {
-	v := domain.Snapshot{APIVersion: domain.APIVersion, TaskLifecycleRouting: true, ScopePreviewSupported: true, CheckParameterRevisionSupported: true, WorkShareRouting: true, NodeDeliverySupported: true, CodexPilotRouting: s.CodexPilotRouting}
+	v := domain.Snapshot{APIVersion: domain.APIVersion, NodeTestsSupported: true, TaskLifecycleRouting: true, ScopePreviewSupported: true, CheckParameterRevisionSupported: true, WorkShareRouting: true, NodeDeliverySupported: true, NodeCenterMergeSupported: true, CodexPilotRouting: s.CodexPilotRouting}
 	if err := owner(a); err != nil {
 		return v, err
 	}
@@ -162,6 +162,7 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 		} else if !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
+		v.WorkspaceAccess = domain.OwnerWorkspaceAccess(p.ID)
 		if v.Requirements, err = store.List[domain.Requirement](tx, "requirement"); err != nil {
 			return err
 		}

@@ -1,28 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
-import type { Page } from '../App';
+import type { WorkspacePage } from '../features/workspacePages';
 import { routeEvent } from './useRouteField';
 
 function hashFocus() { return new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('id') ?? undefined; }
-function hashPage(pages: readonly { id: Page }[]): Page | undefined {
+function hashPage<P extends WorkspacePage>(pages: readonly { id: P }[]): P | undefined {
   const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0];
   return pages.find((item) => item.id === hash)?.id;
 }
 
-export function useWorkspaceRoute(pages: readonly { id: Page }[]) {
-  const [page, setPage] = useState<Page>(() => hashPage(pages) ?? 'overview');
-  const [focusId, setFocusId] = useState<string | undefined>(hashFocus);
-  const [visited, setVisited] = useState<Set<Page>>(() => new Set([hashPage(pages) ?? 'overview']));
-  const positions = useRef<Partial<Record<Page, number>>>({});
+export function useWorkspaceRoute<P extends WorkspacePage>(pages: readonly { id: P }[], defaultPage: P, resetOnMount = false) {
+  const [page, setPage] = useState<P>(() => resetOnMount ? defaultPage : hashPage(pages) ?? defaultPage);
+  const [focusId, setFocusId] = useState<string | undefined>(() => !resetOnMount && hashPage(pages) ? hashFocus() : undefined);
+  const [visited, setVisited] = useState<Set<P>>(() => new Set([resetOnMount ? defaultPage : hashPage(pages) ?? defaultPage]));
+  const positions = useRef<Partial<Record<P, number>>>({});
   const currentPage = useRef(page);
-  const locations = useRef<Partial<Record<Page, string>>>({ [page]: window.location.hash });
+  const locations = useRef<Partial<Record<P, string>>>({});
+  if (!resetOnMount && locations.current[page] === undefined && hashPage(pages) === page) locations.current[page] = window.location.hash;
   useEffect(() => {
     let frame: number | undefined;
     function change() {
       if (frame !== undefined) cancelAnimationFrame(frame);
-      const next = hashPage(pages) ?? 'overview';
-      locations.current[next] = window.location.hash;
+      const matched = hashPage(pages);
+      const next = matched ?? defaultPage;
+      if (matched) locations.current[next] = window.location.hash;
       currentPage.current = next;
-      setPage(next); setFocusId(hashFocus());
+      setPage(next); setFocusId(hashPage(pages) ? hashFocus() : undefined);
       setVisited((previous) => new Set([...previous, next]));
       frame = requestAnimationFrame(() => window.scrollTo({
         top: window.history.state?.scroll ?? (next === 'settings' ? 0 : positions.current[next] ?? 0), behavior: 'auto',
@@ -39,11 +41,12 @@ export function useWorkspaceRoute(pages: readonly { id: Page }[]) {
       window.removeEventListener('scroll', remember);
       if (frame !== undefined) cancelAnimationFrame(frame);
     };
-  }, []);
-  function navigate(next: Page, id?: string) {
+  }, [pages, defaultPage]);
+  function navigate(next: P, id?: string) {
+    if (!pages.some(entry => entry.id === next)) return;
     positions.current[page] = window.scrollY;
     window.history.replaceState({ ...window.history.state, scroll: window.scrollY }, '');
-    const hash = !id && locations.current[next] ? locations.current[next]! : `#${next}${id ? `?id=${encodeURIComponent(id)}` : ''}`;
+    const hash = id === undefined && locations.current[next] ? locations.current[next]! : `#${next}${id ? `?id=${encodeURIComponent(id)}` : ''}`;
     if (window.location.hash !== hash) {
       const scroll = next === 'settings' && id ? 0 : positions.current[next] ?? 0;
       window.history.pushState({ scroll }, '', hash);
@@ -53,7 +56,7 @@ export function useWorkspaceRoute(pages: readonly { id: Page }[]) {
     // and scroll through the same shell path used by browser history.
     currentPage.current = next;
     locations.current[next] = hash;
-    setPage(next); setFocusId(hashFocus());
+    setPage(next); setFocusId(hashPage(pages) ? hashFocus() : undefined);
     setVisited((previous) => new Set([...previous, next]));
     window.dispatchEvent(new Event(routeEvent));
   }

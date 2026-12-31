@@ -11,7 +11,7 @@ import (
 	"coordica/internal/store"
 )
 
-func TestRunnerStateNegotiatesConfirmedAssignmentsWithP2(t *testing.T) {
+func TestRunnerStateNegotiatesClaimedAssignmentsWithP2(t *testing.T) {
 	f := newBoundaryFixture(t)
 	active := f.runningAssignment(t)
 	other := f.register(t, "another-runner")
@@ -51,14 +51,15 @@ func TestRunnerStateNegotiatesConfirmedAssignmentsWithP2(t *testing.T) {
 		return state
 	}
 	own := read(f.node.Token)
-	if len(own.AssignedTaskIDs) != 1 || own.AssignedTaskIDs[0] != task.ID || len(own.Tasks) != 2 {
-		t.Fatal("missing confirmed task")
+	if len(own.Tasks) != 1 || own.Tasks[0].ID != active.Task.ID || len(own.Runs) != 1 || own.Runs[0].ID != active.Run.ID {
+		t.Fatal("modern Runner must also receive only its actual claimed task")
 	}
-	for _, item := range own.Tasks {
-		if item.ID == task.ID && (item.AssignedNodeID != f.node.NodeID || item.DispatchWaitReason == "") {
-			t.Fatal("missing bound node or wait reason")
+	for _, id := range own.AssignedTaskIDs {
+		if id == task.ID {
+			t.Fatal("capability header exposed an unclaimed assignment")
 		}
 	}
+
 	if foreign := read(other.Token); len(foreign.Tasks) != 0 || len(foreign.AssignedTaskIDs) != 0 {
 		t.Fatal("capability header widened scope")
 	}
@@ -68,5 +69,8 @@ func TestRunnerStateNegotiatesConfirmedAssignmentsWithP2(t *testing.T) {
 	}
 	if after := read(f.node.Token); len(after.Tasks) != 1 || after.Tasks[0].ID != active.Task.ID || len(after.AssignedTaskIDs) != 0 {
 		t.Fatal("former node retained an unclaimed assignment")
+	}
+	if after := read(other.Token); len(after.Tasks) != 0 || len(after.AssignedTaskIDs) != 0 {
+		t.Fatal("new assignee received private contents before claim")
 	}
 }

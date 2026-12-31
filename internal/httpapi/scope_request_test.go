@@ -81,6 +81,9 @@ func TestMCPHTTPApplicationScopeTriggerAndReplay(t *testing.T) {
 	if _, e = s.ConfigureAutomation(ctx, owner, "transport-auto", domain.AutomationRequest{ExpectedVersion: 1, Settings: settings}); e != nil {
 		t.Fatal(e)
 	}
+	if _, e = s.ConfigureTaskApprovalAutomation(ctx, owner, "transport-task-approval", domain.TaskApprovalAutomationRequest{ExpectedVersion: settings.Version + 1, Enabled: &settings.Enabled}); e != nil {
+		t.Fatal(e)
+	}
 	if _, e = s.SchedulePlanning(ctx, owner, "transport-plan", domain.PlanningMessageRequest{ExpectedVersion: d.Version}); e != nil {
 		t.Fatal(e)
 	}

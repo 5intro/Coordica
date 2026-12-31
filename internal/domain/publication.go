@@ -77,8 +77,20 @@ type PullRequestStatus struct {
 	SyncedAt        time.Time        `json:"synced_at"`
 }
 
+const NodeCenterMergeVersion = 1
+
+// NodePublication controls member-owned local checks, branch push and PR.
 func NodePublication(p Project) bool {
+	return GitHubPublication(p) && (p.Publication.DeliveryMode == "node" || p.Publication.DeliveryMode == "node_center_merge")
+}
+
+// NodeFinalMerge retains the legacy node-owned merge mode. The new team
+// mode delegates branch and PR only; the Integrator alone owns final merge.
+func NodeFinalMerge(p Project) bool {
 	return GitHubPublication(p) && p.Publication.DeliveryMode == "node"
+}
+func NodeCenterFinalMerge(p Project) bool {
+	return GitHubPublication(p) && p.Publication.DeliveryMode == "node_center_merge"
 }
 
 func GitHubPublication(p Project) bool { return p.Publication != nil && p.Publication.Mode == "github" }
@@ -102,10 +114,10 @@ func ValidatePublication(p Project) error {
 		return nil
 	}
 	policy := p.Publication
-	if policy.DeliveryMode != "" && policy.DeliveryMode != "center" && policy.DeliveryMode != "node" {
+	if policy.DeliveryMode != "" && policy.DeliveryMode != "center" && policy.DeliveryMode != "node" && policy.DeliveryMode != "node_center_merge" {
 		return Fail("invalid_input", "不支持的交付方式")
 	}
-	if policy.DeliveryMode == "node" && policy.Mode != "github" {
+	if (policy.DeliveryMode == "node" || policy.DeliveryMode == "node_center_merge") && policy.Mode != "github" {
 		return Fail("invalid_input", "节点自主交付需要 GitHub 发布")
 	}
 	if policy.Mode == "" || policy.Mode == "git" {

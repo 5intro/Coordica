@@ -37,7 +37,13 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 		return e
 	}
 	if r.ScopeRequestID != "" {
+		if len(result.TaskApprovals) > 0 {
+			return domain.Fail("invalid_plan", "scope assessment cannot approve drafts")
+		}
 		return s.deriveScope(tx, r, *d, result, settings, p)
+	}
+	if err := validateDraftApprovalResult(*r, result); err != nil {
+		return err
 	}
 	mappings := map[string]string{}
 	oldPlans, e := store.List[domain.PlanningRun](tx, "planning_run")
@@ -112,6 +118,9 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 			reused[q.Key] = true
 		} else {
 			for _, old := range existingTasks {
+				if old.ID == q.Key || draftProposalDuplicatesTarget(*r, old, t) {
+					return domain.Fail("conflict", "existing pinned draft must use task_approvals, not a replacement proposal")
+				}
 				if old.GoalVersion == d.Version && old.GoalAuthorizationVersion == d.AuthorizationVersion && (sameTaskProposal(old, t) || old.Description == t.Description && old.Acceptance == t.Acceptance && sameStrings(old.RequirementIDs, t.RequirementIDs) && sameStrings(old.AllowedPaths, t.AllowedPaths)) {
 					return domain.Fail("conflict", "existing work must reuse its stable proposal key")
 				}
@@ -253,9 +262,33 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 		d.AdmittedDocumentVersion = d.Version
 		d.AdmittedAuthorizationVersion = d.AuthorizationVersion
 	}
-	auto := ready && settings.Enabled && settings.Version == r.AutomationVersion && !p.Paused
+	// Publish the exact admitted document inside this same transaction so
+	// auto approval uses the real goalGate (the transaction rolls back as a
+	// unit if any proposal is rejected).
+	if e = tx.Put("planning_document", "current", *d); e != nil {
+		return e
+	}
+	auto, e := leaderTaskApprovalEnabled(tx, *r, *d, p, settings, ready && len(result.Scopes) == 0)
+	if e != nil {
+		return e
+	}
 	for _, q := range result.Tasks {
 		if reused[q.Key] {
+			if auto {
+				var old domain.Task
+				if e = tx.Get("task", ids[q.Key], &old); e != nil {
+					return e
+				}
+				approved, err := s.approveLeaderTask(tx, *r, &old, p, true)
+				if err != nil {
+					return err
+				}
+				if approved {
+					if e = tx.Put("task", old.ID, old); e != nil {
+						return e
+					}
+				}
+			}
 			r.TaskIDs = append(r.TaskIDs, ids[q.Key])
 			r.TaskMapping = append(r.TaskMapping, domain.ProposalTaskMapping{Key: q.Key, TaskID: ids[q.Key]})
 			continue
@@ -279,18 +312,22 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 		for _, key := range q.Dependencies {
 			t.Dependencies = append(t.Dependencies, ids[key])
 		}
+		if e = s.audit(tx, Actor{ID: "leader"}, "task.proposed", t.ID, q.Key); e != nil {
+			return e
+		}
 		if auto {
-			t.State = "ready"
-			t.ApprovedVersion = 1
+			if _, e = s.approveLeaderTask(tx, *r, &t, p, false); e != nil {
+				return e
+			}
 		}
 		if e = tx.Put("task", t.ID, t); e != nil {
 			return e
 		}
 		r.TaskIDs = append(r.TaskIDs, t.ID)
 		r.TaskMapping = append(r.TaskMapping, domain.ProposalTaskMapping{Key: q.Key, TaskID: t.ID})
-		if e = s.audit(tx, Actor{ID: "leader"}, "task.proposed", t.ID, q.Key); e != nil {
-			return e
-		}
+	}
+	if e = s.applyDraftApprovals(tx, r, *d, p, settings, auto, result.TaskApprovals); e != nil {
+		return e
 	}
 	for _, q := range result.Scopes {
 		// A planning suggestion cannot widen a committed work contract.

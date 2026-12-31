@@ -78,7 +78,7 @@ func TestLeaderActivityStreamWakesAndEndsWithClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if data := next(); !strings.Contains(data, "实时公开活动") {
+	if data := next(); !strings.Contains(data, "Leader 已更新进展") || strings.Contains(data, "实时公开活动") {
 		t.Fatal(data)
 	}
 	cancel()

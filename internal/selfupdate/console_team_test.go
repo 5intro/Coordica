@@ -105,15 +105,24 @@ func pairFixture(t *testing.T, center, node *testConsole, relayed bool) (func(),
 	return stop, info, fixtureBytes(t, filepath.Join(node.data, "runner.json"))
 }
 
-func verifyNode(t *testing.T, node *testConsole, registration []byte) {
+func registeredNodeID(t *testing.T, registration []byte) string {
 	t.Helper()
 	var cfg struct {
 		NodeID string `json:"node_id"`
 	}
 	mustFixture(t, json.Unmarshal(registration, &cfg))
+	if cfg.NodeID == "" {
+		t.Fatal("paired registration lacks node identity")
+	}
+	return cfg.NodeID
+}
+
+func verifyNode(t *testing.T, node *testConsole, registration []byte) {
+	t.Helper()
+	nodeID := registeredNodeID(t, registration)
 	var state domain.NodeSnapshot
 	waitFixture(t, "paired node reconnect", func() bool { return node.call("local/state", nil, &state) == 200 })
-	if cfg.NodeID == "" || state.Node.ID != cfg.NodeID || !bytes.Equal(fixtureBytes(t, filepath.Join(node.data, "runner.json")), registration) {
+	if state.Node.ID != nodeID || !bytes.Equal(fixtureBytes(t, filepath.Join(node.data, "runner.json")), registration) {
 		t.Fatal("paired identity changed")
 	}
 }
@@ -138,6 +147,56 @@ func rollbackFixture(t *testing.T, center *testConsole, old, next consoleBuild) 
 	mustFixture(t, os.Remove(fail))
 }
 
+// The current Center provisions one separate, disabled local execution node
+// on startup. Pin the remote registration by ID; ordering and the visible
+// display name are not identities. The legacy P2 Center has no local node.
+func teamNodes(t *testing.T, snapshot domain.Snapshot, remoteID string, wantLocal bool) (remote, local domain.Node) {
+	t.Helper()
+	want := 1
+	if wantLocal {
+		want++
+	}
+	if len(snapshot.Nodes) != want || len(snapshot.Runs) != 0 {
+		t.Fatalf("unexpected Center state: nodes=%d (want %d) runs=%d", len(snapshot.Nodes), want, len(snapshot.Runs))
+	}
+	for _, n := range snapshot.Nodes {
+		switch {
+		case n.ID == remoteID && !n.LocalCenter && remote.ID == "":
+			remote = n
+		case wantLocal && n.LocalCenter && n.ID != "" && n.ID != remoteID && local.ID == "":
+			local = n
+		default:
+			t.Fatal("unexpected, duplicate or misclassified node identity")
+		}
+	}
+	if remote.ID != remoteID || remote.Revoked {
+		t.Fatal("paired remote identity is missing or revoked")
+	}
+	if wantLocal && (local.ID == "" || !local.DisabledNewWork || !local.SchedulingConfigured || local.Revoked) {
+		t.Fatal("embedded Center identity missing or not safely disabled")
+	}
+	return remote, local
+}
+
+func verifyTeamNodes(t *testing.T, center *testConsole, remoteID string, wantLocal bool, localID string) (domain.Snapshot, domain.Node, domain.Node) {
+	t.Helper()
+	var snapshot domain.Snapshot
+	waitFixture(t, "Center team snapshot", func() bool { return center.call("state", nil, &snapshot) == 200 })
+	remote, local := teamNodes(t, snapshot, remoteID, wantLocal)
+	if localID != "" && local.ID != localID {
+		t.Fatal("embedded Center identity changed")
+	}
+	if _, err := os.Stat(filepath.Join(center.data, "local-agent", "claim.json")); !os.IsNotExist(err) {
+		t.Fatal("disabled embedded node created a claim")
+	}
+	for _, event := range snapshot.Events {
+		if event.Kind == "run.claim.retired" && event.ObjectID != remoteID {
+			t.Fatal("unexpected retirement outside the paired remote claim")
+		}
+	}
+	return snapshot, remote, local
+}
+
 // No project is admitted: the Runner persists an unanswered claim. Maintenance
 // must keep that exact claim over an outage and retire it at the paired Center.
 func exerciseTeamUpdate(t *testing.T, old, next consoleBuild, relayed bool) {
@@ -147,6 +206,8 @@ func exerciseTeamUpdate(t *testing.T, old, next consoleBuild, relayed bool) {
 	stopCenter, identity, registration := pairFixture(t, center, node, relayed)
 	stopNode := node.start(t)
 	verifyNode(t, node, registration)
+	remoteID := registeredNodeID(t, registration)
+	_, _, initialLocal := verifyTeamNodes(t, center, remoteID, old.tag != "vFixtureP2", "")
 	claim := filepath.Join(node.data, "claim.json")
 	waitFixture(t, "unanswered claim", func() bool { _, err := os.Stat(claim); return err == nil })
 	before := fixtureBytes(t, claim)
@@ -157,9 +218,11 @@ func exerciseTeamUpdate(t *testing.T, old, next consoleBuild, relayed bool) {
 	assertClaimBlocked(t, node, old, before)
 	center.start(t)
 	verifyNode(t, node, registration)
+	verifyTeamNodes(t, center, remoteID, old.tag != "vFixtureP2", initialLocal.ID)
 	if relayed && old.tag != "vFixtureP2" {
 		rollbackFixture(t, center, old, next)
 		verifyNode(t, node, registration)
+		verifyTeamNodes(t, center, remoteID, true, initialLocal.ID)
 	}
 	center.update(t, "stage", next)
 	c := center.awaitResult(t, "ready", old, next)
@@ -169,6 +232,7 @@ func exerciseTeamUpdate(t *testing.T, old, next consoleBuild, relayed bool) {
 		t.Fatal("Center identity or running commit mismatch after upgrade")
 	}
 	verifyNode(t, node, registration)
+	_, _, upgradedLocal := verifyTeamNodes(t, center, remoteID, true, initialLocal.ID)
 	if !bytes.Equal(before, fixtureBytes(t, claim)) {
 		t.Fatal("reconnect abandoned the original claim")
 	}
@@ -178,6 +242,12 @@ func exerciseTeamUpdate(t *testing.T, old, next consoleBuild, relayed bool) {
 		// Updating just the Center cannot settle that outstanding claim.
 		assertClaimBlocked(t, node, old, before)
 		verifyNode(t, node, registration)
+		blockedSnapshot, _, _ := verifyTeamNodes(t, center, remoteID, true, upgradedLocal.ID)
+		for _, event := range blockedSnapshot.Events {
+			if event.Kind == "run.claim.retired" {
+				t.Fatal("legacy relay retired an unsupported outstanding claim")
+			}
+		}
 		if ch.downloads.Load() != 2 {
 			t.Fatal("retry redownloaded the verified package")
 		}
@@ -193,13 +263,13 @@ func exerciseTeamUpdate(t *testing.T, old, next consoleBuild, relayed bool) {
 	if _, err := os.Stat(filepath.Join(r.DataBackup, "data", "claim.json")); !os.IsNotExist(err) {
 		t.Fatal("unsettled claim in upgrade snapshot")
 	}
-	var snapshot domain.Snapshot
-	if center.call("state", nil, &snapshot) != 200 || len(snapshot.Nodes) != 1 || len(snapshot.Runs) != 0 {
-		t.Fatal("unexpected Center state")
-	}
+	snapshot, remote, _ := verifyTeamNodes(t, center, remoteID, true, upgradedLocal.ID)
 	retired := 0
 	for _, event := range snapshot.Events {
-		if event.Kind == "run.claim.retired" && event.ObjectID == snapshot.Nodes[0].ID {
+		if event.Kind == "run.claim.retired" {
+			if event.ObjectID != remoteID {
+				t.Fatal("unexpected retirement outside the paired remote claim")
+			}
 			retired++
 		}
 	}
@@ -230,15 +300,22 @@ func exerciseTeamUpdate(t *testing.T, old, next consoleBuild, relayed bool) {
 	// A normal cold restart keeps identity, credential bytes and relay
 	// registration, obtains a genuinely newer heartbeat, and still reports
 	// the surviving supervisor. No automatic startup or re-pair.
-	oldHeartbeat := snapshot.Nodes[0].LastSeen
+	oldHeartbeat := remote.LastSeen
 	stopNode()
 	node.start(t)
 	verifyNode(t, node, registration)
 	waitFixture(t, "new Runner heartbeat after cold restart", func() bool {
 		var current domain.Snapshot
-		return center.call("state", nil, &current) == 200 && len(current.Nodes) == 1 &&
-			current.Nodes[0].ID == snapshot.Nodes[0].ID && current.Nodes[0].LastSeen.After(oldHeartbeat)
+		if center.call("state", nil, &current) != 200 {
+			return false
+		}
+		fresh, local := teamNodes(t, current, remoteID, true)
+		if local.ID != upgradedLocal.ID {
+			t.Fatal("embedded Center identity changed during remote restart")
+		}
+		return fresh.LastSeen.After(oldHeartbeat)
 	})
+	verifyTeamNodes(t, center, remoteID, true, upgradedLocal.ID)
 	var restarted Status
 	if node.call("local/update", nil, &restarted) != 200 || restarted.Build.Commit != next.Commit ||
 		restarted.Supervisor.State != status.Supervisor.State || restarted.Trust.Fingerprint != status.Trust.Fingerprint {

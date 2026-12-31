@@ -313,3 +313,45 @@ func TestBrowserCancellationPropagatesToCenterRequest(t *testing.T) {
 		t.Fatalf("canceled request status = %d", w.Code)
 	}
 }
+
+func TestLocalWorkspaceRoleRejectsOwnerOrForeignNode(t *testing.T) {
+	for _, tc := range []struct {
+		name, access string
+		expected     string
+	}{
+		{"owner", `{"role":"owner","capabilities":["manage_nodes"]}`, "own"},
+		{"foreign", `{"role":"node","node_id":"foreign","project_id":"project","capabilities":["read_own_runs"]}`, "own"},
+		{"owner-operation", `{"role":"node","node_id":"own","project_id":"project","capabilities":["manage_nodes"]}`, "own"},
+		{"unexpected-runtime-identity", `{"role":"node","node_id":"own","project_id":"project","capabilities":["read_own_runs"]}`, "another"},
+		{"no-project-submission", `{"role":"node","node_id":"own","capabilities":["submit_requirement"]}`, "own"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := (&Server{ExpectedNodeID: tc.expected, API: clientFunc(func(context.Context, string, string, string, any) (json.RawMessage, error) {
+				return []byte(`{"api_version":"v1","node":{"id":"own"},"workspace_access":` + tc.access + `}`), nil
+			})}).Handler()
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, localRequest("GET", "/api/v1/local/state", ""))
+			if w.Code != http.StatusBadGateway || strings.Contains(w.Body.String(), "workspace_access") {
+				t.Fatal("foreign permissions surfaced", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestLegacyCenterClaimScopeDropsUnclaimedAndNewAssigneeMaterial(t *testing.T) {
+	handler := (&Server{ExpectedNodeID: "own", API: clientFunc(func(context.Context, string, string, string, any) (json.RawMessage, error) {
+		return []byte(`{"api_version":"v1","node":{"id":"own"},"project_name":"fixture","tasks":[
+   {"id":"pending","title":"PRIVATE_PENDING","assigned_node_id":"own"},
+   {"id":"old","title":"PRIVATE_NEW_ASSIGNEE","development_node_id":"foreign","generation":2,"authorization_version":2}
+  ],"assigned_task_ids":["pending"],"runs":[{"id":"own-run","node_id":"own","task_id":"old","generation":1,"authorization_version":1,"state":"failed"}],"requirements":[]}`), nil
+	})}).Handler()
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, localRequest("GET", "/api/v1/local/state", ""))
+	if w.Code != http.StatusOK || strings.Contains(w.Body.String(), "PRIVATE_") || strings.Contains(w.Body.String(), "foreign") {
+		t.Fatal("legacy proxy leaked task content", w.Code, w.Body.String())
+	}
+	var snap domain.NodeSnapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil || len(snap.Tasks) != 1 || snap.Tasks[0].ID != "old" || len(snap.HistoricalTaskIDs) != 1 || len(snap.AssignedTaskIDs) != 0 {
+		t.Fatal("legacy claim history missing", err, snap)
+	}
+}

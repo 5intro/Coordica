@@ -1,5 +1,6 @@
 import type { LocalInfo as ProtocolLocalInfo, NodeSnapshot, Requirement, RequirementProposal } from '../api.generated';
 import { ApiClient, ApiError, isWriteReceiptUnconfirmed } from './client';
+import { validRunnerAccess } from './workspaceAccess';
 
 export interface LocalDSHCLI {
   override: string;
@@ -70,6 +71,10 @@ export class LocalClient {
       throw new ApiError('incompatible_response', '本机状态契约不兼容，请更新 Coordica。');
     }
     if (snapshot.node.revoked) throw new ApiError('forbidden', '节点已撤销，请联系 Owner 核对配对状态。', 403);
+    if (!validRunnerAccess(snapshot.workspace_access, snapshot.node.id)
+      || (snapshot.workspace_access && Boolean(snapshot.workspace_access.project_id) !== Boolean(snapshot.project_name))) {
+      throw new ApiError('incompatible_response', '本机角色或项目权限不匹配，已停止显示。');
+    }
     const ownRuns = snapshot.runs ?? [];
     if (ownRuns.some((run) => !run || typeof run.started_at !== 'string')) {
       throw new ApiError('incompatible_response', '本机执行记录格式无效，请更新 Coordica。');
@@ -84,16 +89,33 @@ export class LocalClient {
     const runTasks = new Map(ownRuns.map(run => [run.id, run.task_id]));
     const runTaskIDs = new Set(runTasks.values());
     const assigned = new Set(assignedIDs);
+    const historyIDs = snapshot.historical_task_ids ?? [];
+    if (!Array.isArray(historyIDs) || new Set(historyIDs).size !== historyIDs.length || historyIDs.some(id => {
+      const task = tasks.get(id);
+      return typeof id !== 'string' || !task || assigned.has(id) || !runTaskIDs.has(id)
+        || !task.current_run_id || runTasks.get(task.current_run_id) !== id;
+    })) throw new ApiError('incompatible_response', '本机历史任务关联无效，已停止显示。');
     if (ownRuns.some(run => run.node_id !== snapshot.node.id || !run.id || !run.task_id)
       || (snapshot.requirements ?? []).some(r => !r || r.source_node_id !== snapshot.node.id || typeof r.created_at !== 'string')
-      || (snapshot.tasks ?? []).some(task => !task || (!runTaskIDs.has(task.id) && !assigned.has(task.id)))) {
+      || (snapshot.tasks ?? []).some(task => !task || !runTaskIDs.has(task.id))
+      || assignedIDs.some(id => !runTaskIDs.has(id))) {
       throw new ApiError('incompatible_response', '本机状态包含不属于此节点的记录，已停止显示。');
     }
     const projection = snapshot.workbench;
     const reviews = new Map(Array.isArray(projection?.reviews) ? projection.reviews.map(r => [r?.id, r]) : []);
     const reqIDs = new Set((snapshot.requirements ?? []).map(r => r.id));
+    const runsByID = new Map(ownRuns.map(run => [run.id, run]));
     if (projection && (!Array.isArray(projection.reviews) || !Array.isArray(projection.documents) || !Array.isArray(projection.tests)
-      || projection.reviews.some(r => !r || !r.id || !runTaskIDs.has(r.task_id))
+      || (projection.claimed_requirements != null && (!Array.isArray(projection.claimed_requirements) ||
+        projection.claimed_requirements.some(item => !item || !item.requirement_id || !item.task_id || !item.run_id
+          || !Number.isSafeInteger(item.content_revision) || item.content_revision < 1 || typeof item.title !== 'string' || typeof item.body !== 'string'
+          || runTasks.get(item.run_id) !== item.task_id || runsByID.get(item.run_id)?.requirement_revisions?.[item.requirement_id] !== item.content_revision)))
+      || projection.reviews.some(r => !r || !r.id || !runTaskIDs.has(r.task_id) || (r.run_id && (() => {
+        const run = runsByID.get(r.run_id);
+        if (!run || run.task_id !== r.task_id) return true;
+        return r.id === run.id ? run.kind !== 'review' || r.candidate_id !== run.candidate_id || r.commit !== run.base
+          : run.kind !== 'implement' || r.candidate_id !== r.id;
+      })()))
       || projection.tests.some(t => !t || !t.id || !t.task_id || !(runTasks.get(t.id) === t.task_id
         || (reviews.get(t.id)?.task_id === t.task_id && reviews.get(t.id)?.commit === t.commit))
         || !Number.isSafeInteger(t.passed) || !Number.isSafeInteger(t.failed) || t.passed < 0 || t.failed < 0)

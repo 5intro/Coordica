@@ -11,9 +11,9 @@ type Props = { snapshot: Snapshot; client: ApiClient; refresh: () => void; initi
 export function Planning(props: Props) {
   return (
     <div className="leader-workspace">
-      <SectionTitle title="Leader 对话追踪" />
+      <SectionTitle title="Leader 对话追踪" description="业务进度、待决策事项与已确认成果" />
       <div className="leader-tracking-layout">
-        <LeaderActivityPanel key={props.snapshot.project?.id ?? 'empty'} client={props.client} />
+        <LeaderActivityPanel key={props.snapshot.project?.id ?? 'empty'} client={props.client} snapshot={props.snapshot} />
         <LeaderQuestions snapshot={props.snapshot} client={props.client} refresh={props.refresh} />
       </div>
       <details className="panel leader-controls" open={!!props.initialId}>

@@ -70,7 +70,8 @@ type RequirementProposal struct {
 	Body          string `json:"body"`
 }
 type Task struct {
-	ScopeContinuation *ScopeContinuation `json:"scope_continuation,omitempty"`
+	LeaderApproval    *LeaderTaskApproval `json:"leader_approval,omitempty"`
+	ScopeContinuation *ScopeContinuation  `json:"scope_continuation,omitempty"`
 
 	DevelopmentNodeID string `json:"development_node_id,omitempty"`
 	ReviewNodeID      string `json:"review_node_id,omitempty"`
@@ -142,10 +143,12 @@ type Capability struct {
 	Detail     string `json:"detail"`
 }
 type Node struct {
+	LocalCenter               bool                        `json:"local_center,omitempty"`
 	ExecutionPreflightVersion int                         `json:"execution_preflight_version,omitempty"`
 	ExecutionPreflights       []ExecutionPreflightReceipt `json:"execution_preflights,omitempty"`
 
 	NodeDeliveryRepository string           `json:"node_delivery_repository,omitempty"`
+	NodeCenterMergeVersion int              `json:"node_center_merge_version,omitempty"`
 	Draining               bool             `json:"draining"`
 	DisabledNewWork        bool             `json:"disabled_new_work"`
 	SchedulingConfigured   bool             `json:"scheduling_configured"`
@@ -269,48 +272,56 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
-	CheckParameterRevisionSupported bool `json:"check_parameter_revision_supported,omitempty"`
-	ScopePreviewSupported           bool `json:"scope_preview_supported,omitempty"`
+	NodeTestsSupported              bool             `json:"node_tests_supported,omitempty"`
+	WorkspaceAccess                 *WorkspaceAccess `json:"workspace_access,omitempty"`
+	CheckParameterRevisionSupported bool             `json:"check_parameter_revision_supported,omitempty"`
+	ScopePreviewSupported           bool             `json:"scope_preview_supported,omitempty"`
 
 	TaskLifecycleRouting bool `json:"task_lifecycle_routing,omitempty"`
 
-	TaskScopeIssues       map[string]ScopePathIssue `json:"task_scope_issues,omitempty"`
-	NodeDeliverySupported bool                      `json:"node_delivery_supported,omitempty"`
-	WorkShareRouting      bool                      `json:"work_share_routing,omitempty"`
-	WorkShares            []WorkShare               `json:"work_shares,omitempty"`
-	CodexPilotRouting     bool                      `json:"codex_pilot_routing,omitempty"`
-	TestSuites            []TestSuite               `json:"test_suites,omitempty"`
-	Initialization        *Initialization           `json:"initialization,omitempty"`
-	Conversations         []ConversationRequest     `json:"conversations"`
-	ConsultationAccount   *ConsultationAccount      `json:"consultation_account,omitempty"`
-	Automation            AutomationSettings        `json:"automation"`
-	PlanningDocument      *PlanningDocument         `json:"planning_document"`
-	LeaderMessages        []LeaderMessage           `json:"leader_messages"`
-	PlanningRuns          []PlanningRun             `json:"planning_runs"`
-	Decisions             []Decision                `json:"decisions"`
-	ScopeRequests         []ScopeAssessment         `json:"scope_requests"`
-	Blocks                []BlockItem               `json:"blocks"`
-	APIVersion            string                    `json:"api_version"`
-	Project               *Project                  `json:"project"`
-	Requirements          []Requirement             `json:"requirements"`
-	Tasks                 []Task                    `json:"tasks"`
-	Runs                  []Run                     `json:"runs"`
-	Candidates            []Candidate               `json:"candidates"`
-	Nodes                 []Node                    `json:"nodes"`
-	Events                []Event                   `json:"events"`
+	TaskScopeIssues          map[string]ScopePathIssue `json:"task_scope_issues,omitempty"`
+	NodeDeliverySupported    bool                      `json:"node_delivery_supported,omitempty"`
+	NodeCenterMergeSupported bool                      `json:"node_center_merge_supported,omitempty"`
+	WorkShareRouting         bool                      `json:"work_share_routing,omitempty"`
+	WorkShares               []WorkShare               `json:"work_shares,omitempty"`
+	CodexPilotRouting        bool                      `json:"codex_pilot_routing,omitempty"`
+	TestSuites               []TestSuite               `json:"test_suites,omitempty"`
+	Initialization           *Initialization           `json:"initialization,omitempty"`
+	Conversations            []ConversationRequest     `json:"conversations"`
+	ConsultationAccount      *ConsultationAccount      `json:"consultation_account,omitempty"`
+	Automation               AutomationSettings        `json:"automation"`
+	PlanningDocument         *PlanningDocument         `json:"planning_document"`
+	LeaderMessages           []LeaderMessage           `json:"leader_messages"`
+	PlanningRuns             []PlanningRun             `json:"planning_runs"`
+	Decisions                []Decision                `json:"decisions"`
+	ScopeRequests            []ScopeAssessment         `json:"scope_requests"`
+	Blocks                   []BlockItem               `json:"blocks"`
+	APIVersion               string                    `json:"api_version"`
+	Project                  *Project                  `json:"project"`
+	Requirements             []Requirement             `json:"requirements"`
+	Tasks                    []Task                    `json:"tasks"`
+	Runs                     []Run                     `json:"runs"`
+	Candidates               []Candidate               `json:"candidates"`
+	Nodes                    []Node                    `json:"nodes"`
+	Events                   []Event                   `json:"events"`
 
 	InitializationSourceVerified *bool `json:"initialization_source_verified,omitempty"`
 }
 type NodeSnapshot struct {
-	AssignedTaskIDs []string                 `json:"assigned_task_ids,omitempty"`
-	Workbench       *RunnerWorkbenchReceipts `json:"workbench,omitempty"`
-	APIVersion      string                   `json:"api_version"`
-	Node            Node                     `json:"node"`
-	ProjectName     string                   `json:"project_name"`
-	ProjectPaused   bool                     `json:"project_paused"`
-	Tasks           []Task                   `json:"tasks"`
-	Runs            []Run                    `json:"runs"`
-	Requirements    []Requirement            `json:"requirements"`
+	ClaimedPoolsScoped bool                     `json:"claimed_pools_scoped,omitempty"`
+	DeliveryMode       string                   `json:"delivery_mode,omitempty"`
+	NodeTestsSupported bool                     `json:"node_tests_supported,omitempty"`
+	WorkspaceAccess    *WorkspaceAccess         `json:"workspace_access,omitempty"`
+	HistoricalTaskIDs  []string                 `json:"historical_task_ids,omitempty"`
+	AssignedTaskIDs    []string                 `json:"assigned_task_ids,omitempty"`
+	Workbench          *RunnerWorkbenchReceipts `json:"workbench,omitempty"`
+	APIVersion         string                   `json:"api_version"`
+	Node               Node                     `json:"node"`
+	ProjectName        string                   `json:"project_name"`
+	ProjectPaused      bool                     `json:"project_paused"`
+	Tasks              []Task                   `json:"tasks"`
+	Runs               []Run                    `json:"runs"`
+	Requirements       []Requirement            `json:"requirements"`
 }
 type Pairing struct {
 	ID        string    `json:"id"`
@@ -381,6 +392,7 @@ type ClaimRequest struct {
 	ExecutionPreflightVersion int                         `json:"execution_preflight_version,omitempty"`
 	ExecutionPreflights       []ExecutionPreflightReceipt `json:"execution_preflights,omitempty"`
 	NodeDeliveryRepository    string                      `json:"node_delivery_repository,omitempty"`
+	NodeCenterMergeVersion    int                         `json:"node_center_merge_version,omitempty"`
 	ReviewContractVersion     int                         `json:"review_contract_version,omitempty"`
 	ProgressVersion           int                         `json:"progress_version,omitempty"`
 	Capabilities              []Capability                `json:"capabilities"`

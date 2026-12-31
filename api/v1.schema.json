@@ -493,6 +493,9 @@
     "AutomationSettings": {
       "additionalProperties": false,
       "properties": {
+        "auto_approve_tasks": {
+          "type": "boolean"
+        },
         "development_model": {
           "type": "string"
         },
@@ -540,6 +543,7 @@
         }
       },
       "required": [
+        "auto_approve_tasks",
         "version",
         "enabled",
         "development_tool",
@@ -1846,6 +1850,9 @@
             "array",
             "null"
           ]
+        },
+        "node_center_merge_version": {
+          "type": "integer"
         },
         "node_delivery_repository": {
           "type": "string"
@@ -3155,6 +3162,82 @@
       ],
       "type": "object"
     },
+    "DraftApprovalRequestTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_authorization_version": {
+          "type": "integer"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "expected_version",
+        "expected_authorization_version"
+      ],
+      "type": "object"
+    },
+    "DraftApprovalTarget": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_version": {
+          "type": "integer"
+        },
+        "contract_digest": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "task_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "task_id",
+        "task_version",
+        "authorization_version",
+        "contract_digest"
+      ],
+      "type": "object"
+    },
+    "DraftTaskApprovalProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "contract_digest": {
+          "type": "string"
+        },
+        "decision": {
+          "type": "string"
+        },
+        "expected_authorization_version": {
+          "type": "integer"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "expected_version",
+        "expected_authorization_version",
+        "contract_digest",
+        "decision",
+        "reason"
+      ],
+      "type": "object"
+    },
     "Event": {
       "additionalProperties": false,
       "properties": {
@@ -4363,6 +4446,9 @@
         "kind": {
           "type": "string"
         },
+        "priority": {
+          "type": "string"
+        },
         "sequence": {
           "type": "integer"
         },
@@ -4437,6 +4523,59 @@
       ],
       "type": "object"
     },
+    "LeaderBusinessFact": {
+      "additionalProperties": false,
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "object_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "object_kind": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "label"
+      ],
+      "type": "object"
+    },
+    "LeaderBusinessProgress": {
+      "additionalProperties": false,
+      "properties": {
+        "facts": {
+          "items": {
+            "$ref": "#/$defs/LeaderBusinessFact"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "summary",
+        "facts"
+      ],
+      "type": "object"
+    },
     "LeaderConfiguration": {
       "additionalProperties": false,
       "properties": {
@@ -4487,6 +4626,16 @@
     "LeaderExecution": {
       "additionalProperties": false,
       "properties": {
+        "business": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LeaderBusinessProgress"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "purpose": {
           "type": "string"
         },
@@ -4621,6 +4770,15 @@
             "null"
           ]
         },
+        "task_approvals": {
+          "items": {
+            "$ref": "#/$defs/DraftTaskApprovalProposal"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "tasks": {
           "items": {
             "$ref": "#/$defs/TaskProposal"
@@ -4662,6 +4820,74 @@
       "required": [
         "tool",
         "model"
+      ],
+      "type": "object"
+    },
+    "LeaderTaskApproval": {
+      "additionalProperties": false,
+      "properties": {
+        "approved_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "authorization_version": {
+          "type": "integer"
+        },
+        "automation_version": {
+          "type": "integer"
+        },
+        "baseline_digest": {
+          "type": "string"
+        },
+        "baseline_version": {
+          "type": "integer"
+        },
+        "evaluated_draft": {
+          "type": "boolean"
+        },
+        "goal_authorization_version": {
+          "type": "integer"
+        },
+        "goal_version": {
+          "type": "integer"
+        },
+        "planning_generation": {
+          "type": "integer"
+        },
+        "planning_run_id": {
+          "type": "string"
+        },
+        "policy_digest": {
+          "type": "string"
+        },
+        "policy_version": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "task_version": {
+          "type": "integer"
+        },
+        "test_policy_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "policy_version",
+        "test_policy_version",
+        "policy_digest",
+        "planning_run_id",
+        "planning_generation",
+        "automation_version",
+        "task_version",
+        "authorization_version",
+        "baseline_version",
+        "baseline_digest",
+        "goal_version",
+        "goal_authorization_version",
+        "reason",
+        "approved_at"
       ],
       "type": "object"
     },
@@ -4827,8 +5053,14 @@
           "format": "date-time",
           "type": "string"
         },
+        "local_center": {
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
+        },
+        "node_center_merge_version": {
+          "type": "integer"
         },
         "node_delivery_repository": {
           "type": "string"
@@ -4969,8 +5201,26 @@
             "null"
           ]
         },
+        "claimed_pools_scoped": {
+          "type": "boolean"
+        },
+        "delivery_mode": {
+          "type": "string"
+        },
+        "historical_task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "node": {
           "$ref": "#/$defs/Node"
+        },
+        "node_tests_supported": {
+          "type": "boolean"
         },
         "project_name": {
           "type": "string"
@@ -5014,6 +5264,16 @@
               "type": "null"
             }
           ]
+        },
+        "workspace_access": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceAccess"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -5024,6 +5284,265 @@
         "tasks",
         "runs",
         "requirements"
+      ],
+      "type": "object"
+    },
+    "NodeTest": {
+      "additionalProperties": false,
+      "properties": {
+        "check_name": {
+          "type": "string"
+        },
+        "delivery_id": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeTestEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_result": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "procedure": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "task_id",
+        "name",
+        "description",
+        "procedure",
+        "expected_result",
+        "enabled",
+        "node_id",
+        "version"
+      ],
+      "type": "object"
+    },
+    "NodeTestCheckRef": {
+      "additionalProperties": false,
+      "properties": {
+        "check_name": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "delivery_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "state",
+        "run_id",
+        "check_name",
+        "commit",
+        "source"
+      ],
+      "type": "object"
+    },
+    "NodeTestDraft": {
+      "additionalProperties": false,
+      "properties": {
+        "check_name": {
+          "type": "string"
+        },
+        "delivery_id": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "expected_result": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "procedure": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "task_id",
+        "name",
+        "description",
+        "procedure",
+        "expected_result",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "NodeTestEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "check_name": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "run_id",
+        "check_name",
+        "commit",
+        "source"
+      ],
+      "type": "object"
+    },
+    "NodeTestPermission": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "node_id",
+        "version",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "NodeTestPermissionSave": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "expected_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_version",
+        "enabled"
+      ],
+      "type": "object"
+    },
+    "NodeTestSave": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_version": {
+          "type": "integer"
+        },
+        "permission_version": {
+          "type": "integer"
+        },
+        "test": {
+          "$ref": "#/$defs/NodeTestDraft"
+        }
+      },
+      "required": [
+        "expected_version",
+        "permission_version",
+        "test"
+      ],
+      "type": "object"
+    },
+    "NodeTestsSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/NodeTestCheckRef"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "permission": {
+          "$ref": "#/$defs/NodeTestPermission"
+        },
+        "tests": {
+          "items": {
+            "$ref": "#/$defs/NodeTest"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "checks",
+        "permission",
+        "tests"
       ],
       "type": "object"
     },
@@ -5175,6 +5694,15 @@
     "PlanningMessageRequest": {
       "additionalProperties": false,
       "properties": {
+        "draft_approval_targets": {
+          "items": {
+            "$ref": "#/$defs/DraftApprovalRequestTarget"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "expected_version": {
           "type": "integer"
         },
@@ -5198,6 +5726,9 @@
       "additionalProperties": false,
       "properties": {
         "accounting_target": {
+          "type": "string"
+        },
+        "approval_policy_digest": {
           "type": "string"
         },
         "attempt": {
@@ -5237,6 +5768,18 @@
         },
         "document_version": {
           "type": "integer"
+        },
+        "draft_approval_explicit": {
+          "type": "boolean"
+        },
+        "draft_approval_targets": {
+          "items": {
+            "$ref": "#/$defs/DraftApprovalTarget"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "elapsed_seconds": {
           "type": "integer"
@@ -7045,6 +7588,42 @@
       ],
       "type": "object"
     },
+    "RunnerClaimedRequirement": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "content_revision": {
+          "type": "integer"
+        },
+        "requirement_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "task_id",
+        "requirement_id",
+        "content_revision",
+        "state",
+        "title",
+        "body"
+      ],
+      "type": "object"
+    },
     "RunnerDocumentReceipt": {
       "additionalProperties": false,
       "properties": {
@@ -7072,10 +7651,16 @@
     "RunnerReviewReceipt": {
       "additionalProperties": false,
       "properties": {
+        "candidate_id": {
+          "type": "string"
+        },
         "commit": {
           "type": "string"
         },
         "id": {
+          "type": "string"
+        },
+        "run_id": {
           "type": "string"
         },
         "state": {
@@ -7127,6 +7712,15 @@
     "RunnerWorkbenchReceipts": {
       "additionalProperties": false,
       "properties": {
+        "claimed_requirements": {
+          "items": {
+            "$ref": "#/$defs/RunnerClaimedRequirement"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "documents": {
           "items": {
             "$ref": "#/$defs/RunnerDocumentReceipt"
@@ -7697,7 +8291,13 @@
             "null"
           ]
         },
+        "node_center_merge_supported": {
+          "type": "boolean"
+        },
         "node_delivery_supported": {
+          "type": "boolean"
+        },
+        "node_tests_supported": {
           "type": "boolean"
         },
         "nodes": {
@@ -7805,6 +8405,16 @@
           "type": [
             "array",
             "null"
+          ]
+        },
+        "workspace_access": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkspaceAccess"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },
@@ -7942,6 +8552,16 @@
         },
         "id": {
           "type": "string"
+        },
+        "leader_approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LeaderTaskApproval"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "max_repairs": {
           "maximum": 2,
@@ -8103,6 +8723,29 @@
         "expected_candidate_id",
         "acceptance",
         "reason"
+      ],
+      "type": "object"
+    },
+    "TaskApprovalAutomationRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_version",
+        "enabled"
       ],
       "type": "object"
     },
@@ -9519,6 +10162,34 @@
         "reason",
         "state",
         "created_at"
+      ],
+      "type": "object"
+    },
+    "WorkspaceAccess": {
+      "additionalProperties": false,
+      "properties": {
+        "capabilities": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "capabilities"
       ],
       "type": "object"
     }

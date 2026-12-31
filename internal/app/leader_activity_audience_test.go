@@ -10,7 +10,7 @@ import (
 	"coordica/internal/store"
 )
 
-func TestLeaderActivityProseIsOwnerOnlyAcrossReadsAndFollow(t *testing.T) {
+func TestLeaderActivityRawProseIsNotAPublicBusinessFactAcrossReadsAndFollow(t *testing.T) {
 	f := newServiceFixture(t)
 	chat, _ := chatFixture(t, f)
 	ref := activityRun(t, f)
@@ -32,8 +32,12 @@ func TestLeaderActivityProseIsOwnerOnlyAcrossReadsAndFollow(t *testing.T) {
 	}
 	activities := LeaderActivities{Service: f.s}
 	owner, err := activities.Read(context.Background(), f.owner, domain.LeaderActivityQuery{Limit: 10})
-	if err != nil || len(owner.Events) != 4 || owner.Events[0].Text != secret {
-		t.Fatal("Owner lost private display evidence", owner, err)
+	if err != nil || len(owner.Events) != 4 || owner.Events[0].Text == secret || owner.Events[0].Priority != "diagnostic" {
+		t.Fatal("Owner did not get safe activity projection", owner, err)
+	}
+	ownerRaw, _ := json.Marshal(owner)
+	if strings.Contains(string(ownerRaw), secret) {
+		t.Fatal("Owner activity leaked raw historical model/tool content")
 	}
 	assertSafe := func(page domain.LeaderActivityPage) {
 		t.Helper()

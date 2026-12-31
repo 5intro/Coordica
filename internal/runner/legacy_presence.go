@@ -36,7 +36,8 @@ func legacyPresenceField(message string) bool {
 		`无效JSON: json: unknown field "execution_preflight_version"`,
 		`无效JSON: json: unknown field "execution_preflights"`,
 		`无效JSON: json: unknown field "executable_source"`,
-		`无效JSON: json: unknown field "discovery_code"`:
+		`无效JSON: json: unknown field "discovery_code"`,
+		`无效JSON: json: unknown field "node_center_merge_version"`:
 		return true
 	}
 	return false

@@ -279,7 +279,7 @@ func TestRunnerWorkbenchScopedReceiptsAndRelatedTask(t *testing.T) {
 	}
 }
 
-func TestRunnerWorkbenchConfirmedShareVisibleBeforeClaim(t *testing.T) {
+func TestRunnerWorkbenchConfirmedShareHiddenBeforeClaim(t *testing.T) {
 	f := newServiceFixture(t)
 	ctx := t.Context()
 	other := nodeConsoleTestActor(t, f, "Other")
@@ -294,17 +294,15 @@ func TestRunnerWorkbenchConfirmedShareVisibleBeforeClaim(t *testing.T) {
 		t.Fatal(err)
 	}
 	snapshot, err := f.s.NodeSnapshot(ctx, f.node)
-	if err != nil || len(snapshot.AssignedTaskIDs) != 1 || snapshot.AssignedTaskIDs[0] != "unclaimed-share-task" {
-		t.Fatalf("own assignment: %+v %v", snapshot, err)
+	if err != nil || len(snapshot.AssignedTaskIDs) != 0 || len(snapshot.Tasks) != 0 {
+		t.Fatalf("unclaimed assignment leaked: %+v %v", snapshot, err)
 	}
 	foreign, err := f.s.NodeSnapshot(ctx, other)
 	if err != nil || len(foreign.AssignedTaskIDs) != 0 || len(foreign.Tasks) != 0 {
 		t.Fatalf("foreign assignment: %+v %v", foreign, err)
 	}
 	_, err = f.s.SubmitRequirement(ctx, f.node, "assigned-link", domain.RequirementProposal{Title: "Related", Body: "Body", RelatedTaskID: "unclaimed-share-task"})
-	if err != nil {
-		t.Fatal(err)
-	}
+	assertNodeConsoleError(t, err, "forbidden")
 	_, err = f.s.SubmitRequirement(ctx, other, "foreign-assigned-link", domain.RequirementProposal{Title: "Related", Body: "Body", RelatedTaskID: "unclaimed-share-task"})
 	assertNodeConsoleError(t, err, "forbidden")
 }

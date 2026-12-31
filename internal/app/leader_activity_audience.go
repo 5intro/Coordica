@@ -6,15 +6,14 @@ import (
 	"coordica/internal/domain"
 )
 
-// Redaction cannot prove arbitrary model prose is safe. Limited chat receives
-// only closed status labels; original display text remains Owner-only.
-func projectLeaderActivityAudience(actor Actor, page *domain.LeaderActivityPage) {
-	if actor.Role == "owner" {
-		return
-	}
+// Raw model/tool text does not establish a business fact. Even the Owner
+// activity inventory exposes only closed labels; confirmed Owner business
+// records are projected separately after the original authorization checks.
+func projectLeaderActivityAudience(_ Actor, page *domain.LeaderActivityPage) {
 	for i := range page.Events {
 		event := &page.Events[i]
 		event.Kind, event.Text = safeLeaderStatus(event.Kind)
+		event.Priority = leaderStatusPriority(event.Kind)
 		event.Key = "activity:" + strconv.FormatInt(event.Sequence, 10)
 	}
 }
@@ -28,7 +27,7 @@ func safeLeaderStatus(kind string) (string, string) {
 	case "tool_completed":
 		return kind, "工具操作已返回"
 	case "plan":
-		return kind, "工作计划已更新"
+		return kind, "工具报告计划更新，尚未核对"
 	case "result_received":
 		return kind, "结果已返回，等待中心核对"
 	case "turn_finished":
@@ -38,6 +37,15 @@ func safeLeaderStatus(kind string) (string, string) {
 	case "gap":
 		return kind, "部分活动已省略"
 	default:
-		return "message", "Leader 已更新进展"
+		return "message", "Leader 已更新进展（具体业务尚未核实）"
+	}
+}
+
+func leaderStatusPriority(kind string) string {
+	switch kind {
+	case "started", "result_received", "turn_finished", "turn_failed":
+		return "status"
+	default:
+		return "diagnostic"
 	}
 }

@@ -1,7 +1,7 @@
 import type { Snapshot } from '../api.generated';
 import { ApiClient } from '../api/client';
 import { Empty } from '../components/ui';
-import { PoolInspection } from '../components/material/PoolInspection';
+import { WorkspaceRecords } from '../components/WorkspaceRecords';
 import { useRouteField } from '../hooks/useRouteField';
 import { CandidateDetail } from './candidates/CandidateDetail';
 import { CandidateList } from './candidates/CandidateList';
@@ -23,9 +23,8 @@ export function Candidates({ snapshot, client, refresh, initialId }: Props) {
   return <>
     <CandidateToolbar candidates={candidates} query={query} filter={filter} sort={sort}
       onQuery={setQuery} onFilter={setFilter} onSort={setSort} />
-    <div className="task-layout">
-      <CandidateList items={shown} total={candidates.length} currentID={candidate?.id} title={title} select={setSelected} />
-      <PoolInspection title={candidate ? title(candidate) : '审查详情'}>
+    <WorkspaceRecords className="task-layout" wrapBrowser={false} title={candidate ? title(candidate) : '审查详情'} browser={
+      <CandidateList items={shown} total={candidates.length} currentID={candidate?.id} title={title} select={setSelected} />}>
         {candidate ? <>
           {!shown.some((item) => item.id === candidate.id) && <p className="muted" role="status">
             此详情不在当前筛选范围，仍保留所选候选。可切换“全部”或清除搜索查看列表。
@@ -34,7 +33,6 @@ export function Candidates({ snapshot, client, refresh, initialId }: Props) {
         </> : <div className="panel">
           <Empty title={selected ? '候选不存在' : '尚无候选证据'}>自测摘要不能代替评审与门禁事实。</Empty>
         </div>}
-      </PoolInspection>
-    </div>
+    </WorkspaceRecords>
   </>;
 }

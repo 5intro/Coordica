@@ -6,10 +6,11 @@ import { ApiClient } from '../api/client';
 import { Feedback, Field, SectionTitle } from '../components/ui';
 import { useAction } from '../hooks/useAction';
 import { DevelopmentDefaults } from './DevelopmentDefaults';
+import { LeaderTaskApprovalSettings } from './LeaderTaskApprovalSettings';
 import { leaderModelLabel } from './initialization/leaderLabels';
 
-export function Automation({ settings, nodes = [], client, refresh }: {
-  settings: AutomationSettings; nodes?: Node[]; client: ApiClient; refresh: () => void;
+export function Automation({ settings, nodes = [], client, refresh, snapshotStale = false }: {
+  settings: AutomationSettings; nodes?: Node[]; client: ApiClient; refresh: () => void; snapshotStale?: boolean;
 }) {
   const [draft, setDraft] = useState(settings);
   const [error, setError] = useState('');
@@ -25,7 +26,7 @@ export function Automation({ settings, nodes = [], client, refresh }: {
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (draft.version !== settings.version) { setError('系统版本已变化，请载入最新设置后重新核对。'); return; }
+    if (snapshotStale || draft.version !== settings.version) { setError('系统版本已变化，请载入最新设置后重新核对。'); return; }
     if (!Number.isSafeInteger(draft.planning_timeout_seconds) || draft.planning_timeout_seconds <= 0 ||
       draft.planning_timeout_seconds > MAX_RUN_DURATION_SECONDS ||
       !Number.isSafeInteger(draft.planning_budget_seconds) || draft.planning_budget_seconds < 0 ||
@@ -49,8 +50,11 @@ export function Automation({ settings, nodes = [], client, refresh }: {
   }
 
   return <div className="phase-b-page">
-    <SectionTitle title="系统自动化" />
+    <SectionTitle title="系统自动化" description="独立授权与自动运行策略分别管理；各项目的交付方式在项目设置配置。" />
+    <LeaderTaskApprovalSettings settings={settings} client={client} refresh={refresh}
+      stale={snapshotStale || action.busy} otherDraftDirty={dirty} />
     <form className="panel settings-form" onSubmit={submit}>
+      <h2>运行、预算与工具</h2>
       <Feedback {...action} error={error || action.error} />
       <button type="button" className="text-button" onClick={refresh}>刷新系统设置</button>
       <button type="button" className="text-button" onClick={() => { setDraft(settings); setError(''); }}>载入最新设置</button>
@@ -59,6 +63,7 @@ export function Automation({ settings, nodes = [], client, refresh }: {
       <p>当前中心设置 v{settings.version} · {settings.enabled ? '开启' : '关闭'}</p>
       <Field label="自动化开关"><input type="checkbox" checked={draft.enabled}
         onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })} /></Field>
+      <p className="muted">管理系统自动运行，不能代替独立的 Leader 任务自动批准授权。</p>
       <details><summary>工具与模型</summary>
         <DevelopmentDefaults settings={draft} nodes={nodes} disabled={action.busy} onChange={setDraft} />
         <p>Leader 工具：{settings.leader_tool} · 模型：{leaderModelLabel(settings.leader_model)}</p>
@@ -84,7 +89,7 @@ export function Automation({ settings, nodes = [], client, refresh }: {
               key === 'planning_budget_seconds' ? MAX_TASK_BUDGET_SECONDS : 2}
             step="1" value={draft[key]} onChange={(event) => setDraft({ ...draft, [key]: event.target.valueAsNumber })} />
         </Field>)}
-      <button className="primary" disabled={action.busy}>保存系统自动化</button>
+      <button className="primary" disabled={action.busy || snapshotStale}>保存系统自动化</button>
     </form>
   </div>;
 }

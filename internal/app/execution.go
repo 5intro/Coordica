@@ -73,6 +73,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			n.Capabilities = req.Capabilities
 			copyPreflightReceipt(&n, req)
 			n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
+			n.NodeCenterMergeVersion = validNodeCenterMergeVersion(req.NodeCenterMergeVersion)
 			if e = tx.Put("node", n.ID, n); e != nil {
 				return nil, e
 			}

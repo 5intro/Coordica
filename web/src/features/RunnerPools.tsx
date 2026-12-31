@@ -1,5 +1,7 @@
 import type { NodeSnapshot, Task } from '../api.generated';
-import { Empty, roleLabel, short, stateLabel, Status, time } from '../components/ui';
+import { runnerAllows } from '../api/workspaceAccess';
+import { WorkspaceRecordFacts } from '../components/WorkspaceRecords';
+import { Empty, roleLabel, short, stateLabel, Status } from '../components/ui';
 import { RunnerIdentity } from './RunnerTools';
 import { RunnerPool, type RunnerItem } from './RunnerPool';
 import { RunnerRequirementID } from './RunnerRequirementReceipt';
@@ -19,14 +21,14 @@ function TaskInfo({ task, snapshot, stale, navigate }: Props & { task: Task }) {
   const review = snapshot.workbench?.reviews?.filter(item => item.task_id === task.id).at(-1);
   const test = snapshot.workbench?.tests?.filter(item => item.task_id === task.id).at(-1);
   const assigned = snapshot.assigned_task_ids?.includes(task.id);
+  const historical = snapshot.historical_task_ids?.includes(task.id);
   return <>
-    <small>{assigned ? '本机主责' : '本机执行记录关联'} · {task.tool} · {runnerTaskStatus(task, snapshot, stale)}</small>
-    <h2>{task.title}</h2>
-    <p className="preserve-lines">{task.description}</p>
-    <h3>验收条件</h3>
-    <p className="preserve-lines">{task.acceptance || '未记录'}</p>
+    <small>{historical ? '仅保留本机历史执行' : assigned ? '本机主责' : '本机执行记录关联'} · {task.tool} · {runnerTaskStatus(task, snapshot, stale)}</small>
+    <WorkspaceRecordFacts title={task.title} body={historical ? '此任务已离开本机当前授权范围。保留原执行回执，不显示后续任务内容。' : task.description}>
+      {!historical && <WorkspaceRecordFacts bodyTitle="验收条件" body={task.acceptance || '未记录'} />}
+    </WorkspaceRecordFacts>
     <div className="actions">
-      {!stale && snapshot.workbench && <button className="primary" onClick={() => navigate('leader', task.id)}>关联此任务提需求</button>}
+      {!stale && snapshot.workbench && runnerAllows(snapshot, 'submit_requirement') && <button className="primary" onClick={() => navigate('leader', task.id)}>关联此任务提需求</button>}
       {runs.length > 0 && <button className="secondary" onClick={() => navigate('history', task.id)}>查看本任务执行记录 · {runs.length}</button>}
       {review && <button className="secondary" onClick={() => navigate('candidates', review.id)}>查看审查回执</button>}
       {test && <button className="secondary" onClick={() => navigate('testing', test.id)}>查看测试回执</button>}
@@ -44,7 +46,7 @@ function TaskPool(props: Props) {
     : !snapshot.workbench ? '兼容模式 · 当前中心仅提供本机执行关联的任务，无法核对领取前的绑定。'
     : '已绑定的任务由 Runner 自动领取。领取后请核对活动上报与停止回执。';
   return <RunnerPool focus={focus} empty="本机尚无任务" note={note}
-    actions={<button className="secondary" onClick={() => navigate('history')}>执行记录</button>}
+    actions={runnerAllows(snapshot, 'read_own_runs') && <button className="secondary" onClick={() => navigate('history')}>执行记录</button>}
     items={tasks.map(task => ({
       id: task.id, title: task.title, meta: [task.tool, runnerTaskStatus(task, snapshot, stale)].filter(Boolean).join(' · '),
       detail: <TaskInfo {...props} task={task} />,
@@ -55,8 +57,7 @@ function BlockPool({ snapshot, navigate, focus }: Props) {
   const tasks = snapshot.tasks ?? [];
   const items: RunnerItem[] = tasks.filter(task => taskWait(task)).map(task => ({
     id: task.id, title: task.title, meta: taskWait(task), detail: <>
-      <h2>{taskWait(task)}</h2>
-      <p>{task.hold_reason || task.requirement_hold_reason ? '请 Owner 核对任务的阻断原因与恢复条件。' : '中心正在等待派发条件满足。'}</p>
+      <WorkspaceRecordFacts title={taskWait(task)} body={task.hold_reason || task.requirement_hold_reason ? '请 Owner 核对任务的阻断原因与恢复条件。' : '中心正在等待派发条件满足。'} />
       <button className="secondary" onClick={() => navigate('tasks', task.id)}>查看原任务</button>
     </>,
   }));
@@ -65,8 +66,7 @@ function BlockPool({ snapshot, navigate, focus }: Props) {
       id: run.id, title: tasks.find(t => t.id === run.task_id)?.title ?? '未命名任务',
       meta: [roleLabel(run.kind), stateLabel(run.state), '未确认静止'].join(' · '),
       detail: <>
-        <h2>原执行尚未确认停止</h2>
-        <p>保留本机数据目录，请与 Owner 核对同一 Run 的停止回执。</p>
+        <WorkspaceRecordFacts title="原执行尚未确认停止" body="保留本机数据目录，请与 Owner 核对同一 Run 的停止回执。" />
         <code>{run.id}</code>
         <button className="secondary" onClick={() => navigate('history', run.task_id)}>查看关联执行记录</button>
       </>,
@@ -79,8 +79,7 @@ function DocumentPool({ snapshot, stale, focus }: Props) {
   const shared = stale ? [] : snapshot.workbench?.shared_documents ?? [];
   const items: RunnerItem[] = shared.map(doc => ({
     id: doc.id, title: doc.title, meta: 'Owner 已共享 · v' + doc.version, detail: <>
-      <h2>Owner 已共享 · v{doc.version}</h2>
-      <p className="preserve-lines">{doc.body}</p>
+      <WorkspaceRecordFacts title={'Owner 已共享 · v' + doc.version} body={doc.body} />
       <details><summary>版本摘要</summary><code>{doc.digest}</code></details>
     </>,
   }));
@@ -98,8 +97,41 @@ function DocumentPool({ snapshot, stale, focus }: Props) {
     note={stale ? '无法确认当前共享权限，已隐藏共享正文。' : '仅展示 Owner 明确共享给本机的版本正文和本机需求的补充文档回执。'} />;
 }
 
-export function RunnerPools(props: Props) {
+export function RunnerPools(input: Props) {
+  const source = input.snapshot;
+  const allowed = {
+    assigned: runnerAllows(source, 'read_assigned_tasks'),
+    runs: runnerAllows(source, 'read_own_runs'),
+    requirements: runnerAllows(source, 'read_own_requirements'),
+    receipts: runnerAllows(source, 'read_own_receipts'),
+    documents: runnerAllows(source, 'read_shared_documents'),
+    capabilities: runnerAllows(source, 'read_own_capabilities'),
+  };
+  const props: Props = { ...input, snapshot: {
+    ...source,
+    tasks: (source.tasks ?? []).filter(task =>
+      source.runs?.some(run => run.node_id === source.node.id && run.task_id === task.id) &&
+      (source.assigned_task_ids?.includes(task.id) ? allowed.assigned : allowed.runs)),
+    assigned_task_ids: allowed.assigned ? source.assigned_task_ids : [],
+    historical_task_ids: allowed.runs ? source.historical_task_ids : [],
+    runs: allowed.runs ? source.runs : [],
+    requirements: allowed.requirements ? source.requirements : [],
+    workbench: source.workbench && { ...source.workbench,
+      claimed_requirements: allowed.requirements ? source.workbench.claimed_requirements : [],
+      reviews: allowed.receipts ? source.workbench.reviews : [],
+      tests: allowed.receipts ? source.workbench.tests : [],
+      documents: allowed.receipts ? source.workbench.documents : [],
+      shared_documents: allowed.documents ? source.workbench.shared_documents : [],
+    },
+  } };
   const { snapshot, page, navigate, focus } = props;
+  if ((page === 'requirements' && !allowed.requirements)
+    || (['tasks', 'blocks'].includes(page) && !allowed.assigned && !allowed.runs)
+    || (['candidates', 'testing'].includes(page) && !allowed.receipts)
+    || (page === 'documents' && !allowed.documents && !allowed.receipts)
+    || (page === 'settings' && !allowed.capabilities)) {
+    return <section className="panel"><Empty title="当前节点没有此页面的读取权限">请联系 Owner 核对节点授权。</Empty></section>;
+  }
   const workbench = snapshot.workbench;
   const tasks = new Map(snapshot.tasks?.map(task => [task.id, task.title]));
   const taskName = (id: string) => tasks.get(id) ?? '未命名任务';
@@ -110,30 +142,30 @@ export function RunnerPools(props: Props) {
   }
   switch (page) {
     case 'requirements':
-      return <RunnerPool focus={focus} note="仅展示本机提交的需求。可将回执 ID 提供给 Owner 核对。" empty="尚无本机需求"
-        items={(snapshot.requirements ?? []).map(r => ({
-          id: r.id, title: r.title, meta: [r.state === 'withdrawn' ? '已撤回' : '已记录', time(r.created_at)].join(' · '),
+      return <RunnerPool focus={focus} note="仅展示本机实际领取任务时获准的固定需求版本。自行提交的回执请前往向 Leader 提要求。" empty="尚无已领取任务的需求回执"
+        items={(snapshot.workbench?.claimed_requirements ?? []).filter(r => tasks.has(r.task_id)).map(r => ({
+          id: r.task_id + ':' + r.requirement_id + ':' + r.content_revision, title: r.title,
+          meta: '领取时固定版本 · v' + r.content_revision + ' · ' + taskName(r.task_id),
           detail: <>
-            <small>本机提交 · v{r.version} · {time(r.created_at)}</small>
-            <h2>{r.title}</h2><p className="preserve-lines">{r.body}</p>
-            {r.related_task_id && (tasks.has(r.related_task_id)
-              ? <button className="text-button" onClick={() => navigate('tasks', r.related_task_id)}>关联任务 · {taskName(r.related_task_id)} →</button>
-              : <p>原关联任务当前不可见。</p>)}
-            <RunnerRequirementID id={r.id} />
+            <small>实际领取关联 · v{r.content_revision}</small>
+            <WorkspaceRecordFacts title={r.title} body={r.body} />
+            <button className="text-button" onClick={() => navigate('tasks', r.task_id)}>关联任务 · {taskName(r.task_id)} →</button>
+            <RunnerRequirementID id={r.requirement_id} />
+            <details><summary>原领取 Run ID</summary><code>{r.run_id}</code></details>
           </>,
         }))} />;
     case 'tasks': return <TaskPool {...props} />;
     case 'blocks': return <BlockPool {...props} />;
     case 'documents': return <DocumentPool {...props} />;
     case 'candidates':
-      return <RunnerPool focus={focus} note="仅展示由本机执行产生的候选。审批与集成由 Owner 在中心处理。" empty="尚无本机候选回执"
+      return <RunnerPool focus={focus} note="仅展示本机实际领取的独立审查与本机开发产生的候选回执。最终审批和合并按项目授权处理。" empty="尚无本机候选回执"
         items={[...(workbench?.reviews ?? [])].reverse().map(r => ({
           id: r.id, title: taskName(r.task_id), meta: stateLabel(r.state) + ' · ' + short(r.commit),
           detail: <>
             <h2>候选审查 <Status value={r.state} /></h2>
             <p>评审结论：{r.verdict ? stateLabel(r.verdict) : '尚无记录'}</p>
             <h3>固定提交</h3><code>{r.commit || '未记录'}</code>
-            <details><summary>候选 ID</summary><code>{r.id}</code></details>
+            <details><summary>{r.run_id === r.id ? '审查 Run ID 与固定候选' : '候选 ID'}</summary><code>{r.id}</code>{r.run_id === r.id && r.candidate_id && <code>{r.candidate_id}</code>}</details>
             {workbench?.tests?.some(test => test.id === r.id && test.commit === r.commit && test.task_id === r.task_id) &&
               <button className="secondary" onClick={() => navigate('testing', r.id)}>查看此候选的测试回执</button>}
           </>,

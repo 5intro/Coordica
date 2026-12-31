@@ -78,3 +78,35 @@ func LeaderExecutionHeads(tx *Tx, kind, id, clientID string) ([]domain.LeaderExe
 	}
 	return heads, rows.Err()
 }
+
+// LeaderOpenDecisionRefs projects scalar IDs only. A historical run version,
+// unrelated goal or resolved decision must not be borrowed by the current
+// execution, and no decision evidence/action text enters activity.
+func LeaderOpenDecisionRefs(tx *Tx, runID string, sourceVersion, documentVersion, authorizationVersion int64, limit int) (int, []string, error) {
+	const where = ` FROM records WHERE kind='decision' AND json_extract(data,'$.source_kind')='planning_run'
+      AND json_extract(data,'$.source_id')=? AND json_extract(data,'$.source_version')=?
+      AND json_extract(data,'$.document_version')=? AND json_extract(data,'$.authorization_version')=?
+      AND json_extract(data,'$.status')='open'`
+	args := []any{runID, sourceVersion, documentVersion, authorizationVersion}
+	var count int
+	if err := tx.tx.QueryRowContext(tx.ctx, `SELECT COUNT(*)`+where, args...).Scan(&count); err != nil {
+		return 0, nil, err
+	}
+	if count == 0 || limit <= 0 {
+		return count, nil, nil
+	}
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT id`+where+` ORDER BY rowid LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return 0, nil, err
+		}
+		ids = append(ids, id)
+	}
+	return count, ids, rows.Err()
+}

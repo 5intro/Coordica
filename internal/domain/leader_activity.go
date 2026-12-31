@@ -16,14 +16,30 @@ type LeaderExecutionRef struct {
 }
 
 type LeaderExecution struct {
-	Ref         LeaderExecutionRef `json:"ref"`
-	Version     int64              `json:"version"`
-	Purpose     string             `json:"purpose"`
-	SourceID    string             `json:"source_id"`
-	SourceKind  string             `json:"source_kind,omitempty"`
-	State       string             `json:"state"`
-	TreeStopped bool               `json:"tree_stopped"`
-	Settled     bool               `json:"settled"`
+	Ref         LeaderExecutionRef      `json:"ref"`
+	Version     int64                   `json:"version"`
+	Purpose     string                  `json:"purpose"`
+	SourceID    string                  `json:"source_id"`
+	SourceKind  string                  `json:"source_kind,omitempty"`
+	State       string                  `json:"state"`
+	TreeStopped bool                    `json:"tree_stopped"`
+	Settled     bool                    `json:"settled"`
+	Business    *LeaderBusinessProgress `json:"business,omitempty"`
+}
+
+// LeaderBusinessProgress is a read-only projection of the center's versioned
+// execution and associated objects, not model prose or authorization. Counts
+// are confirmed record/proposal counts, never inferred task completion.
+type LeaderBusinessProgress struct {
+	Summary string               `json:"summary"`
+	Facts   []LeaderBusinessFact `json:"facts"`
+}
+type LeaderBusinessFact struct {
+	Kind       string   `json:"kind"`
+	Label      string   `json:"label"`
+	Count      int      `json:"count,omitempty"`
+	ObjectKind string   `json:"object_kind,omitempty"`
+	ObjectIDs  []string `json:"object_ids,omitempty"`
 }
 
 // Display-only evidence: no message or tool event grants authority or proves
@@ -33,6 +49,7 @@ type LeaderActivityEvent struct {
 	Execution LeaderExecutionRef `json:"execution"`
 	Key       string             `json:"key"`
 	Kind      string             `json:"kind"`
+	Priority  string             `json:"priority,omitempty"`
 	Text      string             `json:"text"`
 	Time      time.Time          `json:"time"`
 }
