@@ -70,9 +70,10 @@ func centerAddresses(address, console, cert, key string) (runnerAddress, console
 // centerConnectionInfo describes the already bound endpoints. It never trusts
 // request authority or forwarding headers and exports certificate blocks only.
 func centerConnectionInfo(runnerAddress, consoleAddress, advertised, dataDir string, pair tls.Certificate) (domain.ConnectionInfo, error) {
+	build := selfupdate.CurrentBuild()
 	info := domain.ConnectionInfo{
 		Platform:   runtime.GOOS,
-		APIVersion: domain.APIVersion, Version: version, ConsoleURL: "http://" + consoleAddress,
+		APIVersion: domain.APIVersion, Version: version, BuildCommit: build.Commit, ReleaseTag: build.Tag, ConsoleURL: "http://" + consoleAddress,
 		RunnerConsoleURL: "http://127.0.0.1:8081", RunnerListen: runnerAddress, ConsoleListen: consoleAddress, DataDir: dataDir,
 	}
 	var host string

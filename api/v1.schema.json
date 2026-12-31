@@ -1827,6 +1827,9 @@
         "api_version": {
           "type": "string"
         },
+        "build_commit": {
+          "type": "string"
+        },
         "certificate_pem": {
           "type": "string"
         },
@@ -1843,6 +1846,9 @@
           "type": "string"
         },
         "platform": {
+          "type": "string"
+        },
+        "release_tag": {
           "type": "string"
         },
         "runner_console_url": {

@@ -879,6 +879,8 @@ export interface ConnectionInfo {
   platform?: string;
   api_version: string;
   version: string;
+  build_commit?: string;
+  release_tag?: string;
   runner_listen: string;
   runner_transport?: string;
   console_listen: string;

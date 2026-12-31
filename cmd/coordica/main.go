@@ -68,7 +68,12 @@ func run(ctx context.Context, args []string) error {
 	}
 	switch args[0] {
 	case "version":
-		fmt.Println(version)
+		build := selfupdate.CurrentBuild()
+		if build.Clean && build.Tag != "" {
+			fmt.Println(build.Tag)
+		} else {
+			fmt.Println(version)
+		}
 		return nil
 	case "host-config":
 		return hostConfig(args[1:])

@@ -104,7 +104,7 @@ export function ConnectionSettings({ client, info, error, loading, reload, proje
           {generated && <div className="connection-generated"><p><strong>{generated.name}</strong> · {expired ? '已到期，请重新生成' : `有效至 ${time(generated.expiresAt)}`}</p><Field label="一次性接入指令"><textarea readOnly rows={14} value={generated.text} spellCheck={false} /></Field><div className="actions"><button className="secondary" disabled={busy || expired} onClick={() => void copyExisting()}>{relayed ? '复制已有一次性邀请' : '复制已有接入配置'}</button><small>复制失败时可手动复制上面的完整指令，不必再生成配对码。</small></div></div>}
         </section>
         <section className="panel"><h2>当前中心部署</h2><dl className="facts">
-          <dt>运行版本</dt><dd><code>{info.version}</code></dd>
+          <dt>运行版本</dt><dd><code>{info.release_tag || info.version}{info.build_commit ? ` · ${info.build_commit.slice(0, 8)}` : ''}</code></dd>
           <dt>中心工作台</dt><dd><code>{info.console_url}</code></dd>
           <dt>控制台监听</dt><dd><code>{info.console_listen}</code></dd>
           <dt>{relayed ? '中心证书地址' : 'Runner 入口'}</dt><dd><code>{info.runner_url || '未设置可分享地址'}</code></dd>
