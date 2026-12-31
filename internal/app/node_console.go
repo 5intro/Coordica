@@ -61,12 +61,24 @@ func (s *Service) NodeSnapshot(ctx context.Context, a Actor) (domain.NodeSnapsho
 		if err != nil {
 			return err
 		}
+		var shares []domain.WorkShare
 		for _, task := range tasks {
 			assigned, err := assignedShareTask(tx, task, a.NodeID)
 			if err != nil {
 				return err
 			}
 			if assigned {
+				// Only enrich a confirmed local assignment, never a former
+				// assignee's history with another node's current diagnostics.
+				if shares == nil {
+					shares, err = store.List[domain.WorkShare](tx, "work_share")
+					if err != nil {
+						return err
+					}
+				}
+				if err := sharePresentation(tx, &task, shares, s.Now()); err != nil {
+					return err
+				}
 				result.AssignedTaskIDs = append(result.AssignedTaskIDs, task.ID)
 			}
 			if assigned || taskIDs[task.ID] {
