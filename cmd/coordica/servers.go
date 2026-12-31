@@ -251,13 +251,24 @@ func runRunner(ctx context.Context, args []string) error {
 		view := &nodeconsole.Server{API: api, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
 		if child != nil {
 			view.Updates.EnableActivation(func(id string, signed []byte, staged string) error {
+				if cfg.Relay != nil {
+					if e := updateRelayPreflight(cfg.Relay.ConfigFile, false); e != nil {
+						return e
+					}
+				}
 				if e := child.ValidateInstall(domain.APIVersion, id, signed, staged); e != nil {
 					return e
 				}
 				requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
 				return r.RequestMaintenance(requestCtx, func() error {
-					return gate.Freeze(requestCtx, func() error { return child.RequestInstall(id, signed, staged) })
+					return gate.Freeze(requestCtx, func() error {
+						if err := child.RequestInstall(id, signed, staged); err != nil {
+							return err
+						}
+						view.Updates.MarkRestarting(id)
+						return nil
+					})
 				})
 			})
 		}

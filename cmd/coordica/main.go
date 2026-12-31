@@ -254,6 +254,11 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	api := &httpapi.Server{Service: s, Integration: integration, UI: web.FS(), Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(absolute, "updates"))}
 	if child != nil {
 		api.Updates.EnableActivation(func(id string, signed []byte, stagedPath string) error {
+			if *relayFile != "" {
+				if err := updateRelayPreflight(*relayFile, true); err != nil {
+					return err
+				}
+			}
 			if err := child.ValidateInstall(domain.APIVersion, id, signed, stagedPath); err != nil {
 				return err
 			}
@@ -265,6 +270,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 			}); err != nil {
 				return err
 			}
+			api.Updates.MarkRestarting(id)
 			stopForUpdate()
 			return nil
 		})

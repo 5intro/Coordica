@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 )
@@ -20,12 +21,15 @@ type Offer struct {
 	Artifact Artifact `json:"artifact"`
 }
 type Status struct {
-	Build       Build     `json:"build"`
-	State       string    `json:"state"`
-	Message     string    `json:"message"`
-	CheckedAt   time.Time `json:"checked_at,omitempty"`
-	Offer       *Offer    `json:"offer,omitempty"`
-	CanActivate bool      `json:"can_activate,omitempty"`
+	Build            Build     `json:"build"`
+	State            string    `json:"state"`
+	Message          string    `json:"message"`
+	CheckedAt        time.Time `json:"checked_at,omitempty"`
+	Offer            *Offer    `json:"offer,omitempty"`
+	CanActivate      bool      `json:"can_activate,omitempty"`
+	RestartConfirmed bool      `json:"restart_confirmed,omitempty"`
+	FailureCode      string    `json:"failure_code,omitempty"`
+	StagedOffer      *Offer    `json:"staged_offer,omitempty"`
 }
 
 // Manager owns one machine-local release check and one explicit download at a
@@ -40,9 +44,12 @@ type Manager struct {
 	apiVersion, dir string
 	now             func() time.Time
 	nextCheck       time.Time
+	nextForcedCheck time.Time
+	restartObserved chan struct{}
 	status          Status
 	signed          []byte
 	stagedPath      string
+	stagedSigned    []byte
 	activate        func(string, []byte, string) error
 }
 
@@ -61,6 +68,10 @@ func (m *Manager) Status() Status {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.checkLocked(false)
+	if m.status.RestartConfirmed && m.restartObserved != nil {
+		close(m.restartObserved)
+		m.restartObserved = nil
+	}
 	return m.copyStatus()
 }
 func (m *Manager) Refresh() Status {
@@ -71,6 +82,10 @@ func (m *Manager) Refresh() Status {
 }
 func (m *Manager) copyStatus() Status {
 	s := m.status
+	if s.StagedOffer != nil {
+		copy := *s.StagedOffer
+		s.StagedOffer = &copy
+	}
 	if s.Offer != nil {
 		offer := *s.Offer
 		s.Offer = &offer
@@ -82,10 +97,14 @@ func (m *Manager) checkLocked(force bool) {
 		return
 	}
 	now := m.now()
-	if now.Before(m.nextCheck) && (!force || now.Sub(m.status.CheckedAt) < 15*time.Second) {
+	if !force && now.Before(m.nextCheck) || force && now.Before(m.nextForcedCheck) {
 		return
 	}
+	if force {
+		m.nextForcedCheck = now.Add(15 * time.Second)
+	}
 	m.status.State = "checking"
+	m.status.FailureCode = ""
 	m.status.Message = "正在核对官方签名发布…"
 	m.status.Offer = nil
 	m.signed = nil
@@ -102,28 +121,47 @@ func (m *Manager) check() {
 	m.nextCheck = m.status.CheckedAt.Add(checkInterval)
 	if err != nil {
 		m.status.State = "unavailable"
-		m.status.Message = "无法核实官方更新；请稍后重试。"
-		if errors.Is(err, ErrUnpublished) {
-			m.status.Message = "尚无已发布的签名升级清单。"
-		}
+		m.status.FailureCode, m.status.Message = classifyReleaseFailure(err)
+		m.keepStagedLocked()
 		return
 	}
 	artifact, available, err := Select(manifest, m.build, m.apiVersion)
 	if err != nil {
 		m.status.State = "unavailable"
 		m.status.Message = "已验证的发布不适用于当前安装或协议。"
+		m.status.FailureCode = "incompatible"
+		m.keepStagedLocked()
 		return
 	}
 	if !available {
 		m.status.State = "current"
 		m.status.Message = "未发现可用的较新签名发布。"
+		m.keepStagedLocked()
 		return
 	}
 	digest := sha256.Sum256(raw)
 	m.status.Offer = &Offer{ID: hex.EncodeToString(digest[:]), Tag: manifest.Tag, Commit: manifest.Commit, Artifact: artifact}
+	if m.status.StagedOffer != nil && m.status.StagedOffer.ID == m.status.Offer.ID {
+		m.keepStagedLocked()
+		m.status.Message = "已暂存当前最新签名版本；尚未安装或重启。"
+		return
+	}
 	m.signed = append([]byte(nil), raw...)
 	m.status.State = "available"
 	m.status.Message = "发现已验证的新版本。"
+	if m.status.StagedOffer != nil {
+		m.status.Message = "发现已验证的新版本；原暂存制品仍保留，下载并核验成功后才替换。"
+	}
+}
+
+func (m *Manager) keepStagedLocked() {
+	if m.status.StagedOffer == nil {
+		return
+	}
+	m.status.State = "staged"
+	copy := *m.status.StagedOffer
+	m.status.Offer = &copy
+	m.signed = append([]byte(nil), m.stagedSigned...)
 }
 
 // StartStage accepts only the offer the local user actually inspected. A lost
@@ -145,6 +183,7 @@ func (m *Manager) StartStage(id string) (Status, error) {
 	}
 	raw := append([]byte(nil), m.signed...)
 	m.status.State = "staging"
+	m.status.FailureCode = ""
 	m.status.Message = "正在下载并核验制品…"
 	go m.stage(raw)
 	return m.copyStatus(), nil
@@ -158,10 +197,18 @@ func (m *Manager) stage(raw []byte) {
 	if err != nil {
 		m.status.State = "unavailable"
 		m.status.Message = "下载或核验失败，未更换程序；请重新检查。"
+		m.status.FailureCode, _ = classifyReleaseFailure(err)
+		m.keepStagedLocked()
 		m.nextCheck = time.Time{}
 		return
 	}
+	if m.stagedPath != "" && m.stagedPath != path {
+		_ = os.Remove(m.stagedPath)
+	}
 	m.stagedPath = path
+	m.stagedSigned = append([]byte(nil), raw...)
+	copy := *m.status.Offer
+	m.status.StagedOffer = &copy
 	m.status.State = "staged"
 	m.status.Message = "新版制品已核验并暂存；尚未替换或重启程序。"
 	if m.activate != nil {
@@ -182,6 +229,8 @@ func (m *Manager) EnableActivation(fn func(string, []byte, string) error) {
 func (m *Manager) beginActivateLocked() {
 	offerID, raw, stage, fn := m.status.Offer.ID, append([]byte(nil), m.signed...), m.stagedPath, m.activate
 	m.status.State = "activating"
+	m.status.RestartConfirmed = false
+	m.status.FailureCode = ""
 	m.status.Message = "已核验，正在确认任务安全停止并准备重启。"
 	go func() {
 		err := fn(offerID, raw, stage)
@@ -191,7 +240,12 @@ func (m *Manager) beginActivateLocked() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.status.State = "staged"
+		m.status.RestartConfirmed = false
 		m.status.Message = "未安装：请先暂停项目、结束未确认执行，再重试更新。"
+		if errors.Is(err, ErrRelayPreflight) {
+			m.status.FailureCode = "relay_preflight"
+			m.status.Message = "未安装：中继配置预检失败。请核对原配置及专属权限，再重试；未更换或停止原程序。"
+		}
 	}()
 }
 
@@ -205,4 +259,33 @@ func (m *Manager) RetryActivation(id string) (Status, error) {
 	}
 	m.beginActivateLocked()
 	return m.copyStatus(), nil
+}
+
+// MarkRestarting is called only after a validated, fenced supervisor handoff
+// was written. Merely requesting activation is not proof of expected restart.
+func (m *Manager) MarkRestarting(id string) {
+	m.mu.Lock()
+	if m.status.State != "activating" || m.status.Offer == nil || m.status.Offer.ID != id {
+		m.mu.Unlock()
+		return
+	}
+	m.status.RestartConfirmed = true
+	m.status.Message = "已确认重启交接，正在自动重连。"
+	observed := make(chan struct{})
+	m.restartObserved = observed
+	m.mu.Unlock()
+	// Bounded opportunity for a read-only status poll before the old
+	// listener closes. No browser acknowledgement is required for restart.
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	select {
+	case <-observed:
+	case <-timer.C:
+	case <-m.ctx.Done():
+	}
+	m.mu.Lock()
+	if m.restartObserved == observed {
+		m.restartObserved = nil
+	}
+	m.mu.Unlock()
 }

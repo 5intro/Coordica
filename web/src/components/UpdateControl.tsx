@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ApiClient, messageOf } from '../api/client';
 
+export type UpdateBuild = { commit: string; clean: boolean; platform: string; tag?: string };
+export type UpdateObservation = { build?: UpdateBuild; restart?: 'pending' | 'target' | 'old' | 'timeout' };
 type UpdateStatus = {
-  build: { commit: string; clean: boolean; platform: string };
+  build: UpdateBuild;
   state: 'idle' | 'unconfigured' | 'checking' | 'unavailable' | 'current' | 'available' | 'staging' | 'staged' | 'activating';
   can_activate?: boolean;
+  restart_confirmed?: boolean;
   message: string;
+  failure_code?: string;
+  staged_offer?: { id: string; tag: string; commit: string };
   offer?: { id: string; tag: string; commit: string };
 };
 function validState(value: UpdateStatus): boolean {
@@ -17,26 +22,53 @@ function validState(value: UpdateStatus): boolean {
 // The local API owns trust, offer identity and download state. No browser
 // supplies a release URL, executable path or signing key. A staged download
 // is not an installed update.
-export function UpdateControl({ client }: { client: ApiClient }) {
+export function UpdateControl({ client, onObservation }: { client: ApiClient; onObservation?: (observation: UpdateObservation) => void }) {
   const [status, setStatus] = useState<UpdateStatus>();
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  const [restart, setRestart] = useState<UpdateObservation['restart']>();
+  const restartRef = useRef<{ commit: string; started: number; disconnected: boolean; terminal?: 'target' | 'old' | 'timeout' } | undefined>(undefined);
+  const observationRef = useRef(onObservation); observationRef.current = onObservation;
   const [requestedCommit, setRequestedCommit] = useState('');
+  function observe(next: UpdateStatus) {
+    if (next.state === 'activating' && next.restart_confirmed === true && next.offer && restartRef.current?.commit !== next.offer.commit) {
+      restartRef.current = { commit: next.offer.commit, started: Date.now(), disconnected: false };
+      setRequestedCommit(next.offer.commit);
+    }
+    const transition = restartRef.current;
+    let result: UpdateObservation['restart'];
+    if (transition) {
+      if (next.build.clean && next.build.commit === transition.commit) transition.terminal = 'target';
+      else if (!transition.terminal && next.state === 'staged' && !transition.disconnected) restartRef.current = undefined;
+      else if (!transition.terminal && next.state !== 'activating') transition.terminal = 'old';
+      else if (!transition.terminal && Date.now() - transition.started > 180_000) transition.terminal = 'timeout';
+      result = restartRef.current ? transition.terminal ?? 'pending' : undefined;
+    }
+    setRestart(result); observationRef.current?.({ build: next.build, restart: result });
+  }
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     const controller = new AbortController();
     const read = async () => {
-      let delay = status?.state === 'activating' ? 1_500 : 60_000;
+      let delay = restartRef.current && !restartRef.current.terminal || status?.state === 'activating' ? 1_500 : 60_000;
       try {
         const next = await client.read<UpdateStatus>('/local/update', controller.signal);
         if (!validState(next)) throw new Error('更新状态无法核实。');
         if (stopped) return;
-        setStatus(next); setError('');
+        setStatus(next); setError(''); observe(next);
         if (next.state === 'checking' || next.state === 'staging' || next.state === 'activating') delay = 1_500;
       } catch (failure) {
         if (stopped) return;
         setError(messageOf(failure));
+        const transition = restartRef.current;
+        if (transition && !transition.terminal) {
+          transition.disconnected = true;
+          const result = Date.now() - transition.started > 180_000 ? 'timeout' : 'pending';
+          if (result === 'timeout') transition.terminal = 'timeout';
+          setRestart(result); observationRef.current?.({ build: status?.build, restart: result });
+          delay = 1_500;
+        }
       } finally { if (!stopped) timer = setTimeout(read, delay); }
     };
     void read();
@@ -44,29 +76,32 @@ export function UpdateControl({ client }: { client: ApiClient }) {
   }, [client, status?.state]);
   async function action(kind: 'check' | 'stage' | 'install') {
     if (pending || (kind !== 'check' && (!status?.offer || error || (kind === 'stage' ? status.state !== 'available' : status.state !== 'staged' || !status.can_activate)))) return;
-    if (kind !== 'check' && status?.can_activate && status.offer) setRequestedCommit(status.offer.commit);
+    if (kind !== 'check' && status?.can_activate && status.offer) { restartRef.current = undefined; setRestart(undefined); setRequestedCommit(status.offer.commit); }
     setPending(true); setError('');
     try {
       const next = await client.write<UpdateStatus>(`/local/update/${kind}`, kind !== 'check' ? { offer_id: status!.offer!.id } : {}, undefined,
         { 'X-Coordica-Local': '1' }, validState);
-      setStatus(next);
+      setStatus(next); observe(next);
     } catch (failure) {
       setError(messageOf(failure));
       // Do not repeat an uncertain download request. Read the original local status.
-      try { const next = await client.read<UpdateStatus>('/local/update'); if (validState(next)) { setStatus(next); setError(''); } } catch { /* retain uncertainty */ }
+      try { const next = await client.read<UpdateStatus>('/local/update'); if (validState(next)) { setStatus(next); setError(''); observe(next); } } catch { /* retain uncertainty */ }
     } finally { setPending(false); }
   }
   const busy = pending || status?.state === 'checking' || status?.state === 'staging' || status?.state === 'activating';
-  const canCheck = !busy && status?.state !== 'unconfigured' && (status?.state !== 'staged' || status.can_activate);
+  const canCheck = !busy && status?.state !== 'unconfigured';
   return <details className="workspace-update">
     <summary className={status?.state === 'available' && !error ? 'status warning' : 'text-button'} aria-label="本机软件更新">
       {status?.state === 'available' && !error ? '发现更新' : '软件更新'}
     </summary>
     <div className="workspace-update-panel" role="status">
-      <strong>{status?.offer?.tag ?? '本机程序'}</strong>
+      <strong>{status?.offer?.tag ?? status?.build.tag ?? '本机程序'}</strong>
       {status?.build.commit && <small>当前提交 {status.build.commit.slice(0, 8)}{!status.build.clean && '（构建身份未确认）'}</small>}
       {status?.offer && <small>目标提交 {status.offer.commit.slice(0, 8)}</small>}
-      <p>{error || (requestedCommit && status?.build.clean && status.build.commit === requestedCommit ? '已启动目标版本。' : status?.message) || '正在读取本机更新状态…'}</p>
+      <p>{restart === 'pending' && error ? '程序正在重启，正在自动重连；请勿重复安装。' : restart === 'old' ? '重新连接后仍未看到目标版本。可能已回退或尚未完成，请核对监督器回执。' : restart === 'timeout' ? '重启等待超时，未确认目标版本。请检查健康状态与监督器回执，不要重复安装。' : error || (requestedCommit && status?.build.clean && status.build.commit === requestedCommit ? '已启动目标版本。' : status?.message) || '正在读取本机更新状态…'}</p>
+      {requestedCommit && status?.build.clean && status.build.commit === requestedCommit && <small>如需显示新版页面资源，请刷新网页。</small>}
+      {status?.staged_offer && status.staged_offer.id !== status.offer?.id && <small>保留已暂存 {status.staged_offer.tag}，直至新制品核验成功。</small>}
+      {(status?.state === 'unconfigured' || status?.state === 'staged' && !status.can_activate || status?.failure_code === 'network' || status?.failure_code === 'tls' || status?.failure_code === 'timeout' || status?.failure_code === 'relay_preflight') && <a href="https://github.com/5intro/Coordica/blob/main/examples/acceptance/UPDATE-CHANNEL.md" target="_blank" rel="noreferrer">更新配置与网络排查说明 ↗</a>}
       <div className="actions">
         <button type="button" className="secondary" disabled={!canCheck} onClick={() => void action('check')}>检查更新</button>
         {status?.state === 'available' && !error && <button type="button" className="primary" disabled={busy} onClick={() => void action('stage')}>{status.can_activate ? '更新并重启' : '下载并校验'}</button>}

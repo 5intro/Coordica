@@ -21,10 +21,11 @@ const maxBackupBytes int64 = 2 << 30
 const maxBackupEntries = 25_000
 
 type backupEntry struct {
-	Path   string      `json:"path"`
-	Mode   fs.FileMode `json:"mode"`
-	Size   int64       `json:"size"`
-	SHA256 string      `json:"sha256,omitempty"`
+	Path    string      `json:"path"`
+	Mode    fs.FileMode `json:"mode"`
+	Size    int64       `json:"size"`
+	SHA256  string      `json:"sha256,omitempty"`
+	Private bool        `json:"private,omitempty"`
 }
 
 type dataBackupManifest struct {
@@ -100,9 +101,16 @@ func backupStoppedData(ctx context.Context, data string) (string, error) {
 			return errors.New("data backup contains an unsupported file or exceeds size budget")
 		} else {
 			record.Size = info.Size()
-			record.SHA256, e = backupDataFile(ctx, path, filepath.Join(payload, rel), info)
+			record.Private = localfile.CheckPrivate(path) == nil
+			destination := filepath.Join(payload, rel)
+			record.SHA256, e = backupDataFile(ctx, path, destination, info)
 			if e != nil {
 				return e
+			}
+			if record.Private {
+				if e = localfile.Protect(destination); e != nil || localfile.CheckPrivate(destination) != nil {
+					return errors.New("cannot preserve private data file permissions")
+				}
 			}
 			total += info.Size()
 		}

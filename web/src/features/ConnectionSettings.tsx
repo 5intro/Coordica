@@ -64,6 +64,12 @@ export function ConnectionSettings({ client, info, error, loading, reload, proje
     finally { inFlight.current = false; setBusy(false); }
   }
 
+  async function copyRelayInstructions() {
+    try {
+      await navigator.clipboard.writeText('请先从 Owner 私下取得本机专用 runner.json 与仍有效的一次性 invite.json，在独立安装目录核对文件专属权限，按 Coordica GitHub examples/acceptance/RELAY-CLIENTS.md 配对并启动。不要将私钥、配对码或令牌粘贴进聊天；配对成功后删除 invite.json 并保留原节点数据。');
+      setNotice('已复制不含凭据的操作说明。');
+    } catch { setFailure('未能复制说明，请直接打开中继接入教程。'); }
+  }
   async function copyExisting() {
     if (!generated || expired || inFlight.current) return;
     inFlight.current = true;
@@ -90,12 +96,12 @@ export function ConnectionSettings({ client, info, error, loading, reload, proje
           <p>{relayed ? '队友先单独取得本机专用的 runner.json。将下方配置私下交给队友保存为 invite.json，私钥始终留在各自电脑上。'
             : '让那台电脑的 Agent 安装 MCP、写入公共 CA，并初始化自己的后台 Runner。'}</p>
           {!remoteURL && <p className="feedback error">当前没有可供其他电脑访问的 HTTPS Runner 入口。请在中心启动配置中设置真实局域网地址；回环地址和通配监听地址不能分享。</p>}
-          {relayed && <><p>队友首次在新目录配对，成功后删除 invite.json。以后只需在原目录启动 Runner。</p>
-            <pre>coordica pair --relay-config runner.json --invite-file invite.json{'\n'}coordica runner</pre></>}
+          {relayed && <><p>一次性邀请有效期 10 分钟，另需每机专用中继文件。队友首次在新目录配对，成功后删除 invite.json。以后只需在原目录启动 Runner。</p>
+            <pre>coordica pair --relay-config runner.json --invite-file invite.json{'\n'}coordica runner</pre><button type="button" className="secondary" onClick={() => void copyRelayInstructions()}>复制 Codex 操作说明（不含凭据）</button></>}
           <Feedback error={failure} notice={notice} />
-          <form className="pairing-form" onSubmit={generate}><Field label="接入节点名称"><input required value={name} onChange={(event) => setName(event.target.value)} placeholder="例如 Windows-dsh" maxLength={200} /></Field><button className="primary" disabled={busy || loading || !!error || !remoteURL || !name.trim()}>{generated ? '重新生成并复制接入配置' : '生成并复制接入配置'}</button></form>
+          <form className="pairing-form" onSubmit={generate}><Field label="接入节点名称"><input required value={name} onChange={(event) => setName(event.target.value)} placeholder="例如 Windows-dsh" maxLength={200} /></Field><button className="primary" disabled={busy || loading || !!error || !remoteURL || !name.trim()}>{relayed ? (generated ? '重新生成并复制一次性邀请' : '生成并复制一次性邀请') : (generated ? '重新生成并复制接入配置' : '生成并复制接入配置')}</button></form>
           <p className="muted">每份配置仅供一个节点使用一次；到期后请重新生成。配对码只保存在当前页面，刷新或离开页面后清除。</p>
-          {generated && <div className="connection-generated"><p><strong>{generated.name}</strong> · {expired ? '已到期，请重新生成' : `有效至 ${time(generated.expiresAt)}`}</p><Field label="一次性接入指令"><textarea readOnly rows={14} value={generated.text} spellCheck={false} /></Field><div className="actions"><button className="secondary" disabled={busy || expired} onClick={() => void copyExisting()}>复制已有接入配置</button><small>复制失败时可手动复制上面的完整指令，不必再生成配对码。</small></div></div>}
+          {generated && <div className="connection-generated"><p><strong>{generated.name}</strong> · {expired ? '已到期，请重新生成' : `有效至 ${time(generated.expiresAt)}`}</p><Field label="一次性接入指令"><textarea readOnly rows={14} value={generated.text} spellCheck={false} /></Field><div className="actions"><button className="secondary" disabled={busy || expired} onClick={() => void copyExisting()}>{relayed ? '复制已有一次性邀请' : '复制已有接入配置'}</button><small>复制失败时可手动复制上面的完整指令，不必再生成配对码。</small></div></div>}
         </section>
         <section className="panel"><h2>当前中心部署</h2><dl className="facts">
           <dt>运行版本</dt><dd><code>{info.version}</code></dd>

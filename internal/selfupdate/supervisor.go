@@ -38,9 +38,17 @@ type managedProcess struct {
 	exitErr    error
 }
 
+// The official publisher trust anchor is compiled into both app and supervisor.
+// An explicitly invalid override fails closed; no release can supply a key.
+const officialReleasePublicKey = "1ODV1G58zyEU+OeskSo6QfcxiOXm9doV/s6uLCsUuTA="
+
 // ConfiguredKey is shared by the local launcher and ordinary update manager.
 func ConfiguredKey() ed25519.PublicKey {
-	encoded := strings.TrimSpace(os.Getenv("COORDICA_UPDATE_PUBLIC_KEY"))
+	encoded, configured := os.LookupEnv("COORDICA_UPDATE_PUBLIC_KEY")
+	if !configured {
+		encoded = officialReleasePublicKey
+	}
+	encoded = strings.TrimSpace(encoded)
 	key, err := base64.StdEncoding.Strict().DecodeString(encoded)
 	if err != nil || len(key) != ed25519.PublicKeySize {
 		return nil

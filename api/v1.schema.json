@@ -3670,11 +3670,26 @@
             "null"
           ]
         },
+        "operation_attempt": {
+          "type": "integer"
+        },
+        "operation_elapsed_seconds": {
+          "type": "integer"
+        },
+        "operation_failure_code": {
+          "type": "string"
+        },
+        "operation_failure_stage": {
+          "type": "string"
+        },
         "operation_generation": {
           "type": "integer"
         },
         "operation_id": {
           "type": "string"
+        },
+        "operation_max_retries": {
+          "type": "integer"
         },
         "operation_state": {
           "type": "string"
@@ -3842,6 +3857,12 @@
         },
         "explicit_grant": {
           "type": "boolean"
+        },
+        "failure_code": {
+          "type": "string"
+        },
+        "failure_stage": {
+          "type": "string"
         },
         "generation": {
           "type": "integer"

@@ -20,6 +20,24 @@ const guidance: Record<string, string> = {
   initialized: '这里保留已确认约定。开发目标需另行授权，当前调度设置不变。',
 };
 
+const failureGuidance: Record<string, [string, string]> = {
+  timeout: ['分析超时', '调整本轮时限后明确重试。'],
+  cancelled: ['分析已取消', '确认没有未结算执行后再开始。'],
+  source_read: ['源码读取失败', '核对仓库、目标提交和本机只读访问权限。'],
+  snapshot_prepare: ['快照准备失败', '核对临时目录及本机权限。'],
+  sandbox: ['原生沙箱预检失败', '核对 CLI 版本与已安装沙箱配置，不降低只读限制。'],
+  approval: ['读取审批失败', '核对原生工具的只读沙箱与非交互配置。'],
+  malformed_result: ['分析输出结构不符合约定', '核对 Leader 工具与模型，再明确重新分析。'],
+  leader_failed: ['Leader 执行失败', '查看 Leader 活动中的脱敏状态，检查本机工具配置。'],
+  source_changed: ['分析输入已变化', '重新核对源需求或固定提交。'],
+  authorization: ['授权已变化', '重新核对中心凭据及项目授权。'],
+  stop_unconfirmed: ['停止未确认', '必须先核验进程及子进程已停止。'],
+  stale_policy: ['项目政策或版本已变化', '重新核对当前项目约定与暂停状态。'],
+};
+const stageLabels: Record<string, string> = {
+  preflight: '启动预检', source_read: '源文件读取', snapshot_prepare: '快照准备', leader: 'Leader 分析',
+  source_reconcile: '源码复核', validation: '结果校验', settlement: '停止核验', unknown: '未记录阶段',
+};
 export function InitializationOperations({ project, current, client, action,
   sourceSelected = false, sourceReference, onClearSource,
 }: PreparationState & PreparationControls & {
@@ -89,7 +107,7 @@ export function InitializationOperations({ project, current, client, action,
   }
   return (
     <section className="panel" aria-labelledby="initialization-status">
-      <h2 id="initialization-status">{labels[current?.status ?? 'draft']}</h2>
+      <h2 id="initialization-status">{current?.status === 'draft' && current.operation_failure_code ? '分析未完成' : labels[current?.status ?? 'draft']}</h2>
       <p role="status">{current?.source_requirement && current.status === 'interview'
       ? '在此回答问题并继续当前访谈。' : guidance[current?.status ?? 'draft']}</p>
       {kind === 'existing' && <p className="muted">
@@ -100,6 +118,11 @@ export function InitializationOperations({ project, current, client, action,
         {current.leader.reasoning_effort ? ` · ${current.leader.reasoning_effort}` : ''}</p>}
       {!project.checks?.length && <p role="status">当前尚无有效检查：可以先访谈，确认项目约定前请配置真实检查。</p>}
       {current?.operation_timeout_seconds ? <p className="muted">本轮实际时限：{current.operation_timeout_seconds} 秒</p> : null}
+      {current?.operation_failure_code && failureGuidance[current.operation_failure_code] && <div role="status">
+        <strong>{failureGuidance[current.operation_failure_code][0]}</strong>
+        <p>阶段：{stageLabels[current.operation_failure_stage ?? 'unknown'] ?? '未记录阶段'} · 已用 {current.operation_elapsed_seconds ?? 0} 秒 · 重试 {Math.max(0, (current.operation_attempt ?? 1) - 1)} / {current.operation_max_retries ?? 0}</p>
+        <p>{failureGuidance[current.operation_failure_code][1]}</p>
+      </div>}
       {current?.detail && <p className="muted">{current.detail}</p>}
       <Field label="本次分析时限（秒）" hint="留空使用系统默认；调整用于本次初始化及后续反馈，不修改全局设置。">
         <input type="number" min={1} max={MAX_RUN_DURATION_SECONDS} step={1} value={timeoutInput}

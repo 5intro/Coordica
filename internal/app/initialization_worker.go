@@ -31,6 +31,7 @@ type initializationReceipt struct {
 	GitTreeUnknown bool                    `json:"git_tree_unknown"`
 	InputUnchanged bool                    `json:"input_unchanged"`
 	TimedOut       bool                    `json:"timed_out,omitempty"`
+	FailureStage   string                  `json:"failure_stage,omitempty"`
 }
 
 func (w *InitializationWorker) receipt(id string) string {
@@ -68,6 +69,7 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 		}
 		if e = initializationIssuer(tx, op); e != nil {
 			op.State = "rejected"
+			op.FailureCode, op.FailureStage = "authorization", "preflight"
 			op.Settled = true
 			v.Status = "draft"
 			v.Detail = "initiating center credential revoked or rebound"
@@ -96,6 +98,7 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 				return e
 			}
 			discardInitializationResult(&v)
+			op.FailureCode, op.FailureStage = "source_changed", "preflight"
 			op.State, op.Settled, op.TreeStopped = "rejected", true, true // Never launched.
 			op.Version++
 			if e = tx.Put("initialization_operation", op.ID, op); e != nil {
@@ -110,6 +113,7 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 		op.State = "running"
 		op.Version++
 		op.Attempt++
+		op.FailureCode, op.FailureStage = "", ""
 		op.Deadline = s.Now().Add(time.Duration(op.GrantSeconds) * time.Second)
 		p.ReservedSeconds += op.GrantSeconds
 		p.Version++
@@ -131,6 +135,7 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 	s.cancelInvalidInitializations(callCtx)
 	r := initializationReceipt{OperationID: op.ID, Version: op.InitializationVersion, Generation: op.Generation, Outcome: PlanningOutcome{TreeStopped: true}, InputUnchanged: true}
 	started := time.Now()
+	r.FailureStage = "source_read"
 	if v.Kind == "existing" {
 		r.Snapshot, e = s.analysisSource().ReadAnalysis(callCtx, analysisRepository(p), v.SourceSHA)
 		r.GitTreeUnknown = errors.Is(e, process.ErrTreeNotStopped)
@@ -146,6 +151,7 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 	var dir string
 	var source *domain.RequirementContext
 	if e == nil {
+		r.FailureStage = "snapshot_prepare"
 		dir, e = os.MkdirTemp("", "coordica-initialization-")
 		if e == nil {
 			var expanded string
@@ -179,6 +185,9 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 			return tx.Put("initialization_operation", current.ID, current)
 		})
 	}
+	if e == nil {
+		r.FailureStage = "leader"
+	}
 	if e == nil && w.Executor == nil {
 		e = errors.New("initialization executor unavailable")
 	}
@@ -204,6 +213,9 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 		r.GitTreeUnknown = true
 	}
 	if reconcileErr != nil && !errors.Is(reconcileErr, gitops.ErrUnborn) {
+		if r.Outcome.Error == "" {
+			r.FailureStage = "source_reconcile"
+		}
 		r.Outcome.Error = planningErrorText(reconcileErr)
 	}
 	r.Outcome.ElapsedSeconds = max(r.Outcome.ElapsedSeconds, int64(time.Since(started)/time.Second)+1)
@@ -253,6 +265,7 @@ func (w *InitializationWorker) apply(ctx context.Context, r initializationReceip
 				op.ProcessID = 0
 			}
 			op.State = "unknown_live"
+			op.FailureCode, op.FailureStage = "stop_unconfirmed", "settlement"
 			v.Detail = "初始化进程停止未确认；保留预留支出，需 Owner 核验停止"
 			v.Status = "analyzing"
 		} else {
@@ -281,9 +294,11 @@ func (w *InitializationWorker) apply(ctx context.Context, r initializationReceip
 				return sourceErr
 			}
 			if sourceErr != nil {
+				op.FailureCode, op.FailureStage = "source_changed", "validation"
 				discardInitializationResult(&v)
 				op.State = "failed"
 			} else if valid {
+				op.FailureCode, op.FailureStage = "", ""
 				v.CoveredPaths = result.InspectedPaths
 				for _, path := range v.AvailablePaths {
 					found := false
@@ -306,7 +321,8 @@ func (w *InitializationWorker) apply(ctx context.Context, r initializationReceip
 				op.State = "completed"
 			} else {
 				v.Status = "draft"
-				v.Detail = "Leader 结果无效、超时、输入变化或已取消；未授予项目权限"
+				op.FailureCode, op.FailureStage = initFailureCode(r, op.TimedOut, cancelled, err != nil, initializationIssuer(tx, op) == nil, r.InputUnchanged)
+				v.Detail = "分析未通过；未授予项目权限"
 				op.State = "failed"
 				if op.TimedOut {
 					v.Detail = "分析达到本轮时限，原执行已停止并结算。请调整时限后显式重试。"
@@ -316,7 +332,7 @@ func (w *InitializationWorker) apply(ctx context.Context, r initializationReceip
 				// Only a stopped transient model failure may retry, bounded to three
 				// attempts (900 seconds reserved maximum); malformed/replayed input
 				// or changed policy never auto-admits or blindly repeats questions.
-				if r.Outcome.Error != "" && r.InputUnchanged && !cancelled && !op.TimedOut && r.Outcome.FailureCode != "windows_sandbox_unverified" && initializationIssuer(tx, op) == nil && op.Attempt <= op.MaxRetries && initializationPolicy(p) == v.PolicyDigest && v.Version == r.Version {
+				if op.FailureCode == "leader_failed" && r.InputUnchanged && !cancelled && !op.TimedOut && initializationIssuer(tx, op) == nil && op.Attempt <= op.MaxRetries && initializationPolicy(p) == v.PolicyDigest && v.Version == r.Version {
 					op.State = "queued"
 					op.Generation++
 					op.Settled = false
@@ -370,6 +386,7 @@ func (w *InitializationWorker) Recover(ctx context.Context) error {
 				return nil
 			}
 			current.State = "unknown_live"
+			current.FailureCode, current.FailureStage = "stop_unconfirmed", "settlement"
 			current.Version++
 			if e := tx.Put("initialization_operation", op.ID, current); e != nil {
 				return e

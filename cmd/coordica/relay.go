@@ -12,6 +12,7 @@ import (
 	"coordica/internal/centerhost"
 	"coordica/internal/localhttp"
 	"coordica/internal/relay"
+	"coordica/internal/selfupdate"
 )
 
 func relayConfigFlag(f *flag.FlagSet) *string {
@@ -125,6 +126,23 @@ func (route *centerRoute) loadTLS(data string) error {
 		}
 		origin, _ := url.Parse(route.advertised) // verified against the actual certificate above
 		route.serverTLS = &tls.Config{MinVersion: tls.VersionTLS13, ServerName: origin.Hostname(), Certificates: []tls.Certificate{pair}}
+	}
+	return nil
+}
+
+// Re-read the actual runtime config before any update stop handoff. This
+// performs the same certificate/private-inline-file checks as startup without
+// touching permissions or connecting to the relay.
+func updateRelayPreflight(path string, center bool) error {
+	cfg, err := relay.LoadClient(path)
+	if err != nil {
+		return selfupdate.ErrRelayPreflight
+	}
+	if center && cfg.ValidateCenter() != nil {
+		return selfupdate.ErrRelayPreflight
+	}
+	if !center && cfg.ValidateCenter() == nil {
+		return selfupdate.ErrRelayPreflight
 	}
 	return nil
 }

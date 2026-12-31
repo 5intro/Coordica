@@ -75,6 +75,11 @@ type Initialization struct {
 	OperationState          string                   `json:"operation_state"`
 	OperationTimeoutSeconds int64                    `json:"operation_timeout_seconds,omitempty"`
 	OperationTimedOut       bool                     `json:"operation_timed_out,omitempty"`
+	OperationFailureCode    string                   `json:"operation_failure_code,omitempty"`
+	OperationFailureStage   string                   `json:"operation_failure_stage,omitempty"`
+	OperationElapsedSeconds int64                    `json:"operation_elapsed_seconds,omitempty"`
+	OperationAttempt        int                      `json:"operation_attempt,omitempty"`
+	OperationMaxRetries     int                      `json:"operation_max_retries,omitempty"`
 	Detail                  string                   `json:"detail"`
 
 	SourceRequirement *InitializationRequirementSource `json:"source_requirement,omitempty"`
@@ -123,6 +128,8 @@ type InitializationOperation struct {
 	Settled               bool             `json:"settled"`
 	TimedOut              bool             `json:"timed_out,omitempty"`
 	ExplicitGrant         bool             `json:"explicit_grant,omitempty"`
+	FailureCode           string           `json:"failure_code,omitempty"`
+	FailureStage          string           `json:"failure_stage,omitempty"`
 }
 
 type ProjectPolicyRequest struct {

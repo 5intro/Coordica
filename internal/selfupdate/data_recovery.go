@@ -117,7 +117,7 @@ func reconstructBackup(ctx context.Context, backup, fresh string, m dataBackupMa
 		}
 		switch {
 		case e.Mode.IsDir():
-			if !info.IsDir() || e.SHA256 != "" || e.Size != 0 {
+			if !info.IsDir() || e.SHA256 != "" || e.Size != 0 || e.Private {
 				return errors.New("recovery directory changed")
 			}
 			if rel != "." {
@@ -137,6 +137,14 @@ func reconstructBackup(ctx context.Context, backup, fresh string, m dataBackupMa
 			}
 			// Data is private to the installation account. Preserve owner
 			// executable bits without granting group/other access.
+			if e.Private {
+				if localfile.CheckPrivate(from) != nil {
+					return errors.New("private recovery file permission changed")
+				}
+				if err = localfile.Protect(to); err != nil || localfile.CheckPrivate(to) != nil {
+					return errors.New("cannot restore private data file permissions")
+				}
+			}
 			if err = os.Chmod(to, 0600|e.Mode.Perm()&0100); err != nil {
 				return err
 			}

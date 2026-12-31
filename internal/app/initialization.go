@@ -47,6 +47,11 @@ func initialization(tx *store.Tx) (domain.Initialization, error) {
 		v.OperationState = op.State
 		v.OperationTimeoutSeconds = op.GrantSeconds
 		v.OperationTimedOut = op.TimedOut
+		v.OperationFailureCode = op.FailureCode
+		v.OperationFailureStage = op.FailureStage
+		v.OperationElapsedSeconds = op.ElapsedSeconds
+		v.OperationAttempt = op.Attempt
+		v.OperationMaxRetries = op.MaxRetries
 	}
 	return v, err
 }
@@ -400,6 +405,8 @@ func (s *Service) queueInitializationWithGrant(tx *store.Tx, a Actor, v domain.I
 	v.OperationState = op.State
 	v.OperationTimeoutSeconds = op.GrantSeconds
 	v.OperationTimedOut = false
+	v.OperationFailureCode, v.OperationFailureStage = "", ""
+	v.OperationElapsedSeconds, v.OperationAttempt, v.OperationMaxRetries = 0, 0, op.MaxRetries
 	v.Status = "analyzing"
 	if e := tx.Put("initialization_operation", op.ID, op); e != nil {
 		return nil, e

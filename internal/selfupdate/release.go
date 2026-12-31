@@ -38,7 +38,11 @@ var (
 	tagRE      = regexp.MustCompile(`^v[0-9A-Za-z][0-9A-Za-z._-]{0,79}$`)
 )
 
+// releaseTag is set only for a maintainer-built release; source builds show the commit.
+var releaseTag string
+
 type Build struct {
+	Tag      string    `json:"tag,omitempty"`
 	Commit   string    `json:"commit"`
 	Time     time.Time `json:"time"`
 	Platform string    `json:"platform"`
@@ -67,6 +71,9 @@ type envelope struct {
 
 func CurrentBuild() Build {
 	b := Build{Platform: runtime.GOOS + "-" + runtime.GOARCH}
+	if tagRE.MatchString(releaseTag) {
+		b.Tag = releaseTag
+	}
 	info, ok := debug.ReadBuildInfo()
 	if !ok {
 		return b
@@ -111,19 +118,19 @@ func Verify(raw []byte, key ed25519.PublicKey, now time.Time) (Manifest, error) 
 		return m, errors.New("trusted release key is not configured")
 	}
 	if len(raw) == 0 || len(raw) > maxManifest {
-		return m, errors.New("invalid update manifest size")
+		return m, ErrReleaseMetadata
 	}
 	var e envelope
 	if strict(raw, &e) != nil {
-		return m, errors.New("invalid signed manifest")
+		return m, ErrReleaseMetadata
 	}
 	payload, pErr := base64.StdEncoding.Strict().DecodeString(e.Payload)
 	sig, sErr := base64.StdEncoding.Strict().DecodeString(e.Signature)
 	if pErr != nil || sErr != nil || !ed25519.Verify(key, payload, sig) {
-		return m, errors.New("release signature verification failed")
+		return m, ErrReleaseSignature
 	}
 	if strict(payload, &m) != nil || m.validate(now) != nil {
-		return Manifest{}, errors.New("invalid or expired release metadata")
+		return Manifest{}, ErrReleaseMetadata
 	}
 	return m, nil
 }
@@ -197,7 +204,11 @@ func request(ctx context.Context, client *http.Client, rawURL string) (*http.Res
 	return client.Do(req)
 }
 
-var ErrUnpublished = errors.New("signed release manifest is not published")
+var (
+	ErrUnpublished      = errors.New("signed release manifest is not published")
+	ErrReleaseSignature = errors.New("release signature verification failed")
+	ErrReleaseMetadata  = errors.New("invalid or expired release metadata")
+)
 
 func Check(ctx context.Context, client *http.Client, key ed25519.PublicKey, now time.Time) (Manifest, []byte, error) {
 	if len(key) != ed25519.PublicKeySize {
