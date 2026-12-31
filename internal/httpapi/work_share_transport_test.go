@@ -106,6 +106,16 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if err := f.server.Service.DB.Update(ctx, func(tx *store.Tx) error {
+				var node domain.Node
+				if err := tx.Get("node", mainActor.NodeID, &node); err != nil {
+					return err
+				}
+				node.Platform = "windows/amd64"
+				return tx.Put("node", node.ID, node)
+			}); err != nil {
+				t.Fatal(err)
+			}
 			raw, err = f.server.Service.CreateWorkShare(ctx, owner, "share", domain.WorkShareCreateRequest{Title: "One", NodeID: mainActor.NodeID})
 			var sh domain.WorkShare
 			if err != nil || json.Unmarshal(raw, &sh) != nil {
@@ -148,7 +158,7 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 			// handler committed it. The peer still receives its normal reply.
 			handler := f.server.RunnerHandler()
 			loseReply := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/api/v1/runner/claim" && r.Header.Get("Authorization") == "Bearer "+f.node.Token {
+				if r.URL.Path == "/api/v1/runner/claim" && r.Header.Get("Authorization") == "Bearer "+f.node.Token && r.Header.Get("Idempotency-Key") == "initial" {
 					rec := httptest.NewRecorder()
 					handler.ServeHTTP(rec, r)
 					w.WriteHeader(rec.Code)
@@ -306,7 +316,20 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				}
 				return json.Unmarshal(data, out)
 			}
-			claimRequest := domain.ClaimRequest{ProgressVersion: domain.ProgressVersion, AssignmentContextVersion: domain.AssignmentContextVersion, ScopeContinuationVersion: 1, Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true, Review: true}}}
+			claimRequest := domain.ClaimRequest{ProgressVersion: domain.ProgressVersion, AssignmentContextVersion: domain.AssignmentContextVersion, ScopeContinuationVersion: 1, ExecutionPreflightVersion: 1, ExecutionPreflights: []domain.ExecutionPreflightReceipt{{Tool: "codex", Role: "implement", Code: "ready", Ready: true}}, Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true, Review: true}}}
+			missing := claimRequest
+			missing.ExecutionPreflights = nil
+			var ok any
+			if e = postBody(0, "", "runner/presence", missing, &ok); e != nil {
+				t.Fatal(e)
+			}
+			var stale *domain.Assignment
+			if e = postBody(0, "pending-old-proof", "runner/claim", claimRequest, &stale); e != nil || stale != nil {
+				t.Fatalf("stale preflight claim: %v %v", stale, e)
+			}
+			if e = postBody(0, "", "runner/presence", claimRequest, &ok); e != nil {
+				t.Fatal(e)
+			}
 			post := func(i int, key, route string, out any) error {
 				return postBody(i, key, "runner/"+route, claimRequest, out)
 			}
@@ -370,6 +393,9 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				t.Fatalf("empty claim was not sealed: %v", err)
 			}
 			original := committed.Runs[0]
+			if e = postBody(0, "", "runner/presence", missing, &ok); e != nil {
+				t.Fatal(e)
+			}
 			if again, e := claim(0, "initial"); e != nil || again == nil || again.Run.ID != original.ID ||
 				again.Run.NodeID != mainActor.NodeID || again.Task.ID != task.ID || again.Run.Generation != original.Generation {
 				t.Fatalf("receipt replay changed: %v", e)
@@ -449,6 +475,9 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				t.Fatalf("denied task started %v", e)
 			}
 			resolve("approve")
+			if e = postBody(0, "", "runner/presence", claimRequest, &ok); e != nil {
+				t.Fatal(e)
+			}
 			if scope.State != "consumed" || len(task.AllowedPaths) != 2 {
 				t.Fatal("supplement failed")
 			}

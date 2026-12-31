@@ -137,6 +137,13 @@ func baselineRun(tx *store.Tx, r domain.Run) error {
 	return nil
 }
 func initializationQuiet(tx *store.Tx) error {
+	return initializationQuietWithCandidateGate(tx, nil)
+}
+
+// Only explicit check-parameter revision may supply a stricter fixed-candidate
+// exception. All baseline, publication, update and initialization callers
+// retain the original requirement that pending candidates have ended.
+func initializationQuietWithCandidateGate(tx *store.Tx, gate func(*store.Tx, domain.Project, domain.Candidate, []domain.Run) error) error {
 	p, e := getProject(tx)
 	if e != nil {
 		return e
@@ -172,8 +179,14 @@ func initializationQuiet(tx *store.Tx) error {
 		return e
 	}
 	for _, c := range candidates {
-		if c.State != "landed" && c.State != "rejected" && c.State != "invalidated" {
+		if c.State == "landed" || c.State == "rejected" || c.State == "invalidated" {
+			continue
+		}
+		if gate == nil {
 			return domain.Fail("busy", "待处理候选必须先安全结束")
+		}
+		if e = gate(tx, p, c, runs); e != nil {
+			return e
 		}
 	}
 	intents, e := store.List[domain.Intent](tx, "intent")

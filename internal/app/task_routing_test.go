@@ -75,6 +75,9 @@ func TestTaskLifecycleWindowsPreflightExplicitHoldAndResume(t *testing.T) {
 	base := strings.Repeat("a", 40)
 	claim := func(actor Actor, key string, req domain.ClaimRequest) *domain.Assignment {
 		t.Helper()
+		if e := f.s.ReportNodePresence(ctx, actor, req); e != nil {
+			t.Fatal(e)
+		}
 		b, e := f.s.Claim(ctx, actor, key, req, base)
 		return decodeTest[*domain.Assignment](t, b, e)
 	}

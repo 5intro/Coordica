@@ -2,7 +2,7 @@ import { fireEvent,render,screen,waitFor } from '@testing-library/react';
 import { expect,it,vi } from 'vitest';
 import { ApiClient } from '../api/client';
 import { centerSnapshot } from '../test/connectionInfo';
-import { localTask } from '../test/nodeSnapshot';
+import { localRun, localTask } from '../test/nodeSnapshot';
 import { TaskScopeEditor } from './TaskScopeEditor';
 import { ScopeRequests } from './ScopeRequests';
 import type { ScopePreviewResponse, ScopePreviewSnapshot } from './ScopePreview';
@@ -92,4 +92,35 @@ it('shows existing preservation evidence and blocks approval of partial preserva
  expect(screen.getByText(/prior-check · 通过/)).toBeTruthy();
  expect(screen.queryByText(/NOT DISPLAYED/)).toBeNull();
  expect((screen.getByRole('button',{name:'批准此范围提议'}) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it.each([true,false])('blocked scope is deny only, stopped evidence %s',async(quiescent)=>{
+ const c = new ApiClient('fixture'); const write=vi.spyOn(c,'write').mockResolvedValue({});
+ const blocked={...request,state:'blocked',task_version:task.version-1,proposed_paths:[]};
+ const held={...task,state:'executing',hold_reason:'scope_requested',version:task.version+1,generation:request.generation,
+   authorization_version:request.authorization_version,goal_version:request.goal_version,goal_authorization_version:request.goal_authorization_version};
+ const run={...localRun,id:request.run_id,task_id:held.id,generation:request.generation,authorization_version:request.authorization_version,state:'stopped',quiescent};
+ render(<ScopeRequests snapshot={{...centerSnapshot,tasks:[held],runs:[run],scope_requests:[blocked]}} client={c} refresh={refresh}/>);
+ expect(screen.queryByRole('button',{name:'批准此范围提议'})).toBeNull();
+ expect(screen.queryByRole('button',{name:'预览范围与影响'})).toBeNull();
+ fireEvent.change(screen.getByLabelText('范围审核理由'),{target:{value:'拒绝扩大原权限'}});
+ const deny=screen.getByRole('button',{name:'拒绝扩大范围'}) as HTMLButtonElement;
+ expect(deny.disabled).toBe(!quiescent);
+ fireEvent.click(deny);
+ if (quiescent) await waitFor(()=>expect(write).toHaveBeenCalledWith('/scope-requests/scope/resolve',
+   {expected_version:request.version,expected_task_version:held.version,action:'deny',reason:'拒绝扩大原权限'}));
+ else expect(write).not.toHaveBeenCalled();
+});
+
+it('supports reconfirming exact denied scope after stopped evidence',async()=>{
+ const c=new ApiClient('fixture'); const write=vi.spyOn(c,'write').mockResolvedValue({});
+ const denied={...request,state:'denied',proposed_paths:[]};
+ const held={...task,state:'executing',hold_reason:'scope_denied',generation:request.generation,
+   authorization_version:request.authorization_version,goal_version:request.goal_version,goal_authorization_version:request.goal_authorization_version};
+ const run={...localRun,id:request.run_id,task_id:held.id,generation:request.generation,authorization_version:request.authorization_version,state:'stopped',quiescent:true};
+ render(<ScopeRequests snapshot={{...centerSnapshot,tasks:[held],runs:[run],scope_requests:[denied]}} client={c} refresh={refresh}/>);
+ fireEvent.change(screen.getByLabelText('范围审核理由'),{target:{value:'保全已核对、仍然拒绝'}});
+ fireEvent.click(screen.getByRole('button',{name:'再次确认拒绝扩大范围'}));
+ await waitFor(()=>expect(write).toHaveBeenCalledWith('/scope-requests/scope/resolve',
+   {expected_version:request.version,expected_task_version:held.version,action:'deny',reason:'保全已核对、仍然拒绝'}));
 });

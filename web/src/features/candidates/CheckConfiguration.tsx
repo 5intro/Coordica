@@ -59,7 +59,7 @@ export function CheckConfiguration({ candidate, snapshot, client, refresh }: {
   const newerPolicy = !!candidate.check_plan && (project?.test_policy_version ?? 0) > candidate.check_plan.policy_version;
   const save = async () => {
     if (!project || !current || !supported || !project.paused || !pythonOutput || !changes.length ||
-      !window.confirm('确认仅为 Python 检查命令增加 -B？不改测试内容、已确认基线、输出声明或任务范围。')) return;
+      !window.confirm('确认仅为 Python 检查命令增加 -B？已停止且尚未开始审查的其他固定候选也将重新验证，历史记录保留；已有审查、批准或外部交付的候选会阻止此次修订。不改测试内容、已确认基线、输出声明或任务范围。')) return;
     await action.execute(async () => {
       const receipt = await client.write<Project>('/project/check-parameters', {
         expected_version: project.version, checks: revised, protected_paths: project.protected_paths,
@@ -85,7 +85,7 @@ export function CheckConfiguration({ candidate, snapshot, client, refresh }: {
     <p>即使检查命令以 exit 0 结束，也必须满足固定源码与生成文件声明。原候选 <code>{candidate.commit}</code> 保留，不应将生成缓存当作代码修复或扩大任务范围。</p>
     {pythonOutput && <p>Python 缓存可使用 <code>python -B</code>（参数放在脚本或 <code>-m</code> 前）避免普通导入生成字节码。也可按实际情况显式声明精确的生成目录；不得全局忽略文件或已跟踪源码变化。</p>}
     {supported && current && pythonOutput && changes.length > 0 && <>
-      <p>以下是仅改变解释器参数的项目级修订。请先暂停项目并确认所有执行已停止。</p>
+      <p>以下是仅改变解释器参数的项目级修订。请先暂停项目并确认所有执行已停止。已停止且尚未开始审查的其他固定候选也会重新验证；已有审查、批准或外部交付时须先处理。</p>
       {changes.map(({ before, after }) => <div key={before.name}><strong>{before.name}</strong>
         <p>原命令：<code>{before.command} {JSON.stringify(before.args)}</code></p>
         <p>修订后：<code>{after.command} {JSON.stringify(after.args)}</code></p></div>)}

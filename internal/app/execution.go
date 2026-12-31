@@ -54,12 +54,28 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 		if n.Revoked {
 			return nil, domain.Fail("forbidden", "节点已撤销")
 		}
-		n.LastSeen = s.Now()
-		n.Capabilities = req.Capabilities
-		copyPreflightReceipt(&n, req)
-		n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
-		if e = tx.Put("node", n.ID, n); e != nil {
-			return nil, e
+		bound := false
+		if windowsAdmissionNode(n) {
+			var allowed bool
+			bound, allowed, e = freshWindowsClaimPresence(tx, n, req, s.Now())
+			if e != nil {
+				return nil, e
+			}
+			if !allowed {
+				// Seal this previously uncommitted key as null through the
+				// existing idempotency transaction. Runner will discard the
+				// pending request and re-probe. Never overwrite newer proof.
+				return nil, nil
+			}
+		}
+		if !bound {
+			n.LastSeen = s.Now()
+			n.Capabilities = req.Capabilities
+			copyPreflightReceipt(&n, req)
+			n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
+			if e = tx.Put("node", n.ID, n); e != nil {
+				return nil, e
+			}
 		}
 		blocked, e := unknownConsultation(tx)
 		if e != nil {

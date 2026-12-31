@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"coordica/internal/domain"
+	"coordica/internal/gitops"
 	"coordica/internal/store"
 )
 
@@ -102,6 +103,73 @@ func checkParameterPolicyMatches(tx *store.Tx, v domain.Initialization, p domain
 	return v.PolicyDigest == initializationPolicy(p)
 }
 
+// The narrow parameter revision can safely repeat checks for stopped,
+// unreviewed fixed candidates. Never discard an existing review, approval,
+// live execution, unconfirmed publication or not-yet-fixed preparation.
+func checkParameterCandidateQuiet(tx *store.Tx, p domain.Project, c domain.Candidate, runs []domain.Run) error {
+	blocked := func() error {
+		return domain.Fail("busy", "其他候选已进入审查、批准或外部交付，须先安全处理；检查参数修订不可重置其授权")
+	}
+	if (c.State != "prechecking" && c.State != "reviewing") || c.Review != nil || c.ApprovedCommit != "" ||
+		c.PullRequest != nil || c.NodeDelivery != nil || c.CheckPlan == nil || c.CheckPlan.Digest == "" ||
+		c.CheckPlan.PolicyVersion != p.TestPolicyVersion {
+		return blocked()
+	}
+	var task domain.Task
+	if err := tx.Get("task", c.TaskID, &task); err != nil {
+		return err
+	}
+	if task.State != "awaiting_integration" || task.CurrentRunID != "" || task.CurrentCandidateID != c.ID ||
+		task.ReservedSeconds != 0 || task.ApprovedVersion == 0 || task.AuthorizationVersion != c.AuthorizationVersion ||
+		task.BaselineVersion != c.BaselineVersion || task.BaselineDigest != c.BaselineDigest || c.PolicyVersion != p.PolicyVersion {
+		return blocked()
+	}
+	if err := goalAuthority(tx, &task, false); err != nil {
+		return err
+	}
+	for _, oid := range []string{c.Base, c.Head, c.Main, c.Commit} {
+		if _, err := gitops.ParseOID(oid); err != nil {
+			return blocked()
+		}
+	}
+	unsigned := *c.CheckPlan
+	unsigned.Digest = ""
+	raw, err := json.Marshal(unsigned)
+	if err != nil {
+		return err
+	}
+	if Hash(string(raw)) != c.CheckPlan.Digest {
+		return blocked()
+	}
+	var binding pullRequestBinding
+	if err := tx.Get("pull_request", c.TaskID, &binding); err == nil {
+		return blocked() // even known PRs require separate reconciliation
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return err
+	}
+	verified := false
+	for _, run := range runs {
+		if run.TaskID != c.TaskID {
+			continue
+		}
+		if !run.Quiescent || run.FinishedAt == nil || run.Kind == "review" && run.CandidateID == c.ID {
+			return blocked()
+		}
+		if run.ID == c.CheckRunID {
+			verified = run.Kind == "validation" && run.State == "succeeded" && run.Generation == task.Generation &&
+				run.CandidateID == c.ID && run.Base == c.Commit && run.CheckPlanDigest == c.CheckPlan.Digest &&
+				run.AuthorizationVersion == task.AuthorizationVersion && run.PolicyVersion == p.PolicyVersion &&
+				run.BaselineVersion == task.BaselineVersion && run.BaselineDigest == task.BaselineDigest
+		}
+	}
+	if c.State == "reviewing" && (!verified || !domain.ChecksPassed(c.CheckPlan.Checks, c.Checks)) {
+		return blocked()
+	}
+	// All original check/output evidence is archived by the existing
+	// revision loop. No original source or task authorization is changed.
+	return nil
+}
+
 func (s *Service) ReviseCheckParameters(ctx context.Context, a Actor, key string, req domain.ProjectPolicyRequest) (json.RawMessage, error) {
 	if e := owner(a); e != nil {
 		return nil, e
@@ -120,7 +188,7 @@ func (s *Service) ReviseCheckParameters(ctx context.Context, a Actor, key string
 		if e = requireQuiescence(tx, ""); e != nil {
 			return nil, e
 		}
-		if e = initializationQuiet(tx); e != nil {
+		if e = initializationQuietWithCandidateGate(tx, checkParameterCandidateQuiet); e != nil {
 			return nil, e
 		}
 		if busy, err := initializationBusy(tx); err != nil {
@@ -170,7 +238,7 @@ func (s *Service) ReviseCheckParameters(ctx context.Context, a Actor, key string
 				continue // failed fixed candidates retain their old evidence and need explicit recheck
 			case "landing", "reconciling":
 				return nil, domain.Fail("busy", "publication must be reconciled before changing check parameters")
-			case "prechecking", "reviewing", "validating", "ready_to_land":
+			case "prechecking", "reviewing":
 				// Rebuild the exact same candidate's plan (only baseline command
 				// parameters changed, suite selections remain fixed).
 				if c.CheckPlan == nil || len(c.CheckPlan.Checks) < len(original) {

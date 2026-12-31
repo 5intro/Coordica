@@ -4,7 +4,7 @@ import { ApiClient } from '../api/client';
 import { Feedback, Field, lines, platformLabel } from '../components/ui';
 import { nodeIdentity, type ShareSnapshot, type SharedTask } from './WorkShares';
 import { deliveryMode } from './NodeDelivery';
-import { RoutingFieldsEditor, type RoutingFields, type RoutingSnapshot } from './TaskRouting';
+import { invalidMergeRole, RoutingFieldsEditor, type RoutingFields, type RoutingSnapshot } from './TaskRouting';
 import { ScopePreviewPanel, useScopePreview, type ScopePreviewSnapshot } from './ScopePreview';
 import { useAction } from '../hooks/useAction';
 import { scopeLines, scopeInputHint } from './taskScopeInput';
@@ -24,7 +24,7 @@ export function TaskForm({ requirements, tasks, nodes, snapshot, client, refresh
   const routingEnabled = snapshot.task_lifecycle_routing === true;
   const inheritedDevelopment = (parent as (SharedTask & RoutingFields) | undefined)?.development_node_id || shares?.find(share => share.id === effectiveShare && share.confirmed)?.node_id || '';
   const mergeEnabled = Boolean(snapshot.project && deliveryMode(snapshot.project) === 'node');
-  const routingInvalid = Boolean(routing.merge_node_id && (!mergeEnabled || routing.merge_node_id !== (routing.development_node_id || inheritedDevelopment)));
+  const routingInvalid = invalidMergeRole(routing.merge_node_id, mergeEnabled, routing.development_node_id || inheritedDevelopment);
   const pilotEnabled = !routingEnabled && !shareMode && snapshot.codex_pilot_routing && (!snapshot.planning_document || snapshot.automation.development_tool === 'codex');
   const pilotNodes = nodes.filter((node) => !node.revoked && !node.draining && !node.disabled_new_work
     && (!node.scheduling_configured || node.tools?.some((tool) => tool.tool === 'codex' && tool.enabled && tool.implement))

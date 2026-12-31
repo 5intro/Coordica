@@ -3,6 +3,7 @@ package app
 import (
 	"coordica/internal/domain"
 	"coordica/internal/store"
+	"errors"
 	"strings"
 	"time"
 )
@@ -34,9 +35,54 @@ func validatePreflights(req domain.ClaimRequest) error {
 	return nil
 }
 
-func requiresPreflight(n domain.Node, tool string) bool {
+func windowsAdmissionNode(n domain.Node) bool {
 	platform := strings.ToLower(n.Platform)
-	return (platform == "windows" || strings.HasPrefix(platform, "windows/") || strings.HasPrefix(platform, "windows-")) && tool == "codex"
+	return platform == "windows" || strings.HasPrefix(platform, "windows/") || strings.HasPrefix(platform, "windows-")
+}
+
+func requiresPreflight(n domain.Node, tool string) bool {
+	return windowsAdmissionNode(n) && tool == "codex"
+}
+
+// Record the independent presence payload and receiver time, not a replayable
+// Claim request or claim receipt. The same payload digest covers the reported
+// tool capabilities, role-specific proof, and negotiated protocol versions.
+// Local proof details and paths remain absent from this record.
+type claimPresence struct {
+	Digest     string
+	ObservedAt time.Time
+}
+
+func rememberClaimPresence(tx *store.Tx, n domain.Node, req domain.ClaimRequest, now time.Time) error {
+	if !windowsAdmissionNode(n) {
+		return nil
+	}
+	digest, err := mutationDigest("presence", "run.claim.presence", req)
+	if err != nil {
+		return err
+	}
+	return tx.Put("node_claim_presence", n.ID, claimPresence{Digest: digest, ObservedAt: now})
+}
+
+// New Windows claims must agree with the latest independent presence. The
+// transaction is entered only after the ordinary idempotency replay check:
+// a real existing Run or earlier null assignment still replays unchanged.
+// Legacy Windows nodes without independent presence may use their prior
+// non-Codex path, but cannot obtain native Codex authority.
+func freshWindowsClaimPresence(tx *store.Tx, n domain.Node, req domain.ClaimRequest, now time.Time) (bound, allowed bool, err error) {
+	var observed claimPresence
+	if err = tx.Get("node_claim_presence", n.ID, &observed); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return false, req.ExecutionPreflightVersion == 0, nil
+		}
+		return false, false, err
+	}
+	digest, err := mutationDigest("presence", "run.claim.presence", req)
+	if err != nil {
+		return true, false, err
+	}
+	age := now.Sub(observed.ObservedAt)
+	return true, !observed.ObservedAt.IsZero() && age >= 0 && age <= 30*time.Second && digest == observed.Digest, nil
 }
 func executionPreflightReady(n domain.Node, tool, role string) bool {
 	if !requiresPreflight(n, tool) {

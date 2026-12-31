@@ -25,6 +25,9 @@ func TestWindowsDeniedReviewRequiresNewReadOnlyProof(t *testing.T) {
 		AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionPreflightVersion: 1, ExecutionPreflights: []domain.ExecutionPreflightReceipt{
 			{Tool: "codex", Role: "implement", Ready: true, Code: "ready"}, {Tool: "codex", Role: "review", Ready: true, Code: "ready"},
 		}}
+	if err := f.s.ReportNodePresence(ctx, f.node, ready); err != nil {
+		t.Fatal(err)
+	}
 	raw, err := f.w.Claim(ctx, f.node, "review", ready)
 	a := itDecode[*domain.Assignment](t, raw, err)
 	if a == nil || a.Run.Kind != "review" {
