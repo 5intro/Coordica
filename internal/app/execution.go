@@ -583,6 +583,9 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 					if old.State == "landing" || old.State == "reconciling" {
 						return nil, domain.Fail("conflict", "旧候选正在对账")
 					}
+					if e = preserveInvalidatedDeliveryWitness(tx, old); e != nil {
+						return nil, e
+					}
 					old.State = "invalidated"
 					old.Version++
 					if e = tx.Put("candidate", old.ID, old); e != nil {

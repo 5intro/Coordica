@@ -148,6 +148,11 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 		if err := tx.Get("candidate", r.Grant.CandidateID, &c); err != nil {
 			return err
 		}
+		if phase == "review_wait" && r.Stage == "review_wait" && checkCurrentDelivery(tx, a, r.Grant) != nil {
+			if handled, err := s.acknowledgeInvalidatedDeliveryObservation(tx, a, b, r); handled || err != nil {
+				return err
+			}
+		}
 		if c.State == "rejected" && phase == "review_wait" && r.Stage == "review_wait" {
 			return s.quarantineRejectedDeliveryObservation(tx, a, c, b, r)
 		}

@@ -32,6 +32,9 @@ func (w *Integrator) reject(ctx context.Context, c domain.Candidate, cause error
 			current.Main, current.Commit = c.Main, c.Commit
 			current.Protected = current.Protected || c.Protected
 		}
+		if e := preserveInvalidatedDeliveryWitness(tx, current); e != nil {
+			return e
+		}
 		current.State = "rejected"
 		current.PreparationStopped = !errors.Is(cause, process.ErrTreeNotStopped)
 		current.Detail = errDetail(cause)

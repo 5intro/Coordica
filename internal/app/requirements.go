@@ -467,6 +467,9 @@ func invalidateRequirementCandidate(tx *store.Tx, t *domain.Task) error {
 		}
 	}
 	if c.State != "landed" && c.State != "rejected" && c.State != "failed" && c.State != "invalidated" {
+		if e := preserveInvalidatedDeliveryWitness(tx, c); e != nil {
+			return e
+		}
 		c.State, c.Detail = "invalidated", "需求已修订或撤销，固定候选不再适用"
 		c.Version++
 		if e := tx.Put("candidate", c.ID, c); e != nil {

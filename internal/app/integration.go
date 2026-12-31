@@ -461,6 +461,9 @@ func (w *Integrator) finishValidation(ctx context.Context, r domain.Run, c domai
 					cand.State = "reviewing"
 				}
 			} else {
+				if err = preserveInvalidatedDeliveryWitness(tx, cand); err != nil {
+					return err
+				}
 				cand.State = "rejected"
 				cand.Detail = errDetail(validationErr)
 				routeValidationFailure(&t, &cand, current)
@@ -835,6 +838,9 @@ func (w *Integrator) reconcile(ctx context.Context, in domain.Intent) error {
 			t.Retries++
 		} else if string(actual) != in.Expected {
 			in.State = "superseded"
+			if e := preserveInvalidatedDeliveryWitness(tx, c); e != nil {
+				return e
+			}
 			c.State = "accepted"
 			c.Main, c.Commit, c.ApprovedCommit = "", "", ""
 			c.Review, c.Checks = nil, nil
@@ -877,6 +883,9 @@ func (w *Integrator) invalidate(ctx context.Context, c domain.Candidate, reason 
 			return nil
 		}
 		if e := queuePullReviewRevocation(tx, current); e != nil {
+			return e
+		}
+		if e := preserveInvalidatedDeliveryWitness(tx, current); e != nil {
 			return e
 		}
 		current.State = "accepted"

@@ -28,6 +28,9 @@ func (s *Service) acknowledgeHistoricalDeliveryReceipt(tx *store.Tx, a Actor, r 
 	if b.Phase == "failed" {
 		return acknowledgeHistoricalTestReceipt(tx, r)
 	}
+	if handled, err := s.acknowledgeInvalidatedDeliveryObservation(tx, a, b, r); handled || err != nil {
+		return err
+	}
 	var c domain.Candidate
 	if err := tx.Get("candidate", r.Grant.CandidateID, &c); err != nil {
 		return err
@@ -39,28 +42,38 @@ func (s *Service) acknowledgeHistoricalDeliveryReceipt(tx *store.Tx, a Actor, r 
 // observation. This never advances a phase, binds a PR, grants a merge,
 // modifies a candidate, or alters the original repair assignment.
 func (s *Service) quarantineRejectedDeliveryObservation(tx *store.Tx, a Actor, c domain.Candidate, b nodeDeliveryBinding, r nodedelivery.Receipt) error {
+	facts := c.PullRequest
+	if c.State != "rejected" || facts == nil || facts.State != "open" || (facts.CI != "failure" && facts.Review != "changes_requested") {
+		return domain.Fail("forbidden", "原拒绝候选观察回执不符")
+	}
+	pr := b.LastReceipt
+	if pr == nil || pr.PullRequest == nil || facts.Number != pr.PullRequest.Number ||
+		facts.Branch != pr.PullRequest.Branch || facts.Head != pr.PullRequest.Head || facts.Base != pr.PullRequest.Base {
+		return domain.Fail("forbidden", "原拒绝 PR 固定身份不符")
+	}
+	return s.quarantineStoppedDeliveryObservation(tx, a, c, b, r, "rejected")
+}
+
+func (s *Service) quarantineStoppedDeliveryObservation(tx *store.Tx, a Actor, c domain.Candidate, b nodeDeliveryBinding, r nodedelivery.Receipt, reason string) error {
 	g := r.Grant
 	last := b.LastReceipt
-	facts := c.PullRequest
 	if g.DeliveryID == "" || !reflect.DeepEqual(b.Grant, g) || a.NodeID != g.NodeID ||
 		b.Phase != "review_wait" || b.MergeIntentID != "" || r.Stage != "review_wait" ||
 		last == nil || last.Stage != "review_wait" || !reflect.DeepEqual(last.Grant, g) ||
 		last.PullRequest == nil || r.PullRequest == nil || last.Evidence == nil ||
 		!reflect.DeepEqual(last.Evidence, r.Evidence) || !last.Evidence.Quiescent || last.Evidence.SelfReview != "reviewed" ||
 		last.Evidence.Head != g.Spec.Head || !domain.ChecksPassed(g.Checks, last.Evidence.Checks) ||
-		c.State != "rejected" || c.ID != g.CandidateID || c.TaskID != g.TaskID ||
+		c.ID != g.CandidateID || c.TaskID != g.TaskID ||
 		c.SourceRunID != g.RunID || c.Commit != g.Spec.Head || c.Main != g.Spec.Base ||
-		c.AuthorizationVersion != g.AuthorizationVersion || c.PolicyVersion != g.PolicyVersion ||
-		facts == nil || facts.State != "open" || (facts.CI != "failure" && facts.Review != "changes_requested") {
+		c.AuthorizationVersion != g.AuthorizationVersion || c.PolicyVersion != g.PolicyVersion {
 		return domain.Fail("forbidden", "原拒绝候选观察回执不符")
 	}
 	pr := last.PullRequest
 	if pr.Number < 1 || (g.Spec.Number > 0 && pr.Number != g.Spec.Number) ||
 		pr.Branch != g.Spec.Branch || pr.Head != g.Spec.Head || pr.Base != g.Spec.Base ||
-		facts.Number != pr.Number || facts.Branch != pr.Branch || facts.Head != pr.Head || facts.Base != pr.Base ||
 		r.PullRequest.Number != pr.Number || r.PullRequest.Branch != pr.Branch ||
 		r.PullRequest.Head != pr.Head || r.PullRequest.Base != pr.Base ||
-		r.PullRequest.State != "open" || r.PullRequest.MergeCommit != "" {
+		(r.PullRequest.State != "open" && r.PullRequest.State != "closed") || r.PullRequest.MergeCommit != "" {
 		return domain.Fail("forbidden", "原拒绝 PR 固定身份不符")
 	}
 	switch r.WaitReason {
@@ -100,5 +113,5 @@ func (s *Service) quarantineRejectedDeliveryObservation(tx *store.Tx, a Actor, c
 	if err = tx.Put("node_delivery_rejected_observation", g.DeliveryID, rejectedDeliveryObservation{Receipt: r, RecordedAt: s.Now()}); err != nil {
 		return err
 	}
-	return s.audit(tx, a, "node_delivery.receipt_quarantined", g.CandidateID, "rejected; stage=review_wait")
+	return s.audit(tx, a, "node_delivery.receipt_quarantined", g.CandidateID, reason+"; stage=review_wait")
 }
