@@ -173,9 +173,6 @@ func (g *Client) CaptureScopeChanges(ctx context.Context, repo string, base OID,
 			result.OmittedCount++
 			continue
 		}
-		if !exists && !tracked {
-			continue
-		}
 		var actualOID string
 		if exists {
 			var h hash.Hash = sha1.New()
@@ -193,6 +190,11 @@ func (g *Client) CaptureScopeChanges(ctx context.Context, repo string, base OID,
 			// single working-diff receipt. Keep the original index/worktree intact,
 			// retain representable authorized bytes, and withhold automatic resume.
 			result.OmittedCount++
+		}
+		// A staged addition removed from disk has no physical diff, but its
+		// index-only content still prevents a complete continuation.
+		if !exists && !tracked {
+			continue
 		}
 		if exists && tracked && actualOID == old.oid && mode == old.mode {
 			continue
@@ -254,6 +256,17 @@ func safeScopeLstat(root *os.Root, name string) (os.FileInfo, error) {
 	}
 	return nil, ErrUnsupportedObject
 }
+
+// VerifyScopeFile checks the opened handle against the original ordinary
+// directory entry before capture or any destructive restore operation.
+func VerifyScopeFile(f *os.File, prior os.FileInfo) error {
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(prior, info) || !singleScopeLink(f, info) {
+		return ErrUnsupportedObject
+	}
+	return nil
+}
+
 func readScopeOrdinary(root *os.Root, name, oldMode string) ([]byte, string, bool, error) {
 	prior, err := safeScopeLstat(root, name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -270,9 +283,8 @@ func readScopeOrdinary(root *os.Root, name, oldMode string) ([]byte, string, boo
 		return nil, "", false, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || !os.SameFile(prior, info) || !singleScopeLink(f, info) {
-		return nil, "", false, ErrUnsupportedObject
+	if err = VerifyScopeFile(f, prior); err != nil {
+		return nil, "", false, err
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxScopeCaptureFile+1))
 	if err != nil {
@@ -287,7 +299,7 @@ func readScopeOrdinary(root *os.Root, name, oldMode string) ([]byte, string, boo
 		if oldMode == "100755" {
 			mode = oldMode
 		}
-	} else if info.Mode().Perm()&0100 != 0 {
+	} else if after.Mode().Perm()&0100 != 0 {
 		mode = "100755"
 	}
 	return data, mode, true, nil

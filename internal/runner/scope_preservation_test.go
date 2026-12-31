@@ -63,6 +63,34 @@ func TestScopePreserveAndRestoreExactAuthorization(t *testing.T) {
 	assignment.Run.AuthorizationVersion = 3
 	assignment.Task.AuthorizationVersion = 3
 	assignment.Task.AllowedPaths = []string{"src/**", "other/new.txt"}
+	t.Run("linked destination", func(t *testing.T) {
+		alias := filepath.Join(data, "unrelated")
+		if err := os.Link(filepath.Join(next, "src/deleted.txt"), alias); err != nil {
+			t.Skip("hardlinks unavailable")
+		}
+		defer os.Remove(alias)
+		if err := r.restoreScopePreservation(ctx, assignment, continuation, next); err == nil {
+			t.Fatal("restored with linked deletion target")
+		}
+		if err := r.git.VerifyClean(ctx, next, base); err != nil {
+			t.Fatal("failed validation wrote destination", err)
+		}
+		if err := os.Remove(alias); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Link(filepath.Join(next, "src/a.txt"), alias); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.restoreScopePreservation(ctx, assignment, continuation, next); err == nil {
+			t.Fatal("restored through hardlink")
+		}
+		if b, err := os.ReadFile(alias); err != nil || string(b) != "old" {
+			t.Fatalf("restore wrote through hardlink before failing: %q, %v", b, err)
+		}
+		if err := r.git.VerifyClean(ctx, next, base); err != nil {
+			t.Fatal("failed validation wrote destination", err)
+		}
+	})
 	wrong := assignment
 	wrong.Run.NodeID = "node_2"
 	if err = r.restoreScopePreservation(ctx, wrong, continuation, next); err == nil {

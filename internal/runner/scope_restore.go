@@ -87,6 +87,7 @@ func (r *Runner) restoreScopePreservation(ctx context.Context, a domain.Assignme
 		return err
 	}
 	defer fs.Close()
+	targets := make(map[string]os.FileInfo)
 	for _, e := range local.Entries {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -114,6 +115,16 @@ func (r *Runner) restoreScopePreservation(ctx context.Context, a domain.Assignme
 			if statErr != nil || !info.Mode().IsRegular() {
 				return errors.New("original scope continuation file missing")
 			}
+			f, err := fs.Open(name)
+			if err != nil {
+				return err
+			}
+			err = gitops.VerifyScopeFile(f, info)
+			f.Close()
+			if err != nil {
+				return err
+			}
+			targets[name] = info
 		default:
 			return errors.New("scope continuation change status invalid")
 		}
@@ -136,7 +147,7 @@ func (r *Runner) restoreScopePreservation(ctx context.Context, a domain.Assignme
 		if e.Mode == "100755" {
 			mode = 0700
 		}
-		flags := os.O_WRONLY | os.O_TRUNC
+		flags := os.O_WRONLY
 		if e.Status == "added" {
 			flags = os.O_WRONLY | os.O_CREATE | os.O_EXCL
 		}
@@ -144,7 +155,16 @@ func (r *Runner) restoreScopePreservation(ctx context.Context, a domain.Assignme
 		if err != nil {
 			return err
 		}
-		_, err = f.Write(contents[e.Path])
+		// A clean Git diff cannot distinguish a hard link. Recheck the
+		// actual write handle before truncating the original file.
+		if e.Status == "modified" {
+			if err = gitops.VerifyScopeFile(f, targets[name]); err == nil {
+				err = f.Truncate(0)
+			}
+		}
+		if err == nil {
+			_, err = f.Write(contents[e.Path])
+		}
 		if err == nil {
 			err = f.Chmod(mode)
 		}

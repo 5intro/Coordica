@@ -117,3 +117,24 @@ func TestScopeCaptureRefusesDistinctStagedAndWorkingVersions(t *testing.T) {
 		t.Fatal("original index changed")
 	}
 }
+
+func TestScopeCaptureStagedAdditionMissingFromWorktree(t *testing.T) {
+	g := gitClient(t)
+	repo, base := newRepo(t, g)
+	const name = "src/new.txt"
+	writeFile(t, repo, name, "staged only")
+	mustRun(t, g, repo, "add", "--", name)
+	if err := os.Remove(filepath.Join(repo, name)); err != nil {
+		t.Fatal(err)
+	}
+	cap, err := g.CaptureScopeChanges(context.Background(), repo, base, []string{"src/**"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(mustRun(t, g, repo, "show", ":"+name)) != "staged only" {
+		t.Fatal("original staged content lost")
+	}
+	if cap.OmittedCount != 1 || len(cap.Changes) != 0 {
+		t.Fatalf("staged-only addition missing from worktree must make capture partial: %+v", cap)
+	}
+}
