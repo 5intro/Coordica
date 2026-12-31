@@ -112,10 +112,10 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 			if !errors.Is(err, domain.ErrNotFound) {
 				return err
 			}
-			return acknowledgeHistoricalTestReceipt(tx, r)
+			return s.acknowledgeHistoricalDeliveryReceipt(tx, a, r)
 		}
 		if !reflect.DeepEqual(b.Grant, r.Grant) {
-			return acknowledgeHistoricalTestReceipt(tx, r)
+			return s.acknowledgeHistoricalDeliveryReceipt(tx, a, r)
 		}
 		// Lost response of the identical receipt does not change state.
 		if b.LastReceipt != nil && reflect.DeepEqual(*b.LastReceipt, r) {
@@ -147,6 +147,9 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 		var c domain.Candidate
 		if err := tx.Get("candidate", r.Grant.CandidateID, &c); err != nil {
 			return err
+		}
+		if c.State == "rejected" && phase == "review_wait" && r.Stage == "review_wait" {
+			return s.quarantineRejectedDeliveryObservation(tx, a, c, b, r)
 		}
 		if err := checkReceiptPR(tx, phase, r); err != nil {
 			return err
