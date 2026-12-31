@@ -120,6 +120,29 @@ func TestTaskLifecycleWindowsPreflightExplicitHoldAndResume(t *testing.T) {
 	if task.HoldReason != "human_decision" || snap.Runs[0].FailureKind != "windows_command_denied" || len(snap.Runs) != 1 {
 		t.Fatal("terminal failure lost receipt")
 	}
+	// A presence or a claim can already be in flight with the previous success.
+	if e = f.s.ReportNodePresence(ctx, f.node, good); e != nil {
+		t.Fatal(e)
+	}
+	if claim(f.node, "cached ready", good) != nil {
+		t.Fatal("cached check repeated a failed launch")
+	}
+	resume := func(key string) error {
+		_, err := f.s.TaskAction(ctx, f.owner, key, task.ID, "resume", domain.VersionRequest{ExpectedVersion: task.Version})
+		return err
+	}
+	if resume("cached resume") == nil {
+		t.Fatal("resumed with a pre-failure positive")
+	}
+	if e = f.s.ReportNodePresence(ctx, f.node, reviewOnly); e != nil || resume("pending resume") == nil {
+		t.Fatal("pending probe cleared failure")
+	}
+	if e = f.s.ReportNodePresence(ctx, f.node, good); e != nil || resume("new probe resume") != nil {
+		t.Fatal("fresh check did not enable Owner recovery")
+	}
+	if next := claim(f.node, "resumed", good); next == nil || next.Run.Generation != 2 || next.Run.NodeID != f.node.NodeID {
+		t.Fatal("fresh check and Owner resume did not keep the original host")
+	}
 }
 
 func TestScopeFixedTreeDeniedThenSupplementAndSameNodeContinuation(t *testing.T) {

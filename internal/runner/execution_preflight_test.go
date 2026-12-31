@@ -198,3 +198,24 @@ func TestRunnerPreflightVersionChangeDiscardsInFlightReceipt(t *testing.T) {
 		t.Fatal("configuration change reused old readiness")
 	}
 }
+
+func TestRunnerPreflightDeniedCompletionInvalidatesCachedSuccess(t *testing.T) {
+	record := testRecord()
+	record.Request.Status = domain.CompletionTerminalFailure
+	record.Request.ExecutionFailureCode = "command_denied"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/api/v1/runs/run_test/complete" {
+			t.Error("unexpected call", req.URL.Path)
+		}
+		respond(w, record.Assignment.Run)
+	}))
+	defer server.Close()
+	r := testRunner(t, server)
+	r.windowsPreflight = true
+	if err := r.deliver(t.Context(), record); err != nil {
+		t.Fatal(err)
+	}
+	if !r.preflightBlocked() || !r.reprobeAfterFailure.Load() {
+		t.Fatal("failed handoff did not fence admission")
+	}
+}

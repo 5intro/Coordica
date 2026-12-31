@@ -205,7 +205,7 @@ func localWindowsPreflight() bool { return runtime.GOOS == "windows" }
 // Unknown probe tree state is a separate persistent admission barrier. No
 // ordinary launch or restart may clear it merely from a missing PID.
 func (r *Runner) preflightBlocked() bool {
-	if r.preflightUnknown || r.preflightRunning {
+	if r.preflightUnknown || r.preflightRunning || r.reprobeAfterFailure.Load() {
 		return true
 	}
 	_, err := os.Lstat(filepath.Join(r.config.DataDir, "preflight-unknown.json"))

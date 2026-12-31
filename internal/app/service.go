@@ -420,7 +420,7 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			if e := requireQuiescence(tx, t.ID); e != nil {
 				return nil, e
 			}
-			if e := requirePreflightResume(tx, t); e != nil {
+			if e := requirePreflightResume(tx, t, s.Now()); e != nil {
 				return nil, e
 			}
 			if t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" {

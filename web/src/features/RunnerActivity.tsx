@@ -3,7 +3,7 @@ import { Glass } from '../components/material/Glass';
 import { Icon } from '../components/material/icons';
 import { duration, platformLabel, runStatus, Status, time } from '../components/ui';
 import { currentWork } from './management';
-import { observedRunState } from './taskState';
+import { executionFailureHint, observedRunState } from './taskState';
 import { boundQueue, needsStopReceipt, runnerTaskStatus } from './runnerState';
 
 const stages: Record<string, string> = { implement: '实现', review: '独立评审', repair: '修复', verification: '验证' };
@@ -59,6 +59,7 @@ function ExecutionRow({ run, title, stale }: { run: Run; title: string; stale: b
     <details className="runner-execution">
       <summary>
         <span className="runner-execution-title"><strong>{title}</strong>
+          {executionFailureHint(run) && <small className="hold">{executionFailureHint(run)}</small>}
           <small>{run.tool} · {stages[run.kind] ?? run.kind} · 领取于 {time(run.started_at)}</small>
         </span>
         <span className="runner-run-facts">

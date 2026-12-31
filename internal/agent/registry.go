@@ -215,7 +215,7 @@ func (r *Registry) Probe(ctx context.Context, tool, executable string) Capabilit
 		c.Detail = "version preflight failed"
 		return c
 	}
-	c.Version = strings.TrimSpace(string(out))
+	c.Version = redactText(strings.TrimSpace(string(out)), knownSecrets())
 	if c.Version == "" {
 		c.Detail = "version preflight returned no version"
 		return c
