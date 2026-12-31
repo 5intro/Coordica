@@ -3,6 +3,7 @@
 package selfupdate
 
 import (
+	"crypto/ed25519"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,5 +85,19 @@ func TestWindowsRecoveryRejectsChangedPrivateACL(t *testing.T) {
 	}
 	if localfile.CheckPrivate(path) != nil || checkDigest(path, digestOf("after"), 5) != nil {
 		t.Fatal("changed live data during failed recovery")
+	}
+}
+
+func TestWindowsDedicatedDataOnAnotherDrive(t *testing.T) {
+	// Validate the launch paths without opening either drive.
+	for _, role := range []string{"serve", "runner"} {
+		data := `D:\Coordica\专用 数据`
+		err := validateSupervisorConfig(SupervisorConfig{
+			Target: `C:\Coordica\coordica.exe`, Data: data, APIVersion: "v1",
+			Args: []string{role, "--data", data}, Key: make(ed25519.PublicKey, ed25519.PublicKeySize),
+		})
+		if err != nil {
+			t.Fatalf("dedicated cross-drive data rejected: %v", err)
+		}
 	}
 }

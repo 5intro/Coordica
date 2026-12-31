@@ -34,6 +34,19 @@ func win32Path(path string) string {
 	return `\\?\` + path
 }
 
+// The ACL below is inheritable. A mistaken --data D:\ must not apply it
+// to the entire drive, even when an elevated user could set it.
+func checkPrivateDirectory(path string) error {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(absolute) == absolute {
+		return fmt.Errorf("refusing to change the ACL of a volume root: %w", os.ErrPermission)
+	}
+	return nil
+}
+
 // Protect sets the current process user as owner with a protected user-only
 // DACL. Directory ACEs inherit that specific user SID, independent of an
 // elevated token's default Administrators owner. Protect children explicitly
@@ -50,6 +63,9 @@ func Protect(path string) error {
 	sid := user.User.Sid.String()
 	sddl := "D:P(A;;FA;;;" + sid + ")"
 	if info.IsDir() {
+		if err := checkPrivateDirectory(path); err != nil {
+			return err
+		}
 		sddl = "D:P(A;OICI;FA;;;" + sid + ")"
 	}
 	descriptor, err := windows.SecurityDescriptorFromString(sddl)

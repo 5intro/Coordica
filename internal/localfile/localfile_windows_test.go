@@ -3,6 +3,7 @@
 package localfile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -193,5 +194,17 @@ func TestWindowsDrivePathForPrivateUpdates(t *testing.T) {
 		if win32Path(path) != path {
 			t.Fatalf("changed drive or normalization semantics for %q", path)
 		}
+	}
+}
+
+func TestWindowsPrivateDirectoryRejectsVolumeRoots(t *testing.T) {
+	// Exercise only path validation. Never call Protect on an actual root.
+	for _, path := range []string{`D:\`, `C:\enrollment\..`, `\\?\D:\`, `\\server\share\`} {
+		if err := checkPrivateDirectory(path); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("did not reject %s as a volume root: %v", path, err)
+		}
+	}
+	if err := checkPrivateDirectory(`D:\Coordica\中心 数据`); err != nil {
+		t.Fatal(err)
 	}
 }
