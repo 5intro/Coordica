@@ -26,7 +26,22 @@ func TestMain(m *testing.M) {
 	// A renamed test executable is only a version fixture. In particular, an
 	// empty argv or injected -test flags must never re-enter the test suite.
 	fixture := os.Getenv("MCP_VERSION_FIXTURE") == "1"
-	if fixture && len(os.Args) == 2 && os.Args[1] == "--version" {
+	// The recognized Desktop dsh.cmd sets ELECTRON_RUN_AS_NODE and supplies
+	// exactly two immutable launcher arguments. Accept only the synthetic
+	// package's own fixed cli.js path followed by --version; no ACP, user
+	// prompt or test flags may be accepted through the wrapper.
+	version := len(os.Args) == 2 && os.Args[1] == "--version"
+	if fixture && runtime.GOOS == "windows" && strings.EqualFold(name, "DeepSeek Harness") &&
+		os.Getenv("ELECTRON_RUN_AS_NODE") == "1" && len(os.Args) == 4 &&
+		os.Args[1] == "--expose-internals" && os.Args[3] == "--version" {
+		executable, err := os.Executable()
+		expected := filepath.Join(filepath.Dir(executable), "resources", "app.asar", "dsh", "node_modules", "@deepseek-ai", "dsh-desktop-host", "lib", "cli.js")
+		if err == nil && strings.EqualFold(filepath.Clean(os.Args[2]), expected) {
+			version = true
+			name = "dsh"
+		}
+	}
+	if fixture && version {
 		if log := os.Getenv("MCP_FIXTURE_ARGV_LOG"); log != "" {
 			file, err := os.OpenFile(log, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
 			if err != nil {
@@ -65,25 +80,98 @@ func bootstrapFixtures(t *testing.T, names ...string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pathDirs := []string{dir}
+	hasDSH := false
 	for _, name := range names {
+		if runtime.GOOS == "windows" && name == "dsh" {
+			hasDSH = true
+			// A loose dsh.exe alias in PATH is not an installed DSH CLI. Build
+			// a test-owned copy of the exact verified Desktop launcher layout.
+			root := filepath.Join(dir, "DeepSeek Harness")
+			bin := filepath.Join(root, "resources", "runtime", "cli", "bin")
+			if err = os.MkdirAll(bin, 0700); err != nil {
+				t.Fatal(err)
+			}
+			bootstrapFixtureAlias(t, executable, filepath.Join(root, "DeepSeek Harness.exe"))
+			if err = os.WriteFile(filepath.Join(root, "resources", "app.asar"), []byte("synthetic package"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			script := "@echo off\r\nsetlocal DisableDelayedExpansion\r\nset \"ELECTRON_RUN_AS_NODE=1\"\r\n" +
+				`"%~dp0..\..\..\..\DeepSeek Harness.exe" --expose-internals "%~dp0..\..\..\app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js" %*` +
+				"\r\nexit /b %errorlevel%\r\n"
+			if err = os.WriteFile(filepath.Join(bin, "dsh.cmd"), []byte(script), 0600); err != nil {
+				t.Fatal(err)
+			}
+			pathDirs = append(pathDirs, bin)
+			continue
+		}
 		if runtime.GOOS == "windows" {
 			name += ".exe"
 		}
-		path := filepath.Join(dir, name)
-		// Alias one executable instead of copying its tens of MB for every
-		// tool. Cross-volume temp directories still work through a copy fallback.
-		if err = os.Link(executable, path); err != nil {
-			data, readErr := os.ReadFile(executable)
-			if readErr != nil {
-				t.Fatal(readErr)
-			}
-			if err = os.WriteFile(path, data, 0700); err != nil {
+		bootstrapFixtureAlias(t, executable, filepath.Join(dir, name))
+	}
+	if runtime.GOOS == "windows" {
+		t.Setenv("PATHEXT", ".EXE;.CMD")
+		if !hasDSH {
+			// The unsupported same-name first PATH match prevents fallback to a
+			// real Desktop/registry installation on a developer's machine.
+			// This sentinel is deliberately non-executable and must never run.
+			if err = os.WriteFile(filepath.Join(dir, "dsh.exe"), []byte("not executable"), 0600); err != nil {
 				t.Fatal(err)
 			}
 		}
 	}
-	t.Setenv("PATH", dir)
+	t.Setenv("PATH", strings.Join(pathDirs, string(os.PathListSeparator)))
 	return dir
+}
+
+func bootstrapFixtureAlias(t *testing.T, executable, target string) {
+	t.Helper()
+	// Alias one executable instead of copying its tens of MB for every
+	// tool. Cross-volume temp directories still work through a copy fallback.
+	if err := os.Link(executable, target); err != nil {
+		data, readErr := os.ReadFile(executable)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if err = os.WriteFile(target, data, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestBootstrapWindowsRejectsUnrecognizedDSHWithoutLaunching(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows-specific launch source guard")
+	}
+	dir := bootstrapFixtures(t, "git")
+	// Replace the non-executable sentinel with an instrumented synthetic
+	// version fixture. A regression accepting a loose PATH dsh.exe would
+	// produce an argv log entry, not pass as a missing executable.
+	loose := filepath.Join(dir, "dsh.exe")
+	if err := os.Remove(loose); err != nil {
+		t.Fatal(err)
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bootstrapFixtureAlias(t, executable, loose)
+	log := filepath.Join(t.TempDir(), "argv.log")
+	t.Setenv("MCP_FIXTURE_ARGV_LOG", log)
+	environment, err := inspectBootstrap(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	capability := environment.Tools["dsh"]
+	if capability.Available || capability.Path != "" || environment.Profile.Executables["dsh"] != "" ||
+		!strings.Contains(capability.Detail, "unsupported") {
+		t.Fatalf("unrecognized CLI source accepted: %+v", capability)
+	}
+	data, err := os.ReadFile(log)
+	if err != nil || string(data) != "git --version\n" {
+		t.Fatalf("unrecognized DSH path was executed: %q, %v", data, err)
+	}
 }
 
 func TestBootstrapVersionFixtureCannotReenterTests(t *testing.T) {
