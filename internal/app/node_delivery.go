@@ -153,6 +153,16 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 			c.PullRequest.Number == r.PullRequest.Number && (r.Stage != "merged" || c.PullRequest.MergeCommit == r.PullRequest.MergeCommit) {
 			return nil
 		}
+		var t domain.Task
+		if err := tx.Get("task", r.Grant.TaskID, &t); err != nil {
+			return err
+		}
+		if t.State == "cancelled" {
+			// A receipt from the original node is historical evidence only.
+			// No active delivery phase, candidate, PR binding or merge intent
+			// may be updated merely to drain an offline node's local journal.
+			return s.quarantineCancelledDelivery(tx, a, t, c, b, r)
+		}
 		if err := checkCurrentDelivery(tx, a, r.Grant); err != nil {
 			return err
 		}
