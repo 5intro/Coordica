@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"coordica/internal/process"
 	"errors"
 	"os"
 	"path/filepath"
@@ -85,7 +86,7 @@ func TestWindowsSandboxProbeFailureClassificationsAndStopFence(t *testing.T) {
 	}
 }
 func TestCodexStructuredApprovalFailureCannotBecomeZeroExitSuccess(t *testing.T) {
-	for _, scenario := range []string{"approval-denied", "approval-failed-tool", "approval-nonzero-tool", "approval-stderr-failed"} {
+	for _, scenario := range []string{"approval-denied", "approval-error-item", "approval-turn-failed", "approval-stderr-failed"} {
 		t.Run(scenario, func(t *testing.T) {
 			req := fixtureRequest(t, "codex", scenario)
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -100,13 +101,85 @@ func TestCodexStructuredApprovalFailureCannotBecomeZeroExitSuccess(t *testing.T)
 }
 
 func TestCodexSuccessfulDiagnosticQuotationsDoNotBecomeDenial(t *testing.T) {
-	for _, scenario := range []string{"approval-quoted-output", "approval-quoted-stderr", "approval-quoted-prose"} {
+	for _, scenario := range []string{"approval-quoted-output", "approval-quoted-stderr", "approval-quoted-prose", "approval-failed-tool", "approval-nonzero-tool"} {
 		t.Run(scenario, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			result, err := Execute(ctx, fixtureRequest(t, "codex", scenario), nil)
 			if err != nil || result.ExitCode != 0 || !result.TreeStopped || result.SessionID == "" {
 				t.Fatalf("successful diagnostic quotation rejected: %+v %v", result, err)
+			}
+		})
+	}
+}
+
+func TestWindowsSandboxProbeCallerCancellationAndInternalTimeout(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		callerErr, collectErr error
+		stopped               bool
+	}{
+		{"caller cancel", context.Canceled, context.Canceled, true},
+		{"caller deadline", context.DeadlineExceeded, context.DeadlineExceeded, true},
+		{"caller cancel unknown tree", context.Canceled, errors.Join(context.Canceled, process.ErrTreeNotStopped), false},
+		{"internal probe timeout", nil, context.DeadlineExceeded, true},
+		{"internal probe timeout unknown tree", nil, errors.Join(context.DeadlineExceeded, process.ErrTreeNotStopped), false},
+		{"real environment failure", nil, errors.New("sample failed"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			switch tc.callerErr {
+			case context.Canceled:
+				c, cancel := context.WithCancel(ctx)
+				cancel()
+				ctx = c
+			case context.DeadlineExceeded:
+				c, cancel := context.WithDeadline(ctx, time.Now().Add(-time.Second))
+				defer cancel()
+				ctx = c
+			}
+			report := finishWindowsProbe(ctx, windowsSandboxSample{}, ":workspace", nil, nil, nil, process.Result{ExitCode: -1, TreeStopped: tc.stopped}, tc.collectErr)
+			err := report.executionError()
+			if report.Ready || report.TreeStopped != tc.stopped || errors.Is(err, process.ErrTreeNotStopped) == tc.stopped {
+				t.Fatalf("stop fence lost: %+v %v", report, err)
+			}
+			if tc.callerErr != nil {
+				if !errors.Is(err, tc.callerErr) || ExecutionFailureCode(err) != "" || errors.Is(err, ErrExecutionPreflight) {
+					t.Fatalf("caller cancellation misclassified: %+v %v", report, err)
+				}
+			} else if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+				!errors.Is(err, ErrExecutionPreflight) || ExecutionFailureCode(err) != "windows_sandbox_probe_failed" {
+				t.Fatalf("real preflight failure mislabeled: %+v %v", report, err)
+			}
+		})
+	}
+}
+
+func TestCodexRecoveredWorkspaceFailuresAreNotHostDiagnostics(t *testing.T) {
+	for _, scenario := range []string{"workspace-network-recovered", "workspace-encoding-recovered"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			result, err := Execute(ctx, fixtureRequest(t, "codex", scenario), nil)
+			if err != nil || result.ExitCode != 0 || !result.TreeStopped || result.OutputText != "done" {
+				t.Fatalf("ordinary workspace failure poisoned recovered turn: %+v %v", result, err)
+			}
+		})
+	}
+}
+func TestCodexStructuredHostAndTerminalProtocolFailures(t *testing.T) {
+	for _, tc := range []struct{ scenario, code string }{
+		{"host-encoding-error", "windows_startup_encoding"},
+		{"host-network-terminal", "windows_network"},
+		{"host-network-process-exit", "windows_network"},
+		{"workspace-network-terminal", ""},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			result, err := Execute(ctx, fixtureRequest(t, "codex", tc.scenario), nil)
+			if err == nil || !result.TreeStopped || ExecutionFailureCode(err) != tc.code || strings.Contains(err.Error(), "fixture private detail") {
+				t.Fatalf("incorrect structured/terminal classification: %+v %v", result, err)
 			}
 		})
 	}

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"coordica/internal/process"
 	"crypto/rand"
 	"encoding/hex"
@@ -71,6 +72,21 @@ func configuredProxyKeys(env []string) map[string]bool {
 	}
 	return keys
 }
+
+// Only the caller context can classify cancellation as an interrupted task.
+// A CollectRaw error caused by the probe's own bounded timeout is still an
+// environment failure. Neither cause overrides independent tree-stop evidence.
+func finishWindowsProbe(ctx context.Context, s windowsSandboxSample, profile string, wantProxy map[string]bool, out, stderr []byte, result process.Result, runErr error) ExecutionPreflight {
+	stopped := !errors.Is(runErr, process.ErrTreeNotStopped) && (result.TreeStopped || result.ExitCode == -1 && runErr != nil)
+	if err := ctx.Err(); err != nil {
+		return canceledPreflight(err, stopped)
+	}
+	if !stopped {
+		return preflightFailure("windows_sandbox_probe_failed", false)
+	}
+	return assessWindowsProbe(s, profile, wantProxy, out, stderr, result.TreeStopped && result.ExitCode == 0, runErr)
+}
+
 func assessWindowsProbe(s windowsSandboxSample, profile string, wantProxy map[string]bool, out, stderr []byte, verifiedExit bool, runErr error) ExecutionPreflight {
 	diag := windowsDiagnosticCode(string(stderr))
 	if diag == "windows_command_denied" {

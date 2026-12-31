@@ -50,3 +50,39 @@ func TestLocalExecutionFailureDoesNotRetryFixedReview(t *testing.T) {
 		t.Fatal("unexpected automatic review retry", next)
 	}
 }
+
+// The preflight adapter returns caller cancellation separately from its local
+// environment failure classification, with independent tree-stop evidence.
+func TestLocalPreflightCallerCancellationReceiptsRetainStopFence(t *testing.T) {
+	for _, stopped := range []bool{true, false} {
+		t.Run(map[bool]string{true: "stopped", false: "unknown"}[stopped], func(t *testing.T) {
+			f := newIntentFixture(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			f.r.execute = func(context.Context, agent.Request, func(agent.Event)) (agent.Result, error) {
+				cancel()
+				var cause error = context.Canceled
+				if !stopped {
+					cause = errors.Join(cause, process.ErrTreeNotStopped)
+				}
+				return agent.Result{ExitCode: -1, TreeStopped: stopped}, cause
+			}
+			f.perform(ctx)
+			snap := f.snapshot(t)
+			// Ordinary confirmed cancellation may consume one existing retry
+			// allowance; an unconfirmed stop must retain its original fence.
+			wantState, wantRetries := "lost", 0
+			if stopped {
+				wantState, wantRetries = "stopped", 1
+			}
+			if len(snap.Candidates) != 0 || len(snap.Runs) != 1 || snap.Runs[0].State != wantState ||
+				snap.Runs[0].Quiescent != stopped || snap.Tasks[0].HoldReason == "human_decision" ||
+				snap.Tasks[0].Repairs != 0 || snap.Tasks[0].Retries != wantRetries {
+				t.Fatalf("caller cancellation became terminal failure: tasks=%+v runs=%+v", snap.Tasks, snap.Runs)
+			}
+			if !stopped && snap.Tasks[0].CurrentRunID != snap.Runs[0].ID {
+				t.Fatal("unknown original probe process lost its task fence", snap.Tasks, snap.Runs)
+			}
+		})
+	}
+}
