@@ -202,8 +202,12 @@ func (m *Manager) stage(raw []byte) {
 		m.status.State = "unavailable"
 		m.status.Message = "下载或核验失败，未更换程序；请重新检查。"
 		m.status.FailureCode, _ = classifyReleaseFailure(err)
+		m.status.Offer = nil
+		m.signed = nil
 		m.keepStagedLocked()
-		m.nextCheck = time.Time{}
+		// Preserve the failure through status polling. An immediate implicit
+		// recheck can otherwise re-offer the same corrupt artifact as available.
+		m.nextCheck = m.now().Add(checkInterval)
 		return
 	}
 	if m.stagedPath != "" && m.stagedPath != path {
