@@ -53,12 +53,13 @@ export function CandidateChecks({ candidate }: Props) {
       </details>}
       {candidate.check_run_id && <> · <a href={`#runs?id=${encodeURIComponent(candidate.check_run_id)}`}>查看检查运行</a></>}
     </div>
+    <p className="muted">单项命令通过不代表整个门禁通过；还需核验固定源码与生成输出。</p>
     {(candidate.check_plan?.checks ?? []).filter((check) => !checks.some((result) => result.name === check.name))
       .map((check) => <p key={check.name}>未执行 / 缺失：{check.name}</p>)}
     {checks.length ? checks.map((check, index) => <details className="check-result" key={`${check.name}-${index}`}>
       <summary>
         <span><span className={`check-dot ${check.passed ? 'passed' : 'failed'}`} aria-hidden="true" />{check.name}</span>
-        <span className="muted">{check.passed ? '通过' : '失败'} · exit {check.exit_code} · {duration(check.duration_seconds)}</span>
+        <span className="muted">{check.passed ? '命令通过' : '命令失败'} · exit {check.exit_code} · {duration(check.duration_seconds)}</span>
       </summary>
       <pre>{check.output || '没有输出记录'}</pre>
     </details>) : <p className="muted">检查尚未执行；不会显示为通过。</p>}

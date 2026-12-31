@@ -420,7 +420,7 @@ def positive(value):
     return number
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go", default="go", help="Go executable")
     parser.add_argument("--temp-parent", type=Path, default=DEFAULT_TEMP_PARENT)
@@ -428,7 +428,7 @@ def main():
     parser.add_argument("--min-free-gib", type=positive, default=8)
     parser.add_argument("--max-temp-gib", type=positive, default=4)
     parser.add_argument("args", nargs=argparse.REMAINDER, help="arguments after -- go to go test")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     go_args = args.args[1:] if args.args[:1] == ["--"] else args.args
     command = [args.go, "test", *(go_args or ["-race", "-timeout=10m", "./..."])]
     try:

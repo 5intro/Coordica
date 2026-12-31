@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -54,15 +55,23 @@ class CIBatchTests(unittest.TestCase):
             self.go = shutil.which("go")
         self.assertTrue(self.go, "Go is required to verify CI coverage")
         workflow = (guard.REPO / ".github/workflows/ci.yml").read_text()
-        patterns = dict(re.findall(r"(GO_TEST_BATCH_[A-Z]+): '([^']+)'", workflow))
-        commands = re.findall(
-            r"python scripts/test-go.py -- -race -timeout=15m (-run|-skip) "
-            r"'\$\{\{ env\.(GO_TEST_BATCH_[A-Z]+) \}\}' ./\.\.\.",
-            workflow,
-        )
-        self.assertEqual(len(commands), 4)
-        self.assertEqual(workflow.count("run: python scripts/test-go.py --"), len(commands))
-        self.batches = [(flag, patterns[key]) for flag, key in commands]
+        runner_spec = importlib.util.spec_from_file_location("ci_run_impact", guard.REPO / "scripts/ci-run-impact.py")
+        runner = importlib.util.module_from_spec(runner_spec)
+        runner_spec.loader.exec_module(runner)
+        commands = re.findall(r"run: python scripts/ci-run-impact.py (af|gm|ns|other)$", workflow, re.MULTILINE)
+        self.assertEqual(commands, list(runner.BATCHES))
+        self.assertEqual(workflow.count("run: python scripts/ci-run-impact.py"), 5)  # plan + four batches
+        self.batches = []
+        for name in commands:
+            full_args = runner.batch_command(name, runner.FALLBACK)
+            scoped_args = runner.batch_command(name, {"mode": "scoped", "frontend": False,
+                                                        "go_packages": ["./internal/agent"]})
+            self.assertEqual(full_args[:6], [sys.executable, str(guard.REPO / "scripts/test-go.py"),
+                                             "--", "-race", "-timeout=15m", "-count=1"])
+            self.assertEqual(full_args[-1], "./...")
+            self.assertEqual(scoped_args[:-1], full_args[:-1])
+            self.assertEqual(scoped_args[-1], "./internal/agent")
+            self.batches.append((full_args[6], full_args[7]))
 
     def batch(self, selection, failure=""):
         flag, pattern = selection
