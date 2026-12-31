@@ -30,7 +30,9 @@
 `workspace_access` is optional in old stored/transport schemas. It must be
 issued by the appropriate authenticated server response, with fixed role and
 project and, for nodes, exact node ID. Reuse the agreed explicit capability
-lists; no Owner APIs are added to the Runner listener.
+lists; private node-owned test capabilities default on when a project exists,
+remain absent without a project and respect explicit Owner disable. They are
+not global test policy management. No Owner APIs are added to the Runner listener.
 
 ## Synthetic acceptance command (candidate)
 

@@ -22,7 +22,7 @@ func TestEmbeddedLeaderSchemaMatchesDomainContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defs := schema["$defs"].(map[string]any)
-	types := []any{domain.LeaderResult{}, domain.TaskProposal{}, domain.ScopeProposal{}, domain.MajorDecisionProposal{}}
+	types := []any{domain.LeaderResult{}, domain.DraftTaskApprovalProposal{}, domain.TaskProposal{}, domain.ScopeProposal{}, domain.MajorDecisionProposal{}}
 	if len(defs) != len(types) {
 		t.Fatal("unexpected contract refs", defs)
 	}

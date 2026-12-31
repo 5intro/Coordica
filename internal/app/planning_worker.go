@@ -130,6 +130,14 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 			if p.Paused || baselineGate(tx, nil, false) != nil || r.BaselineVersion != baseline.ApprovedVersion || r.BaselineDigest != baseline.ApprovedDigest {
 				return nil
 			}
+			validDraftTargets, err := pinDraftApprovalTargets(tx, &r, d, settings)
+			if err != nil {
+				return err
+			}
+			if !validDraftTargets {
+				r.State, r.Detail, r.Version = "stale", "选中的草稿或自动审批策略已更新；未启动 Leader", r.Version+1
+				return tx.Put("planning_run", r.ID, r)
+			}
 			grant := planningGrant(settings, d)
 			if grant <= 0 {
 				r.State = "blocked"

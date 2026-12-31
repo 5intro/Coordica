@@ -49,6 +49,11 @@ func assertNodeWorkspaceContract(t *testing.T, raw []byte, projectID, nodeID str
 	got, want := slices.Clone(access.Capabilities), slices.Clone(nodeWorkspaceCapabilities)
 	if projectID == "" {
 		want = slices.DeleteFunc(want, func(capability string) bool { return capability == "submit_requirement" })
+	} else if string(fields["node_tests_supported"]) == "true" {
+		// Fresh paired/project nodes receive their own private test capability
+		// by default; base role-only versions omit this support flag. This
+		// adds no Owner test-policy permission and no foreign test visibility.
+		want = append(want, "read_own_tests", "manage_own_tests")
 	}
 	slices.Sort(got)
 	slices.Sort(want)

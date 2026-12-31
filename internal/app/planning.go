@@ -414,6 +414,9 @@ func requireLeaderFields(raw json.RawMessage, typ reflect.Type) error {
 			if !ok {
 				// Optional attribution added to v1. Legacy durable Leader receipts
 				// omit it; no authorization or scope is derived from this field.
+				if typ == reflect.TypeOf(domain.LeaderResult{}) && name == "task_approvals" {
+					continue
+				}
 				if typ == reflect.TypeOf(domain.TaskProposal{}) && (name == "test_run_id" || name == "work_share_id" || name == "work_share_title" || name == "proposed_node_id" || name == "parent_task_id") {
 					continue
 				}

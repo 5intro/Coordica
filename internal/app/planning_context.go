@@ -11,8 +11,9 @@ import (
 )
 
 type planningFacts struct {
-	WorkShares []domain.WorkShare `json:"work_shares,omitempty"`
-	Nodes      []domain.Node      `json:"nodes,omitempty"`
+	DraftApprovalTargets []domain.DraftApprovalTarget `json:"draft_approval_targets,omitempty"`
+	WorkShares           []domain.WorkShare           `json:"work_shares,omitempty"`
+	Nodes                []domain.Node                `json:"nodes,omitempty"`
 
 	CheckInputPaths        []string                     `json:"check_input_paths,omitempty"`
 	PreviousRejection      string                       `json:"previous_rejection,omitempty"`
@@ -42,6 +43,7 @@ type planningFacts struct {
 func (w *PlanningWorker) planningPrompt(ctx context.Context, r domain.PlanningRun, d domain.PlanningDocument, messages []domain.LeaderMessage, dir string) (string, error) {
 	var facts planningFacts
 	facts.Document = d
+	facts.DraftApprovalTargets = r.DraftApprovalTargets
 	facts.PreviousRejection = r.Detail
 	e := w.Service.DB.View(ctx, func(tx *store.Tx) error {
 		var err error
@@ -151,6 +153,9 @@ func buildPlanningContext(dir string, r domain.PlanningRun, facts planningFacts,
 		return "", err
 	}
 	instruction := strings.TrimSuffix(planningInstruction, " Input: ") + codequality.Instructions + leaderMaterialInstruction
+	if r.DraftApprovalExplicit {
+		instruction += " This Owner requested assessment only of the exact draft_approval_targets. Return tasks [] and scopes []; do not create replacement tasks. Judge each pinned task contract, and return approve or defer with a bounded reason; unresolved work stays with Owner."
+	}
 	if r.ScopeRequestID != "" {
 		instruction += " Assess ONLY scoped request " + r.ScopeRequestID + ". Return tasks []. A successful ordinary scope proposal must extend the original task's allowed paths with the requested paths inside the literal authorized roots, preserving all existing permissions. No product, architecture, checks or goal changes. Return exactly one scope for the request task with its current version, or actionable major_decisions."
 	}

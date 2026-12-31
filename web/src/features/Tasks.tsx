@@ -12,6 +12,7 @@ import { TaskForm } from './TaskForm';
 import { WorkShares, TaskWorkShare, dispatchWaitLabel, workShareSupported, nodeIdentity, type SharedTask, type ShareSnapshot } from './WorkShares';
 import { TaskAllowedPaths, TaskApprovalEvidence } from './TaskApprovalEvidence';
 import { LeaderTaskApprovalEvidence } from './LeaderTaskApprovalEvidence';
+import { LeaderDraftAssessment } from './LeaderDraftAssessment';
 import { usePoolSearch } from '../hooks/usePoolSearch';
 import { routeName, routeParams, useRouteField } from '../hooks/useRouteField';
 import { matches } from './management';
@@ -180,6 +181,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
       <p>当前派发：{snapshotStale ? '中心状态待核对' : snapshot.project?.paused ? '项目调度暂停（不能领取）' : pendingApproval ? '等待契约批准' : '项目未暂停，仍需满足执行前置条件'}</p>
     </div>
     <LeaderTaskApprovalEvidence task={task} settings={snapshot.automation} stale={Boolean(snapshotStale)} />
+    <LeaderDraftAssessment key={`${snapshot.project?.id}:${task.id}:${task.version}:${task.authorization_version}:${snapshot.planning_document?.version}:${snapshot.planning_document?.authorization_version}`} task={task} snapshot={snapshot} client={client} refresh={refresh} stale={snapshotStale} />
     {pendingApproval && <TaskApprovalEvidence task={task} runner={pilotNode} nodes={snapshot.nodes ?? []} snapshotStale={Boolean(snapshotStale)} scopeIssue={scopeIssue} />}
     {explainApprovalScope && <p id={approvalScopeId} className="muted">此处仅授权 Runner 启动任务。工作台无法处理 Codex 命令审批。</p>}
     <div className="actions task-actions">

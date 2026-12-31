@@ -37,7 +37,13 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 		return e
 	}
 	if r.ScopeRequestID != "" {
+		if len(result.TaskApprovals) > 0 {
+			return domain.Fail("invalid_plan", "scope assessment cannot approve drafts")
+		}
 		return s.deriveScope(tx, r, *d, result, settings, p)
+	}
+	if err := validateDraftApprovalResult(*r, result); err != nil {
+		return err
 	}
 	mappings := map[string]string{}
 	oldPlans, e := store.List[domain.PlanningRun](tx, "planning_run")
@@ -112,6 +118,9 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 			reused[q.Key] = true
 		} else {
 			for _, old := range existingTasks {
+				if old.ID == q.Key || draftProposalDuplicatesTarget(*r, old, t) {
+					return domain.Fail("conflict", "existing pinned draft must use task_approvals, not a replacement proposal")
+				}
 				if old.GoalVersion == d.Version && old.GoalAuthorizationVersion == d.AuthorizationVersion && (sameTaskProposal(old, t) || old.Description == t.Description && old.Acceptance == t.Acceptance && sameStrings(old.RequirementIDs, t.RequirementIDs) && sameStrings(old.AllowedPaths, t.AllowedPaths)) {
 					return domain.Fail("conflict", "existing work must reuse its stable proposal key")
 				}
@@ -316,6 +325,9 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 		}
 		r.TaskIDs = append(r.TaskIDs, t.ID)
 		r.TaskMapping = append(r.TaskMapping, domain.ProposalTaskMapping{Key: q.Key, TaskID: t.ID})
+	}
+	if e = s.applyDraftApprovals(tx, r, *d, p, settings, auto, result.TaskApprovals); e != nil {
+		return e
 	}
 	for _, q := range result.Scopes {
 		// A planning suggestion cannot widen a committed work contract.

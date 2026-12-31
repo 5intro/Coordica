@@ -1,5 +1,37 @@
 {
   "$defs": {
+    "DraftTaskApprovalProposal": {
+      "additionalProperties": false,
+      "properties": {
+        "contract_digest": {
+          "type": "string"
+        },
+        "decision": {
+          "type": "string"
+        },
+        "expected_authorization_version": {
+          "type": "integer"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "expected_version",
+        "expected_authorization_version",
+        "contract_digest",
+        "decision",
+        "reason"
+      ],
+      "type": "object"
+    },
     "LeaderResult": {
       "additionalProperties": false,
       "properties": {
@@ -33,6 +65,12 @@
           },
           "type": "array"
         },
+        "task_approvals": {
+          "items": {
+            "$ref": "#/$defs/DraftTaskApprovalProposal"
+          },
+          "type": "array"
+        },
         "tasks": {
           "items": {
             "$ref": "#/$defs/TaskProposal"
@@ -41,6 +79,7 @@
         }
       },
       "required": [
+        "task_approvals",
         "reply",
         "ready",
         "missing_items",
@@ -232,6 +271,12 @@
       },
       "type": "array"
     },
+    "task_approvals": {
+      "items": {
+        "$ref": "#/$defs/DraftTaskApprovalProposal"
+      },
+      "type": "array"
+    },
     "tasks": {
       "items": {
         "$ref": "#/$defs/TaskProposal"
@@ -240,6 +285,7 @@
     }
   },
   "required": [
+    "task_approvals",
     "reply",
     "ready",
     "missing_items",

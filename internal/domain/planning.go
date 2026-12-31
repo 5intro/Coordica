@@ -31,6 +31,7 @@ type TaskApprovalAutomationRequest struct {
 // LeaderTaskApproval records who and which stopped execution approved the
 // exact task contract. It is an audit receipt, not a source of authority.
 type LeaderTaskApproval struct {
+	EvaluatedDraft           bool      `json:"evaluated_draft,omitempty"`
 	PolicyVersion            int64     `json:"policy_version"`
 	TestPolicyVersion        int64     `json:"test_policy_version"`
 	PolicyDigest             string    `json:"policy_digest"`
@@ -93,11 +94,33 @@ type PlanningAnswerReceipt struct {
 	Message      LeaderMessage `json:"message"`
 }
 
+// DraftApprovalRequestTarget is an optional explicit Owner evaluation
+// selection; it is not an approval or task mutation.
+type DraftApprovalRequestTarget struct {
+	TaskID                       string `json:"task_id"`
+	ExpectedVersion              int64  `json:"expected_version"`
+	ExpectedAuthorizationVersion int64  `json:"expected_authorization_version"`
+}
+type DraftApprovalTarget struct {
+	TaskID               string `json:"task_id"`
+	TaskVersion          int64  `json:"task_version"`
+	AuthorizationVersion int64  `json:"authorization_version"`
+	ContractDigest       string `json:"contract_digest"`
+}
+type DraftTaskApprovalProposal struct {
+	TaskID                       string `json:"task_id"`
+	ExpectedVersion              int64  `json:"expected_version"`
+	ExpectedAuthorizationVersion int64  `json:"expected_authorization_version"`
+	ContractDigest               string `json:"contract_digest"`
+	Decision                     string `json:"decision"`
+	Reason                       string `json:"reason"`
+}
 type PlanningMessageRequest struct {
-	ReplyToRunID    string `json:"reply_to_run_id,omitempty"`
-	Question        string `json:"question,omitempty"`
-	ExpectedVersion int64  `json:"expected_version"`
-	Text            string `json:"text"`
+	DraftApprovalTargets []DraftApprovalRequestTarget `json:"draft_approval_targets,omitempty"`
+	ReplyToRunID         string                       `json:"reply_to_run_id,omitempty"`
+	Question             string                       `json:"question,omitempty"`
+	ExpectedVersion      int64                        `json:"expected_version"`
+	Text                 string                       `json:"text"`
 }
 type TaskProposal struct {
 	WorkShareID    string `json:"work_share_id,omitempty"`
@@ -131,57 +154,60 @@ type MajorDecisionProposal struct {
 	Actions  []string `json:"actions"`
 }
 type LeaderResult struct {
-	Reply          string                  `json:"reply"`
-	Ready          bool                    `json:"ready"`
-	MissingItems   []string                `json:"missing_items"`
-	Clarifications []string                `json:"clarifications"`
-	Tasks          []TaskProposal          `json:"tasks"`
-	Scopes         []ScopeProposal         `json:"scopes"`
-	MajorDecisions []MajorDecisionProposal `json:"major_decisions"`
+	TaskApprovals  []DraftTaskApprovalProposal `json:"task_approvals,omitempty"`
+	Reply          string                      `json:"reply"`
+	Ready          bool                        `json:"ready"`
+	MissingItems   []string                    `json:"missing_items"`
+	Clarifications []string                    `json:"clarifications"`
+	Tasks          []TaskProposal              `json:"tasks"`
+	Scopes         []ScopeProposal             `json:"scopes"`
+	MajorDecisions []MajorDecisionProposal     `json:"major_decisions"`
 }
 type ProposalTaskMapping struct {
 	Key    string `json:"key"`
 	TaskID string `json:"task_id"`
 }
 type PlanningRun struct {
-	ApprovalPolicyDigest string                `json:"approval_policy_digest,omitempty"`
-	DocumentBinding      *DocumentBinding      `json:"document_binding,omitempty"`
-	FailureAssessmentID  string                `json:"failure_assessment_id,omitempty"`
-	FailureResult        *FailureRecoveryPlan  `json:"failure_result,omitempty"`
-	Leader               *LeaderSelection      `json:"leader,omitempty"`
-	RequirementChangeID  string                `json:"requirement_change_id,omitempty"`
-	RequirementRevisions map[string]int64      `json:"requirement_revisions,omitempty"`
-	RequirementResult    *RequirementPlan      `json:"requirement_result,omitempty"`
-	BaselineVersion      int64                 `json:"baseline_version"`
-	BaselineDigest       string                `json:"baseline_digest"`
-	Purpose              string                `json:"purpose,omitempty"` // empty legacy purpose means evaluation
-	ConversationID       string                `json:"conversation_id,omitempty"`
-	AccountingTarget     string                `json:"accounting_target,omitempty"`
-	ScopeRequestID       string                `json:"scope_request_id"`
-	ExecutionAdapter     string                `json:"execution_adapter"`
-	ProcessID            int                   `json:"process_id"`
-	WorkingDirectory     string                `json:"working_directory"`
-	TaskMapping          []ProposalTaskMapping `json:"task_mapping"`
-	ID                   string                `json:"id"`
-	Version              int64                 `json:"version"`
-	DocumentVersion      int64                 `json:"document_version"`
-	AuthorizationVersion int64                 `json:"authorization_version"`
-	AutomationVersion    int64                 `json:"automation_version"`
-	Generation           int64                 `json:"generation"`
-	State                string                `json:"state"`
-	Attempt              int                   `json:"attempt"`
-	MaxRetries           int                   `json:"max_retries"`
-	GrantSeconds         int64                 `json:"grant_seconds"`
-	ElapsedSeconds       int64                 `json:"elapsed_seconds"`
-	LeaseUntil           time.Time             `json:"lease_until"`
-	Deadline             time.Time             `json:"deadline"`
-	StartedAt            time.Time             `json:"started_at"`
-	TreeStopped          bool                  `json:"tree_stopped"`
-	Settled              bool                  `json:"settled"`
-	SessionID            string                `json:"session_id"`
-	Detail               string                `json:"detail"`
-	PendingResult        *LeaderResult         `json:"pending_result,omitempty"`
-	TaskIDs              []string              `json:"task_ids"`
+	DraftApprovalExplicit bool                  `json:"draft_approval_explicit,omitempty"`
+	DraftApprovalTargets  []DraftApprovalTarget `json:"draft_approval_targets,omitempty"`
+	ApprovalPolicyDigest  string                `json:"approval_policy_digest,omitempty"`
+	DocumentBinding       *DocumentBinding      `json:"document_binding,omitempty"`
+	FailureAssessmentID   string                `json:"failure_assessment_id,omitempty"`
+	FailureResult         *FailureRecoveryPlan  `json:"failure_result,omitempty"`
+	Leader                *LeaderSelection      `json:"leader,omitempty"`
+	RequirementChangeID   string                `json:"requirement_change_id,omitempty"`
+	RequirementRevisions  map[string]int64      `json:"requirement_revisions,omitempty"`
+	RequirementResult     *RequirementPlan      `json:"requirement_result,omitempty"`
+	BaselineVersion       int64                 `json:"baseline_version"`
+	BaselineDigest        string                `json:"baseline_digest"`
+	Purpose               string                `json:"purpose,omitempty"` // empty legacy purpose means evaluation
+	ConversationID        string                `json:"conversation_id,omitempty"`
+	AccountingTarget      string                `json:"accounting_target,omitempty"`
+	ScopeRequestID        string                `json:"scope_request_id"`
+	ExecutionAdapter      string                `json:"execution_adapter"`
+	ProcessID             int                   `json:"process_id"`
+	WorkingDirectory      string                `json:"working_directory"`
+	TaskMapping           []ProposalTaskMapping `json:"task_mapping"`
+	ID                    string                `json:"id"`
+	Version               int64                 `json:"version"`
+	DocumentVersion       int64                 `json:"document_version"`
+	AuthorizationVersion  int64                 `json:"authorization_version"`
+	AutomationVersion     int64                 `json:"automation_version"`
+	Generation            int64                 `json:"generation"`
+	State                 string                `json:"state"`
+	Attempt               int                   `json:"attempt"`
+	MaxRetries            int                   `json:"max_retries"`
+	GrantSeconds          int64                 `json:"grant_seconds"`
+	ElapsedSeconds        int64                 `json:"elapsed_seconds"`
+	LeaseUntil            time.Time             `json:"lease_until"`
+	Deadline              time.Time             `json:"deadline"`
+	StartedAt             time.Time             `json:"started_at"`
+	TreeStopped           bool                  `json:"tree_stopped"`
+	Settled               bool                  `json:"settled"`
+	SessionID             string                `json:"session_id"`
+	Detail                string                `json:"detail"`
+	PendingResult         *LeaderResult         `json:"pending_result,omitempty"`
+	TaskIDs               []string              `json:"task_ids"`
 }
 type Decision struct {
 	ID                   string   `json:"id"`

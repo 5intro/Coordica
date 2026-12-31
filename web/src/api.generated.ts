@@ -836,6 +836,7 @@ export interface LeaderMessage {
   created_at: string;
 }
 export interface PlanningMessageRequest {
+  draft_approval_targets?: (DraftApprovalRequestTarget)[] | null;
   reply_to_run_id?: string;
   question?: string;
   expected_version: number;
@@ -872,6 +873,7 @@ export interface MajorDecisionProposal {
   actions: (string)[] | null;
 }
 export interface LeaderResult {
+  task_approvals?: (DraftTaskApprovalProposal)[] | null;
   reply: string;
   ready: boolean;
   missing_items: (string)[] | null;
@@ -880,7 +882,28 @@ export interface LeaderResult {
   scopes: (ScopeProposal)[] | null;
   major_decisions: (MajorDecisionProposal)[] | null;
 }
+export interface DraftApprovalRequestTarget {
+  task_id: string;
+  expected_version: number;
+  expected_authorization_version: number;
+}
+export interface DraftApprovalTarget {
+  task_id: string;
+  task_version: number;
+  authorization_version: number;
+  contract_digest: string;
+}
+export interface DraftTaskApprovalProposal {
+  task_id: string;
+  expected_version: number;
+  expected_authorization_version: number;
+  contract_digest: string;
+  decision: string;
+  reason: string;
+}
 export interface PlanningRun {
+  draft_approval_explicit?: boolean;
+  draft_approval_targets?: (DraftApprovalTarget)[] | null;
   approval_policy_digest?: string;
   document_binding?: DocumentBinding | null;
   failure_assessment_id?: string;
@@ -2015,6 +2038,7 @@ export interface PlanningAnswerReceipt {
   message: LeaderMessage;
 }
 export interface LeaderTaskApproval {
+  evaluated_draft?: boolean;
   policy_version: number;
   test_policy_version: number;
   policy_digest: string;

@@ -33,7 +33,7 @@ export function LeaderTaskApprovalSettings({ settings, client, refresh, stale, o
   };
   return <section className="panel" aria-labelledby="leader-auto-approval">
     <h2 id="leader-auto-approval">Leader 任务自动批准</h2>
-    <p>独立 Owner 权限，默认关闭。仅允许后续通过中心全部校验的 Leader 任务提案自动批准；手写草稿、风险或未知条件、扩大范围与重大决策仍需人工核对。开启不回溯已有草稿；未绑定的新工作份额仍待 Owner 确认。</p>
+    <p>独立 Owner 权限，默认关闭。仅允许后续通过中心全部校验的 Leader 任务提案自动批准；风险或未知条件、扩大范围与重大决策仍需人工核对。已有草稿须经后续真实结构化评估，开启本身不会批准旧草稿；未绑定的新工作份额仍待 Owner 确认。</p>
     <div className="settings-row">
       <div><strong>当前权限</strong><small>{!supported ? '未报告此能力（旧版中心）' : enabled ? '已授权自动批准' : '关闭 · 人工批准'}{stale ? ' · 上次已知设置' : ''}</small></div>
       {supported && <button className="secondary" type="button" disabled={stale || pending || action.busy || otherDraftDirty}

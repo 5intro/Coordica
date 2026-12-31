@@ -230,7 +230,7 @@ func schemaTypeMode(t reflect.Type, nonNullArrays bool) any {
 // The native final-output contract is a strict subset of the domain contracts.
 // It has no transport records, nullable arrays, or independent proposal DTOs.
 func leaderSchema() []byte {
-	return strictNativeSchema("LeaderResult", domain.LeaderResult{}, domain.TaskProposal{}, domain.ScopeProposal{}, domain.MajorDecisionProposal{})
+	return strictNativeSchema("LeaderResult", domain.LeaderResult{}, domain.DraftTaskApprovalProposal{}, domain.TaskProposal{}, domain.ScopeProposal{}, domain.MajorDecisionProposal{})
 }
 
 func requirementSchema() []byte {

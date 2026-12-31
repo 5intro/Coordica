@@ -6,7 +6,7 @@ type LeaderApprovalReceipt = {
   planning_run_id: string; planning_generation: number; automation_version: number;
   task_version: number; authorization_version: number; baseline_version: number;
   baseline_digest: string; goal_version: number; goal_authorization_version: number;
-  reason: string; approved_at: string;
+  reason: string; approved_at: string; evaluated_draft?: boolean;
 };
 
 function validReceipt(value: unknown): value is LeaderApprovalReceipt {
@@ -31,6 +31,7 @@ export function LeaderTaskApprovalEvidence({ task, settings, stale }: {
       task.goal_authorization_version === receipt.goal_authorization_version;
     return <section className="detail-section" aria-label="Leader 自动批准回执">
       <h3>Leader 自动批准回执</h3>
+      {receipt.evaluated_draft === true && <p>依据：对已有草稿精确版本的结构化评估。</p>}
       <p>{exact ? '中心记录 Leader 已自动批准此契约版本。' :
         '历史批准回执；不作为当前契约已批准或可派发的证明。'}</p>
       <p>{time(receipt.approved_at)} · 契约 v{receipt.task_version} · 授权 v{receipt.authorization_version}</p>
@@ -47,7 +48,7 @@ export function LeaderTaskApprovalEvidence({ task, settings, stale }: {
     <h3>仍需 Owner 批准</h3>
     <p>{stale ? '当前中心状态未核对。' : !settings.auto_approve_tasks ? 'Leader 自动批准权限关闭。' :
       !settings.enabled ? '系统自动化关闭。' : '未收到此任务的有效 Leader 自动批准回执。中心保留草稿；尚未报告该任务的具体未批准原因。'}</p>
-    <p>手写或未核验任务、风险与未知条件、扩大授权及重大决策须人工核对。开启自动批准不会回溯旧草稿或自动恢复调度。</p>
+    <p>未核验任务、风险与未知条件、扩大授权及重大决策须人工核对。开启自动批准不会自动批准旧草稿；须由实际后续 Leader 评估，且不会自动恢复调度。</p>
     <a href="#automation">查看系统自动化设置</a>
   </section>;
 }

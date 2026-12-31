@@ -68,6 +68,10 @@ func leaderTaskApprovalEnabled(tx *store.Tx, r domain.PlanningRun, d domain.Plan
 // baseline and assignment are safe. This deliberately does not approve an
 // Owner's unrelated manual draft or reset a hold, existing approval or Run.
 func (s *Service) approveLeaderTask(tx *store.Tx, r domain.PlanningRun, t *domain.Task, p domain.Project, reused bool) (bool, error) {
+	return s.recordLeaderTaskApproval(tx, r, t, p, reused, reused, "")
+}
+
+func (s *Service) recordLeaderTaskApproval(tx *store.Tx, r domain.PlanningRun, t *domain.Task, p domain.Project, existing, untouchedMapped bool, evaluatedReason string) (bool, error) {
 	if t.State != "draft" || t.HoldReason != "" || t.ApprovedVersion != 0 || t.Generation != 0 || t.CurrentRunID != "" || t.CurrentCandidateID != "" ||
 		t.ReservedSeconds != 0 || t.UsedSeconds != 0 || t.Repairs != 0 || t.Retries != 0 || t.ScopeContinuation != nil ||
 		t.Verification != nil || t.CodexPilotNodeID != "" || t.LeaderApproval != nil ||
@@ -77,7 +81,7 @@ func (s *Service) approveLeaderTask(tx *store.Tx, r domain.PlanningRun, t *domai
 	}
 	// A reused stable mapping can re-evaluate the unchanged original draft,
 	// but never silently approve a draft that was edited since its proposal.
-	if reused && (t.Version != 1 || t.AuthorizationVersion != 1) {
+	if untouchedMapped && (t.Version != 1 || t.AuthorizationVersion != 1) {
 		return false, nil
 	}
 	if err := validateTaskScope(tx, t.AllowedPaths); err != nil {
@@ -115,15 +119,18 @@ func (s *Service) approveLeaderTask(tx *store.Tx, r domain.PlanningRun, t *domai
 	if err = validTaskRouting(tx, p, *t); err != nil {
 		return false, nil
 	}
-	if reused {
+	if existing {
 		t.Version++
 	}
 	t.State, t.ApprovedVersion = "ready", t.Version
-	receipt := domain.LeaderTaskApproval{PolicyVersion: p.PolicyVersion, TestPolicyVersion: p.TestPolicyVersion, PolicyDigest: r.ApprovalPolicyDigest, PlanningRunID: r.ID, PlanningGeneration: r.Generation, AutomationVersion: r.AutomationVersion,
+	receipt := domain.LeaderTaskApproval{EvaluatedDraft: evaluatedReason != "", PolicyVersion: p.PolicyVersion, TestPolicyVersion: p.TestPolicyVersion, PolicyDigest: r.ApprovalPolicyDigest, PlanningRunID: r.ID, PlanningGeneration: r.Generation, AutomationVersion: r.AutomationVersion,
 		TaskVersion: t.Version, AuthorizationVersion: t.AuthorizationVersion, BaselineVersion: t.BaselineVersion, BaselineDigest: t.BaselineDigest,
 		GoalVersion: t.GoalVersion, GoalAuthorizationVersion: t.GoalAuthorizationVersion,
 		Reason:     "Owner enabled delegated approval; stopped Leader plan validated against exact goal, baseline and bounded task scope",
 		ApprovedAt: s.Now()}
+	if evaluatedReason != "" {
+		receipt.Reason = "Leader 明确评估原草稿：" + evaluatedReason
+	}
 	t.LeaderApproval = &receipt
 	if err = tx.Put("leader_task_approval", fmt.Sprintf("%s:%d", t.ID, t.Version), receipt); err != nil {
 		return false, err
