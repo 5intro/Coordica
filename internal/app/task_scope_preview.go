@@ -11,10 +11,10 @@ import (
 // ScopeTreeVerifier checks the immutable original Git tree. Production uses
 // the existing Integrator's repository, fixtures may inject a source verifier.
 type ScopeTreeVerifier interface {
-	VerifyScopeTree(context.Context, domain.Project, string, []string) (gitops.ScopePreview, error)
+	VerifyScopeTree(context.Context, domain.Project, string, string, []string) (gitops.ScopePreview, error)
 }
 
-func (w *Integrator) VerifyScopeTree(ctx context.Context, p domain.Project, base string, paths []string) (gitops.ScopePreview, error) {
+func (w *Integrator) VerifyScopeTree(ctx context.Context, p domain.Project, base, expectedMain string, paths []string) (gitops.ScopePreview, error) {
 	if w.Git == nil {
 		return gitops.ScopePreview{}, domain.Fail("scope", "固定仓库树尚不可用")
 	}
@@ -25,7 +25,10 @@ func (w *Integrator) VerifyScopeTree(ctx context.Context, p domain.Project, base
 	if base == "" {
 		base = current
 	}
-	if current != base {
+	if expectedMain == "" {
+		expectedMain = base
+	}
+	if current != expectedMain {
 		return gitops.ScopePreview{}, domain.Fail("conflict", "目标分支已变化，请先核对原固定提交")
 	}
 	oid, err := gitops.ParseOID(base)
@@ -48,7 +51,7 @@ func (w *Integrator) PreviewTaskScope(ctx context.Context, a Actor, in domain.Ta
 	var p domain.Project
 	var task domain.Task
 	var tasks []domain.Task
-	var base string
+	var base, expectedMain string
 	err := w.Service.DB.View(ctx, func(tx *store.Tx) error {
 		var err error
 		if p, err = getProject(tx); err != nil {
@@ -70,6 +73,14 @@ func (w *Integrator) PreviewTaskScope(ctx context.Context, a Actor, in domain.Ta
 			for _, r := range runs {
 				if r.TaskID == task.ID && r.Kind == "implement" && r.Generation > generation {
 					base = r.Base
+					expectedMain = r.Base
+					if r.CandidateID != "" {
+						candidate, e := scopeRepairCandidate(tx, task, p, r)
+						if e != nil {
+							return e
+						}
+						expectedMain = candidate.Main
+					}
 					generation = r.Generation
 				}
 			}
@@ -101,7 +112,7 @@ func (w *Integrator) PreviewTaskScope(ctx context.Context, a Actor, in domain.Ta
 	if len(result.Issues) > 0 {
 		return result, nil
 	}
-	preview, err := w.VerifyScopeTree(ctx, p, base, in.AllowedPaths)
+	preview, err := w.VerifyScopeTree(ctx, p, base, expectedMain, in.AllowedPaths)
 	if err != nil {
 		// Never expose raw Git stderr, paths, credentials or a false completion.
 		result.Warnings = append(result.Warnings, domain.ScopeImpactWarning{Kind: "tree_unavailable", Detail: "固定提交树不可用或目标分支已变化；无法确认范围影响"})
@@ -193,15 +204,28 @@ func (s *Service) scopePreviewProof(ctx context.Context, a Actor, key, id string
 		}
 		var e error
 		proof.Project, e = getProject(tx)
-		return e
+		if e != nil {
+			return e
+		}
+		if proof.Run.CandidateID != "" {
+			proof.Repair, e = scopeRepairCandidate(tx, proof.Task, proof.Project, proof.Run)
+			if e != nil {
+				return e
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	if (proof.Scope.State != "awaiting_owner" && proof.Scope.State != "denied") || proof.Scope.Version != in.ExpectedVersion || proof.Task.Version != in.ExpectedTaskVersion {
+	if (proof.Scope.State != "awaiting_owner" && proof.Scope.State != "denied") || proof.Scope.Version != in.ExpectedVersion || proof.Task.Version != in.ExpectedTaskVersion || len(proof.Scope.ProposedPaths) == 0 {
 		return nil, nil, domain.Fail("conflict", "范围建议或任务版本已变化")
 	}
-	proof.Preview, err = verify.VerifyScopeTree(ctx, proof.Project, proof.Run.Base, proof.Scope.ProposedPaths)
+	expectedMain := proof.Run.Base
+	if proof.Repair != nil {
+		expectedMain = proof.Repair.Main
+	}
+	proof.Preview, err = verify.VerifyScopeTree(ctx, proof.Project, proof.Run.Base, expectedMain, proof.Scope.ProposedPaths)
 	if err != nil || !proof.Preview.Complete || len(proof.Preview.BlockedPaths) != 0 || proof.Preview.BaseCommit != proof.Run.Base {
 		return nil, nil, domain.Fail("scope", "无法核对固定提交的完整范围，保留原授权")
 	}
@@ -209,6 +233,7 @@ func (s *Service) scopePreviewProof(ctx context.Context, a Actor, key, id string
 }
 
 type scopeApprovalProof struct {
+	Repair  *domain.Candidate
 	Scope   domain.ScopeAssessment
 	Task    domain.Task
 	Run     domain.Run

@@ -420,7 +420,7 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			if e := requireQuiescence(tx, t.ID); e != nil {
 				return nil, e
 			}
-			if e := requirePreflightResume(tx, t); e != nil {
+			if e := requirePreflightResume(tx, t, s.Now()); e != nil {
 				return nil, e
 			}
 			if t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" {
@@ -429,7 +429,7 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 					return nil, e
 				}
 				for _, v := range requests {
-					if v.TaskID == t.ID && (v.State == "waiting_stop" || v.State == "queued" || v.State == "awaiting_owner" || v.State == "denied" && v.PreservationRequired && t.ScopeContinuation == nil) {
+					if v.TaskID == t.ID && (v.State == "waiting_stop" || v.State == "queued" || v.State == "awaiting_owner" || (v.State == "blocked" || v.State == "denied") && v.PreservationRequired && t.ScopeContinuation == nil) {
 						return nil, domain.Fail("conflict", "请先确认或拒绝原范围申请")
 					}
 				}

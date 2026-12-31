@@ -41,7 +41,7 @@ func (s *Service) resolveScopeRequest(ctx context.Context, a Actor, key, id stri
 		if e := version(v.Version, in.ExpectedVersion); e != nil {
 			return nil, e
 		}
-		if v.State != "awaiting_owner" && !(v.State == "denied" && in.Action == "approve") {
+		if v.State != "awaiting_owner" && v.State != "denied" && !(v.State == "blocked" && in.Action == "deny") {
 			return nil, domain.Fail("conflict", "范围申请尚未形成可审批的建议")
 		}
 		var t domain.Task
@@ -55,7 +55,7 @@ func (s *Service) resolveScopeRequest(ctx context.Context, a Actor, key, id stri
 		if e := tx.Get("run", v.RunID, &old); e != nil {
 			return nil, e
 		}
-		if v.TaskVersion != t.Version || !scopeRunBindingMatches(tx, t, v, old) || v.Generation != t.Generation || old.Generation != v.Generation ||
+		if (v.TaskVersion != t.Version && !(v.State == "blocked" && in.Action == "deny")) || !scopeRunBindingMatches(tx, t, v, old) || v.Generation != t.Generation || old.Generation != v.Generation ||
 			old.AuthorizationVersion != v.AuthorizationVersion || t.AuthorizationVersion != v.AuthorizationVersion || !old.Quiescent ||
 			(old.State != "stopped" && old.State != "lost") || t.GoalVersion != v.GoalVersion || t.GoalAuthorizationVersion != v.GoalAuthorizationVersion ||
 			(t.HoldReason != "scope_requested" && !(v.State == "denied" && t.HoldReason == "scope_denied")) || t.CurrentRunID != "" || t.CurrentCandidateID != "" || t.State != "executing" {
@@ -72,6 +72,12 @@ func (s *Service) resolveScopeRequest(ctx context.Context, a Actor, key, id stri
 			p, e := getProject(tx)
 			if e != nil {
 				return nil, e
+			}
+			if old.CandidateID != "" {
+				c, e := scopeRepairCandidate(tx, t, p, old)
+				if e != nil || proof == nil || proof.Repair == nil || !reflect.DeepEqual(c, proof.Repair) {
+					return nil, domain.Fail("conflict", "原修复候选已变化，不授予范围")
+				}
 			}
 			if !scopeProofMatches(proof, v, t, old, p) {
 				return nil, domain.Fail("conflict", "范围预览的原任务、提交或项目策略已变化")
@@ -230,7 +236,7 @@ func (s *Service) RecordScopePreservation(ctx context.Context, a Actor, key, id 
 		}
 		found := false
 		for _, v := range requests {
-			if v.RunID != r.ID || v.Generation != r.Generation || (v.State != "waiting_stop" && v.State != "queued" && v.State != "awaiting_owner" && v.State != "denied") {
+			if v.RunID != r.ID || v.Generation != r.Generation || (v.State != "waiting_stop" && v.State != "queued" && v.State != "awaiting_owner" && v.State != "denied" && v.State != "blocked") {
 				continue
 			}
 			if !scopeRunBindingMatches(tx, t, v, r) {
@@ -256,4 +262,25 @@ func (s *Service) RecordScopePreservation(ctx context.Context, a Actor, key, id 
 		}
 		return r, s.audit(tx, a, "run.scope_preserved", id, in.ManifestSHA256)
 	})
+}
+
+// A scope request may originate during a repair of an already rejected,
+// fixed candidate C. Its original Run is the source of authority for C;
+// only the exact immutable rejected candidate may be reused. It never
+// inherits approval or the right to merge.
+func scopeRepairCandidate(tx *store.Tx, t domain.Task, p domain.Project, old domain.Run) (*domain.Candidate, error) {
+	var c domain.Candidate
+	if err := tx.Get("candidate", old.CandidateID, &c); err != nil {
+		return nil, err
+	}
+	if old.TaskID != t.ID || old.Kind != "implement" || old.CandidateID == "" || old.Base != c.Commit || c.TaskID != t.ID || c.State != "rejected" ||
+		c.PolicyVersion != old.PolicyVersion || old.PolicyVersion != p.PolicyVersion || c.BaselineVersion != old.BaselineVersion || c.BaselineDigest != old.BaselineDigest {
+		return nil, domain.Fail("conflict", "原修复输入候选已变化")
+	}
+	original := t
+	original.AuthorizationVersion = c.AuthorizationVersion
+	if e := rejectedRepairSource(tx, original, p, c); e != nil {
+		return nil, e
+	}
+	return &c, nil
 }

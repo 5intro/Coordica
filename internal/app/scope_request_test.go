@@ -404,7 +404,7 @@ func TestScopeDenialPreservesBoundNodeAndExplicitRetry(t *testing.T) {
 // separately tested by gitops and the HTTP integration, never bypass in production.
 type scopeFixtureVerifier struct{}
 
-func (scopeFixtureVerifier) VerifyScopeTree(_ context.Context, p domain.Project, base string, paths []string) (gitops.ScopePreview, error) {
+func (scopeFixtureVerifier) VerifyScopeTree(_ context.Context, p domain.Project, base, expectedMain string, paths []string) (gitops.ScopePreview, error) {
 	if p.ID != "project" || base == "" || len(paths) == 0 {
 		return gitops.ScopePreview{}, domain.Fail("scope", "fixture inputs invalid")
 	}
@@ -412,4 +412,40 @@ func (scopeFixtureVerifier) VerifyScopeTree(_ context.Context, p domain.Project,
 }
 func fixtureScopeReceipt(r domain.Run) *domain.ScopePreservationReceipt {
 	return &domain.ScopePreservationReceipt{RunID: r.ID, Generation: r.Generation, Base: r.Base, State: "clean", ManifestSHA256: strings.Repeat("a", 64), Changes: []domain.ScopePreservedChange{}}
+}
+
+func TestScopeBlockedCanBeDeniedButNotBypassPreservation(t *testing.T) {
+	f, w, a, v := scopeFixture(t)
+	ctx := context.Background()
+	task := stopScope(t, f, a)
+	result := scopeResult(task, v)
+	result.Ready = false
+	result.Clarifications = []string{"Cannot expand scope"}
+	w.Executor = resultExecutor(result)
+	if err := w.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	blocked := f.snapshot(t).ScopeRequests[0]
+	if blocked.State != "blocked" {
+		t.Fatalf("not blocked %+v", blocked)
+	}
+	if _, err := f.s.TaskAction(ctx, f.owner, "unsafe bypass", task.ID, "resume", domain.VersionRequest{ExpectedVersion: task.Version}); err == nil {
+		t.Fatal("blocked request bypassed explicit denial")
+	}
+	raw, err := f.s.ResolveScopeRequest(ctx, f.owner, "deny blocked", blocked.ID, domain.ScopeResolutionRequest{ExpectedVersion: blocked.Version, ExpectedTaskVersion: task.Version, Action: "deny", Reason: "Owner rejects proposed changes"})
+	denied := decodeTest[domain.ScopeAssessment](t, raw, err)
+	if denied.State != "denied" {
+		t.Fatal("not denied")
+	}
+	for _, q := range f.snapshot(t).Tasks {
+		if q.ID == task.ID {
+			task = q
+		}
+	}
+	if task.ScopeContinuation == nil || task.HoldReason != "scope_denied" || task.DevelopmentNodeID != a.Run.NodeID || task.ScopeContinuation.AuthorizationVersion != task.AuthorizationVersion {
+		t.Fatal("denied lost original scope proof")
+	}
+	if _, err = f.s.TaskAction(ctx, f.owner, "safe retry", task.ID, "resume", domain.VersionRequest{ExpectedVersion: task.Version}); err != nil {
+		t.Fatal(err)
+	}
 }

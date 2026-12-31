@@ -4,6 +4,7 @@ import (
 	"coordica/internal/domain"
 	"coordica/internal/store"
 	"strings"
+	"time"
 )
 
 func validPreflightCode(code string) bool {
@@ -81,7 +82,7 @@ func explicitPreflightFailure(n domain.Node, tool, role string) bool {
 	return false
 }
 
-func requirePreflightResume(tx *store.Tx, t domain.Task) error {
+func requirePreflightResume(tx *store.Tx, t domain.Task, now time.Time) error {
 	if t.HoldReason != "execution_preflight_failed" && t.HoldReason != "human_decision" {
 		return nil
 	}
@@ -96,7 +97,7 @@ func requirePreflightResume(tx *store.Tx, t domain.Task) error {
 	if err = tx.Get("node", id, &n); err != nil {
 		return err
 	}
-	if !executionPreflightReady(n, t.Tool, "implement") {
+	if !executionPreflightReady(n, t.Tool, "implement") || requiresPreflight(n, t.Tool) && (n.LastSeen.IsZero() || now.Sub(n.LastSeen) > 30*time.Second) {
 		return domain.Fail("conflict", "原开发节点需要通过最新预检后再确认恢复")
 	}
 	return nil

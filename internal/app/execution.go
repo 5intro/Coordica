@@ -175,6 +175,30 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				}
 			} else if t.State != "ready" || !nodeDeliveryEligible(p, n) || domain.NodePublication(p) && !taskDirected(t) {
 				continue
+			} else if t.ScopeContinuation != nil {
+				if req.ScopeContinuationVersion != 1 {
+					continue
+				}
+				var old domain.Run
+				if e = tx.Get("run", t.ScopeContinuation.OriginalRunID, &old); e != nil {
+					return nil, e
+				}
+				if old.CandidateID != "" {
+					candidate, e = scopeRepairCandidate(tx, t, p, old)
+					if e == nil && runBase != candidate.Main {
+						e = domain.Fail("conflict", "原修复候选的主线已变化，不能重放旧差异")
+					}
+					if e != nil {
+						if problem, ok := e.(*domain.Error); ok {
+							if e = s.blockTaskContext(tx, a, &t, problem); e != nil {
+								return nil, e
+							}
+							continue
+						}
+						return nil, e
+					}
+					runBase = candidate.Commit
+				}
 			} else if t.Repairs > 0 {
 				var blocked bool
 				candidate, blocked, e = repairInputForClaim(s, tx, a, &t, p)

@@ -3,7 +3,11 @@ package app
 import (
 	"context"
 	"coordica/internal/domain"
+	"coordica/internal/gitops"
 	"coordica/internal/store"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -122,7 +126,8 @@ func TestTaskLifecycleWindowsPreflightExplicitHoldAndResume(t *testing.T) {
 	}
 }
 
-func TestScopeFixedTreeDeniedThenSupplementAndSameNodeContinuation(t *testing.T) {
+func scopePlannedITFixture(t *testing.T) (*itFixture, *PlanningWorker) {
+	t.Helper()
 	ctx := context.Background()
 	f := newITFixture(t)
 	raw, e := f.s.CreateRequirement(ctx, f.owner, "r", domain.Requirement{Title: "Source", Body: "Implement source"})
@@ -143,11 +148,17 @@ func TestScopeFixedTreeDeniedThenSupplementAndSameNodeContinuation(t *testing.T)
 	if e = worker.Tick(ctx); e != nil {
 		t.Fatal(e)
 	}
+	return f, worker
+}
+
+func TestScopeFixedTreeDeniedThenSupplementAndSameNodeContinuation(t *testing.T) {
+	ctx := context.Background()
+	f, worker := scopePlannedITFixture(t)
 	a := f.claim(t, "implement")
 	if a.Run.Base != string(f.b) {
 		t.Fatal("fixture base not fixed")
 	}
-	raw, e = f.s.RequestScope(ctx, f.node, "scope", a.Run.ID, domain.RunScopeRequest{Generation: a.Run.Generation, Reason: "Need helper", Paths: []string{"src/helper.txt"}})
+	raw, e := f.s.RequestScope(ctx, f.node, "scope", a.Run.ID, domain.RunScopeRequest{Generation: a.Run.Generation, Reason: "Need helper", Paths: []string{"src/helper.txt"}})
 	request := decodeTest[domain.ScopeAssessment](t, raw, e)
 	preservation := &domain.ScopePreservationReceipt{RunID: a.Run.ID, Generation: a.Run.Generation, Base: a.Run.Base, State: "preserved", ManifestSHA256: strings.Repeat("b", 64), Changes: []domain.ScopePreservedChange{{Path: "src/base.txt", Status: "modified", SHA256: strings.Repeat("c", 64), Size: 1}}}
 	if _, e = f.s.Complete(ctx, f.node, "stopped", a.Run.ID, domain.CompleteRequest{Generation: a.Run.Generation, Status: "stopped", Quiescent: true, ElapsedSeconds: 1, ScopePreservation: preservation}); e != nil {
@@ -212,5 +223,96 @@ func TestScopeFixedTreeDeniedThenSupplementAndSameNodeContinuation(t *testing.T)
 	next := decodeTest[*domain.Assignment](t, raw, e)
 	if next == nil || next.ScopeContinuation == nil || next.Run.Generation != a.Run.Generation+1 || next.Run.NodeID != a.Run.NodeID || next.Run.Base != a.Run.Base || next.ScopeContinuation.ManifestSHA256 != preservation.ManifestSHA256 {
 		t.Fatalf("unbound continuation %+v", next)
+	}
+}
+
+func TestRepairScopeContinuationKeepsRejectedCandidateAndFencesMainDrift(t *testing.T) {
+	for _, drift := range []bool{false, true} {
+		name := "fixed"
+		if drift {
+			name = "drift"
+		}
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			f, worker := scopePlannedITFixture(t)
+			_ = f.implement(t, "src/base.txt")
+			prior := f.candidate(t)
+			review := f.claim(t, "review")
+			if _, e := f.s.Complete(ctx, f.node, "review rejection", review.Run.ID, domain.CompleteRequest{Generation: review.Run.Generation, Status: "succeeded", Quiescent: true, Review: testReview(review, domain.Review{Candidate: prior.Commit, Verdict: "changes_requested", Summary: "Fix implementation", Findings: []string{"Fix defect"}})}); e != nil {
+				t.Fatal(e)
+			}
+			repair := f.claim(t, "implement")
+			if repair.Run.Base != prior.Commit || repair.Run.CandidateID != prior.ID {
+				t.Fatal("repair did not use fixed candidate")
+			}
+			raw, e := f.s.RequestScope(ctx, f.node, "repair scope", repair.Run.ID, domain.RunScopeRequest{Generation: repair.Run.Generation, Reason: "Need helper while repairing", Paths: []string{"src/helper.txt"}})
+			request := decodeTest[domain.ScopeAssessment](t, raw, e)
+			preservation := fixtureScopeReceipt(repair.Run)
+			if _, e = f.s.Complete(ctx, f.node, "repair stop", repair.Run.ID, domain.CompleteRequest{Generation: repair.Run.Generation, Status: "stopped", Quiescent: true, ElapsedSeconds: 1, ScopePreservation: preservation}); e != nil {
+				t.Fatal(e)
+			}
+			var task domain.Task
+			for _, q := range f.snapshot(t).Tasks {
+				if q.ID == repair.Task.ID {
+					task = q
+				}
+			}
+			worker.Executor = resultExecutor(scopeResult(task, request))
+			if e = worker.Tick(ctx); e != nil {
+				t.Fatal(e)
+			}
+			request = f.snapshot(t).ScopeRequests[0]
+			if request.State != "awaiting_owner" {
+				t.Fatal("repair scope proposal absent")
+			}
+			preview, e := f.w.PreviewTaskScope(ctx, f.owner, domain.TaskScopePreviewRequest{TaskID: task.ID, ExpectedVersion: task.Version, AllowedPaths: request.ProposedPaths})
+			if e != nil || !preview.Complete || preview.BaseCommit != prior.Commit {
+				t.Fatalf("repair fixed candidate preview failed %+v %v", preview, e)
+			}
+			raw, e = f.w.ResolveScopeRequest(ctx, f.owner, "approve repair scope", request.ID, domain.ScopeResolutionRequest{ExpectedVersion: request.Version, ExpectedTaskVersion: task.Version, Action: "approve", Reason: "Owner verified repair scope"})
+			request = decodeTest[domain.ScopeAssessment](t, raw, e)
+			if request.State != "consumed" {
+				t.Fatal("repair scope not approved")
+			}
+			if drift {
+				dir := filepath.Join(t.TempDir(), "main")
+				if e = f.g.Clone(ctx, f.remote, dir); e != nil {
+					t.Fatal(e)
+				}
+				if e = f.g.Checkout(ctx, dir, f.b); e != nil {
+					t.Fatal(e)
+				}
+				if e = os.WriteFile(filepath.Join(dir, "src", "other.txt"), []byte("new main"), 0600); e != nil {
+					t.Fatal(e)
+				}
+				commit, e := f.g.CommitAll(ctx, dir, "move main", gitops.Identity{})
+				if e != nil {
+					t.Fatal(e)
+				}
+				binary, e := exec.LookPath("git")
+				if e != nil {
+					t.Fatal(e)
+				}
+				itGit(t, binary, dir, "push", "--", f.remote, string(commit)+":refs/heads/main")
+			}
+			req := domain.ClaimRequest{Capabilities: recoveryCapabilities("codex"), AssignmentContextVersion: domain.AssignmentContextVersion, ScopeContinuationVersion: 1}
+			raw, e = f.w.Claim(ctx, f.node, "continue repair", req)
+			next := decodeTest[*domain.Assignment](t, raw, e)
+			if drift {
+				if next != nil {
+					t.Fatal("old repair replayed across changed main")
+				}
+				for _, q := range f.snapshot(t).Tasks {
+					if q.ID == repair.Task.ID && q.HoldReason != "human_decision" {
+						t.Fatal("main drift not visible")
+					}
+				}
+			} else if next == nil || next.Run.Base != prior.Commit || next.Run.CandidateID != prior.ID || next.ScopeContinuation == nil || next.Run.NodeID != repair.Run.NodeID || next.Run.Generation != repair.Run.Generation+1 {
+				t.Fatalf("scope continuation lost fixed repair candidate %+v", next)
+			}
+			if f.candidate(t).State != "rejected" {
+				t.Fatal("scope approval revived old candidate")
+			}
+		})
 	}
 }

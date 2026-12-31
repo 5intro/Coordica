@@ -71,16 +71,47 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				t.Fatal(err)
 			}
 			seedHTTPBaseline(t, f.server.Service)
+			raw, err := f.server.Service.CreateRequirement(ctx, owner, "requirement", domain.Requirement{Title: "Local requirements", Body: "Change sample file"})
+			var requirement domain.Requirement
+			if err != nil || json.Unmarshal(raw, &requirement) != nil {
+				t.Fatal(err)
+			}
+			raw, err = f.server.Service.SavePlanning(ctx, owner, "goal", domain.PlanningSaveRequest{Document: domain.PlanningDocument{Objective: "Build local fixture", NonGoals: "No publication", Acceptance: "Verified change", RequirementIDs: []string{requirement.ID}, Architecture: "Single module", DirectoryOutline: ".: source", AllowedRoots: []string{"."}, BudgetSeconds: 10000}})
+			var goal domain.PlanningDocument
+			if err != nil || json.Unmarshal(raw, &goal) != nil {
+				t.Fatal(err)
+			}
+			raw, err = f.server.Service.AuthorizePlanning(ctx, owner, "goal approval", domain.VersionRequest{ExpectedVersion: goal.Version})
+			if err != nil || json.Unmarshal(raw, &goal) != nil {
+				t.Fatal(err)
+			}
+			snap, e := f.server.Service.Snapshot(ctx, owner)
+			if e != nil {
+				t.Fatal(e)
+			}
+			settings := snap.Automation
+			settings.Enabled = true
+			if _, e = f.server.Service.ConfigureAutomation(ctx, owner, "auto planning", domain.AutomationRequest{ExpectedVersion: settings.Version, Settings: settings}); e != nil {
+				t.Fatal(e)
+			}
+			if _, e = f.server.Service.SchedulePlanning(ctx, owner, "evaluate", domain.PlanningMessageRequest{ExpectedVersion: goal.Version, Text: "Evaluate without new tasks"}); e != nil {
+				t.Fatal(e)
+			}
+			assessment := domain.LeaderResult{Reply: "Ready", Ready: true, MissingItems: []string{}, Clarifications: []string{}, Tasks: []domain.TaskProposal{}, Scopes: []domain.ScopeProposal{}, MajorDecisions: []domain.MajorDecisionProposal{}}
+			worker := &app.PlanningWorker{Service: f.server.Service, Executor: lifecycleTransportExecutor{assessment}}
+			if e = worker.Tick(ctx); e != nil {
+				t.Fatal(e)
+			}
 			mainActor, err := f.server.Service.Authenticate(ctx, f.node.Token)
 			if err != nil {
 				t.Fatal(err)
 			}
-			raw, err := f.server.Service.CreateWorkShare(ctx, owner, "share", domain.WorkShareCreateRequest{Title: "One", NodeID: mainActor.NodeID})
+			raw, err = f.server.Service.CreateWorkShare(ctx, owner, "share", domain.WorkShareCreateRequest{Title: "One", NodeID: mainActor.NodeID})
 			var sh domain.WorkShare
 			if err != nil || json.Unmarshal(raw, &sh) != nil {
 				t.Fatal(err)
 			}
-			raw, err = f.server.Service.CreateTask(ctx, owner, "task", domain.Task{Title: "Task", Description: "implement", Acceptance: "test", Tool: "codex", AllowedPaths: []string{"sample.txt"}, MaxRunSeconds: 60, WorkShareID: sh.ID})
+			raw, err = f.server.Service.CreateTask(ctx, owner, "task", domain.Task{Title: "Task", Description: "implement", Acceptance: "test", Tool: "codex", AllowedPaths: []string{"sample.txt"}, RequirementIDs: []string{requirement.ID}, MaxRunSeconds: 60, MaxRetries: 2, MaxRepairs: 1, WorkShareID: sh.ID, DevelopmentNodeID: mainActor.NodeID})
 			var task domain.Task
 			if err != nil || json.Unmarshal(raw, &task) != nil {
 				t.Fatal(err)
@@ -96,7 +127,7 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				if err != nil || json.Unmarshal(raw, &unbound) != nil {
 					t.Fatal(err)
 				}
-				raw, err = f.server.Service.CreateTask(ctx, owner, "task"+title, domain.Task{Title: title, Description: "Implement " + title, Acceptance: "Test", Tool: "codex", AllowedPaths: []string{title + ".txt"}, MaxRunSeconds: 60, WorkShareID: unbound.ID})
+				raw, err = f.server.Service.CreateTask(ctx, owner, "task"+title, domain.Task{Title: title, Description: "Implement " + title, Acceptance: "Test", Tool: "codex", AllowedPaths: []string{title + ".txt"}, RequirementIDs: []string{requirement.ID}, MaxRunSeconds: 60, WorkShareID: unbound.ID})
 				var waiting domain.Task
 				if err != nil || json.Unmarshal(raw, &waiting) != nil {
 					t.Fatal(err)
@@ -244,13 +275,13 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				}
 			}
 			waitReady()
-			post := func(i int, key, route string, out any) error {
+			postBody := func(i int, key, route string, input, out any) error {
 				token := f.node.Token
 				if i == 1 {
 					token = other.Token
 				}
-				body, _ := json.Marshal(domain.ClaimRequest{ProgressVersion: domain.ProgressVersion, AssignmentContextVersion: domain.AssignmentContextVersion, Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true, Review: true}}})
-				req, e := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/api/v1/runner/"+route, strings.NewReader(string(body)))
+				body, _ := json.Marshal(input)
+				req, e := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/api/v1/"+route, strings.NewReader(string(body)))
 				if e != nil {
 					return e
 				}
@@ -274,6 +305,10 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 					return domain.Fail(problem.Code, problem.Message)
 				}
 				return json.Unmarshal(data, out)
+			}
+			claimRequest := domain.ClaimRequest{ProgressVersion: domain.ProgressVersion, AssignmentContextVersion: domain.AssignmentContextVersion, ScopeContinuationVersion: 1, Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true, Review: true}}}
+			post := func(i int, key, route string, out any) error {
+				return postBody(i, key, "runner/"+route, claimRequest, out)
 			}
 			claim := func(i int, key string) (*domain.Assignment, error) {
 				var a *domain.Assignment
@@ -342,6 +377,90 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 			if denied, e := claim(1, app.ID("fresh")); e != nil || denied != nil {
 				t.Fatalf("same display name got duplicate claim: %v", e)
 			}
+			// Same original generation requests additional path through the
+			// real Runner transport. Preserve stopped material metadata.
+			var scope domain.ScopeAssessment
+			reqScope := domain.RunScopeRequest{Generation: original.Generation, Reason: "Need helper", Paths: []string{"helper.txt"}}
+			if e = postBody(1, "forged scope", "runs/"+original.ID+"/request_scope", reqScope, &scope); e == nil {
+				t.Fatal("peer requested another node's scope")
+			}
+			if e = postBody(0, "scope", "runs/"+original.ID+"/request_scope", reqScope, &scope); e != nil {
+				t.Fatal(e)
+			}
+			preservation := &domain.ScopePreservationReceipt{RunID: original.ID, Generation: original.Generation, Base: original.Base, State: "preserved", ManifestSHA256: strings.Repeat("a", 64), Changes: []domain.ScopePreservedChange{{Path: "sample.txt", Status: "modified", SHA256: strings.Repeat("b", 64), Size: 1}}}
+			var stopped domain.Run
+			if e = postBody(0, "complete scope stop", "runs/"+original.ID+"/complete", domain.CompleteRequest{Generation: original.Generation, Status: "stopped", Quiescent: true, ElapsedSeconds: 1, ScopePreservation: preservation}, &stopped); e != nil {
+				t.Fatal(e)
+			}
+			if !stopped.Quiescent || stopped.ScopePreservation == nil {
+				t.Fatal("stop preservation absent")
+			}
+			afterStop, e := f.server.Service.Snapshot(ctx, owner)
+			if e != nil {
+				t.Fatal(e)
+			}
+			for _, q := range afterStop.Tasks {
+				if q.ID == task.ID {
+					task = q
+				}
+			}
+			assessment.Scopes = []domain.ScopeProposal{{TaskID: task.ID, ExpectedVersion: task.Version, Paths: []string{"sample.txt", "helper.txt"}, Reason: "Leader proposal only"}}
+			worker = &app.PlanningWorker{Service: f.server.Service, Executor: lifecycleTransportExecutor{assessment}}
+			if e = worker.Tick(ctx); e != nil {
+				t.Fatal(e)
+			}
+			afterProposal, e := f.server.Service.Snapshot(ctx, owner)
+			if e != nil {
+				t.Fatal(e)
+			}
+			scope = afterProposal.ScopeRequests[0]
+			if scope.State != "awaiting_owner" {
+				t.Fatalf("not waiting Owner %+v", scope)
+			}
+			for _, q := range afterProposal.Tasks {
+				if q.ID == task.ID && (len(q.AllowedPaths) != 1 || q.AuthorizationVersion != task.AuthorizationVersion) {
+					t.Fatal("Leader widened scope")
+				}
+			}
+			// The exact Owner can deny, then explicitly reconsider the same
+			// stopped original request after fixed-tree verification.
+			resolve := func(action string) {
+				t.Helper()
+				body, _ := json.Marshal(domain.ScopeResolutionRequest{ExpectedVersion: scope.Version, ExpectedTaskVersion: task.Version, Action: action, Reason: "Owner " + action})
+				response := boundaryRequest(f.server.AdminHandler(), http.MethodPost, "/api/v1/scope-requests/"+scope.ID+"/resolve", f.owner, string(body))
+				if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &scope) != nil {
+					t.Fatalf("scope resolution %d %s", response.Code, response.Body.String())
+				}
+				snapshot, e := f.server.Service.Snapshot(ctx, owner)
+				if e != nil {
+					t.Fatal(e)
+				}
+				for _, q := range snapshot.Tasks {
+					if q.ID == task.ID {
+						task = q
+					}
+				}
+			}
+			resolve("deny")
+			if scope.State != "denied" || len(task.AllowedPaths) != 1 || task.DevelopmentNodeID != mainActor.NodeID {
+				t.Fatal("deny lost binding or old scope")
+			}
+			if a, e := claim(0, "waiting denial"); e != nil || a != nil {
+				t.Fatalf("denied task started %v", e)
+			}
+			resolve("approve")
+			if scope.State != "consumed" || len(task.AllowedPaths) != 2 {
+				t.Fatal("supplement failed")
+			}
+			wg = sync.WaitGroup{}
+			for i := range got {
+				wg.Add(1)
+				go func(i int) { defer wg.Done(); got[i], errs[i] = claim(i, "continuation") }(i)
+			}
+			wg.Wait()
+			if errs[0] != nil || errs[1] != nil || got[1] != nil || got[0] == nil || got[0].Run.Generation != original.Generation+1 || got[0].Run.NodeID != original.NodeID || got[0].Run.Base != original.Base || got[0].ScopeContinuation == nil || got[0].ScopeContinuation.ManifestSHA256 != preservation.ManifestSHA256 {
+				t.Fatalf("scope continuation identity lost %+v %+v", got, errs)
+			}
 			if _, e := f.server.Service.RevokeNode(ctx, owner, "revoke", mainActor.NodeID); e != nil {
 				t.Fatal(e)
 			}
@@ -351,10 +470,17 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 			if denied, e := claim(1, "after revoke"); e != nil || denied != nil {
 				t.Fatalf("revocation silently redirected work: %v", e)
 			}
-			snap, e := f.server.Service.Snapshot(ctx, owner)
-			if e != nil || len(snap.Runs) != 1 || len(snap.Tasks) != 3 || len(snap.WorkShares) != 3 {
+			snap, e = f.server.Service.Snapshot(ctx, owner)
+			if e != nil || len(snap.Runs) != 2 || len(snap.Tasks) != 3 || len(snap.WorkShares) != 3 {
 				t.Fatalf("duplicate run after revocation: %v", e)
 			}
 		})
 	}
+}
+
+type lifecycleTransportExecutor struct{ result domain.LeaderResult }
+
+func (e lifecycleTransportExecutor) Execute(_ context.Context, _, _ string, _ func(int) error) (app.PlanningOutcome, error) {
+	raw, _ := json.Marshal(e.result)
+	return app.PlanningOutcome{TreeStopped: true, Output: string(raw), ElapsedSeconds: 1}, nil
 }
