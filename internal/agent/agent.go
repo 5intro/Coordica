@@ -4,11 +4,13 @@ package agent
 
 import (
 	"context"
+	"coordica/internal/process"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -105,6 +107,17 @@ func (r *Registry) Execute(ctx context.Context, req Request, onEvent func(Event)
 	req.Executable, err = resolveExecutable(def, req.Executable)
 	if err != nil {
 		return Result{ExitCode: -1}, err
+	}
+	if runtime.GOOS == "windows" && def.Protocol == ProtocolCodex && req.Role == "leader" {
+		mode, err := validateWindowsLeaderSandbox()
+		if err != nil {
+			return Result{ExitCode: -1, TreeStopped: true}, err
+		}
+		if strings.HasPrefix(req.Prompt, "COORDICA_INITIALIZATION_V1\n") {
+			if err := probeWindowsLeaderSandbox(ctx, req, mode); err != nil {
+				return Result{ExitCode: -1, TreeStopped: !errors.Is(err, process.ErrTreeNotStopped)}, err
+			}
+		}
 	}
 	if err := r.validateExecutionOptions(ctx, def, req); err != nil {
 		return Result{ExitCode: -1}, err
@@ -237,6 +250,7 @@ func executionEnv(req Request) []string {
 	allowed := map[string]bool{
 		"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SYSTEMROOT": true, "WINDIR": true,
 		"TMPDIR": true, "TMP": true, "TEMP": true, "LANG": true, "LC_ALL": true,
+		"USERPROFILE": true, "APPDATA": true, "LOCALAPPDATA": true, "PROGRAMDATA": true, "COMSPEC": true, "PATHEXT": true,
 		"CODEX_HOME": true, "XDG_CONFIG_HOME": true, "OPENAI_API_KEY": true,
 		"ANTHROPIC_API_KEY": true, "ANTHROPIC_AUTH_TOKEN": true, "ANTHROPIC_BASE_URL": true,
 		"CLAUDE_CONFIG_DIR": true, "DSH_HOME": true, "DEEPSEEK_API_KEY": true,

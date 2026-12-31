@@ -3679,6 +3679,12 @@
         "operation_state": {
           "type": "string"
         },
+        "operation_timed_out": {
+          "type": "boolean"
+        },
+        "operation_timeout_seconds": {
+          "type": "integer"
+        },
         "operation_version": {
           "type": "integer"
         },
@@ -3834,6 +3840,9 @@
         "elapsed_seconds": {
           "type": "integer"
         },
+        "explicit_grant": {
+          "type": "boolean"
+        },
         "generation": {
           "type": "integer"
         },
@@ -3867,6 +3876,9 @@
         },
         "state": {
           "type": "string"
+        },
+        "timed_out": {
+          "type": "boolean"
         },
         "tree_stopped": {
           "type": "boolean"
@@ -3957,10 +3969,23 @@
             }
           ]
         },
+        "retry_operation_id": {
+          "type": "string"
+        },
         "source_requirement": {
           "anyOf": [
             {
               "$ref": "#/$defs/WorkReference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
             },
             {
               "type": "null"

@@ -45,6 +45,8 @@ func initialization(tx *store.Tx) (domain.Initialization, error) {
 		v.OperationGeneration = op.Generation
 		v.OperationVersion = op.Version
 		v.OperationState = op.State
+		v.OperationTimeoutSeconds = op.GrantSeconds
+		v.OperationTimedOut = op.TimedOut
 	}
 	return v, err
 }
@@ -191,6 +193,17 @@ func (s *Service) Initialization(ctx context.Context, a Actor) (domain.Initializ
 	return v, e
 }
 func (s *Service) RequestInitialization(ctx context.Context, a Actor, key string, req domain.InitializationRequest) (json.RawMessage, error) {
+	if req.TimeoutSeconds != nil || req.RetryOperationID != "" {
+		if err := owner(a); err != nil {
+			return nil, err
+		}
+		if req.TimeoutSeconds == nil || *req.TimeoutSeconds < 1 || *req.TimeoutSeconds > domain.MaxRunDurationSeconds {
+			return nil, domain.Fail("invalid_input", "分析时限必须是有效的正整数秒数")
+		}
+		if req.RetryOperationID != "" && (req.SourceRequirement != nil || req.Leader != nil) {
+			return nil, domain.Fail("invalid_input", "超时重试保留原输入与 Leader")
+		}
+	}
 	if req.Kind != "existing" && req.Kind != "new" {
 		return nil, domain.Fail("invalid_input", "kind must be existing or new")
 	}
@@ -281,6 +294,9 @@ func (s *Service) RequestInitialization(ctx context.Context, a Actor, key string
 		if e = initializationQuiet(tx); e != nil {
 			return nil, e
 		}
+		if req.RetryOperationID != "" {
+			return s.retryTimedOutInitialization(tx, a, v, current, req, sha)
+		}
 		if v.OperationID != "" {
 			var op domain.InitializationOperation
 			if e = tx.Get("initialization_operation", v.OperationID, &op); e != nil {
@@ -329,7 +345,7 @@ func (s *Service) RequestInitialization(ctx context.Context, a Actor, key string
 		if e = s.invalidateBaselineTasks(tx); e != nil {
 			return nil, e
 		}
-		return s.queueInitialization(tx, a, v)
+		return s.queueInitializationWithGrant(tx, a, v, req.TimeoutSeconds, nil)
 	})
 	return initializationResponse(a, raw, err)
 }
@@ -357,21 +373,33 @@ func (s *Service) invalidateBaselineTasks(tx *store.Tx) error {
 	}
 	return nil
 }
-func (s *Service) queueInitialization(tx *store.Tx, a Actor, v domain.Initialization) (any, error) {
+func (s *Service) queueInitializationWithGrant(tx *store.Tx, a Actor, v domain.Initialization, seconds *int64, pinned *domain.LeaderSelection) (any, error) {
 	settings, err := automation(tx)
 	if err != nil {
 		return nil, err
 	}
+	grant := settings.PlanningTimeoutSeconds
+	if seconds != nil {
+		grant = *seconds
+		if settings.EnforceTimeLimits && settings.PlanningBudgetSeconds > 0 && grant > settings.PlanningBudgetSeconds {
+			return nil, domain.Fail("invalid_input", "分析时限超过已启用的规划额度")
+		}
+	}
 	op := domain.InitializationOperation{
 		ID: ID("init_"), ActorID: a.ID, ActorRole: a.Role, Version: 1, InitializationVersion: v.Version, Generation: 1,
-		State: "queued", GrantSeconds: settings.PlanningTimeoutSeconds, MaxRetries: settings.PlanningMaxRetries,
+		State: "queued", GrantSeconds: grant, MaxRetries: settings.PlanningMaxRetries, ExplicitGrant: seconds != nil,
 	}
 	op.Leader = leaderChoice(settings)
-	v.Leader = leaderChoice(settings)
+	if pinned != nil {
+		op.Leader = pinned
+	}
+	v.Leader = op.Leader
 	v.OperationID = op.ID
 	v.OperationGeneration = op.Generation
 	v.OperationVersion = op.Version
 	v.OperationState = op.State
+	v.OperationTimeoutSeconds = op.GrantSeconds
+	v.OperationTimedOut = false
 	v.Status = "analyzing"
 	if e := tx.Put("initialization_operation", op.ID, op); e != nil {
 		return nil, e
@@ -441,7 +469,15 @@ func (s *Service) AnswerInitialization(ctx context.Context, a Actor, key string,
 		v.Version++
 		v.Digest = ""
 		v.Detail = ""
-		response, e := s.queueInitialization(tx, a, v)
+		var previous domain.InitializationOperation
+		if e = tx.Get("initialization_operation", v.OperationID, &previous); e != nil {
+			return nil, e
+		}
+		var seconds *int64
+		if previous.ExplicitGrant {
+			seconds = &previous.GrantSeconds
+		}
+		response, e := s.queueInitializationWithGrant(tx, a, v, seconds, nil)
 		if e != nil {
 			return nil, e
 		}

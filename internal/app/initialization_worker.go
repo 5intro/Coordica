@@ -30,6 +30,7 @@ type initializationReceipt struct {
 	Snapshot       gitops.AnalysisSnapshot `json:"snapshot"`
 	GitTreeUnknown bool                    `json:"git_tree_unknown"`
 	InputUnchanged bool                    `json:"input_unchanged"`
+	TimedOut       bool                    `json:"timed_out,omitempty"`
 }
 
 func (w *InitializationWorker) receipt(id string) string {
@@ -146,6 +147,13 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 	var source *domain.RequirementContext
 	if e == nil {
 		dir, e = os.MkdirTemp("", "coordica-initialization-")
+		if e == nil {
+			var expanded string
+			expanded, e = localfile.LongExistingPath(dir)
+			if e == nil {
+				dir = expanded
+			}
+		}
 	}
 	if e == nil {
 		e = callCtx.Err()
@@ -177,6 +185,7 @@ func (w *InitializationWorker) Tick(ctx context.Context) error {
 	if e == nil {
 		r.Outcome, e = executeInitializationLeader(callCtx, w, op, p, v, source, dir)
 	}
+	r.TimedOut = errors.Is(callCtx.Err(), context.DeadlineExceeded)
 	if e != nil {
 		r.Outcome.Error = planningErrorText(e)
 		if errors.Is(e, process.ErrTreeNotStopped) {
@@ -265,7 +274,8 @@ func (w *InitializationWorker) apply(ctx context.Context, r initializationReceip
 			v.CheckInputPaths = r.CheckInputs
 			result, err := decodeInitialization(r.Outcome.Output, v)
 			cancelled := op.State == "cancel_requested"
-			valid := initializationIssuer(tx, op) == nil && err == nil && r.Outcome.Error == "" && r.InputUnchanged && v.OperationID == op.ID && v.Version == r.Version && p.Paused && initializationPolicy(p) == v.PolicyDigest && s.Now().Before(op.Deadline) && op.State != "cancel_requested"
+			op.TimedOut = !cancelled && (r.TimedOut || !s.Now().Before(op.Deadline))
+			valid := initializationIssuer(tx, op) == nil && err == nil && r.Outcome.Error == "" && r.InputUnchanged && v.OperationID == op.ID && v.Version == r.Version && p.Paused && initializationPolicy(p) == v.PolicyDigest && !op.TimedOut && op.State != "cancel_requested"
 			_, sourceErr := boundInitializationRequirement(tx, v.SourceRequirement)
 			if sourceErr != nil && !errors.Is(sourceErr, errInitializationRequirement) {
 				return sourceErr
@@ -298,10 +308,15 @@ func (w *InitializationWorker) apply(ctx context.Context, r initializationReceip
 				v.Status = "draft"
 				v.Detail = "Leader 结果无效、超时、输入变化或已取消；未授予项目权限"
 				op.State = "failed"
+				if op.TimedOut {
+					v.Detail = "分析达到本轮时限，原执行已停止并结算。请调整时限后显式重试。"
+				} else if r.Outcome.FailureCode == "windows_sandbox_unverified" {
+					v.Detail = "Windows Codex 原生只读沙箱预检未通过。请核对 CLI 版本及已安装的原生沙箱配置，再重新分析。"
+				}
 				// Only a stopped transient model failure may retry, bounded to three
 				// attempts (900 seconds reserved maximum); malformed/replayed input
 				// or changed policy never auto-admits or blindly repeats questions.
-				if r.Outcome.Error != "" && r.InputUnchanged && !cancelled && initializationIssuer(tx, op) == nil && op.Attempt <= op.MaxRetries && initializationPolicy(p) == v.PolicyDigest && v.Version == r.Version {
+				if r.Outcome.Error != "" && r.InputUnchanged && !cancelled && !op.TimedOut && r.Outcome.FailureCode != "windows_sandbox_unverified" && initializationIssuer(tx, op) == nil && op.Attempt <= op.MaxRetries && initializationPolicy(p) == v.PolicyDigest && v.Version == r.Version {
 					op.State = "queued"
 					op.Generation++
 					op.Settled = false

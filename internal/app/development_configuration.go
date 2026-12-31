@@ -7,27 +7,14 @@ import (
 
 // Defaults select work, not a global product allowlist. A task still names its
 // authorized tool; each Run pins the receiving node's explicit model settings.
-func validateDevelopmentChoice(tx *store.Tx, settings domain.AutomationSettings) error {
-	legacy := domain.DefaultAutomationSettings()
-	if settings.DevelopmentTool == legacy.DevelopmentTool && settings.DevelopmentModel == legacy.DevelopmentModel {
-		return nil // Existing installations may configure controls before pairing.
-	}
-	nodes, err := store.List[domain.Node](tx, "node")
-	if err != nil {
+func validateDevelopmentChoice(_ *store.Tx, settings domain.AutomationSettings) error {
+	// Desired settings are allowed before pairing or discovery. They do not
+	// certify a capability, and taskExecution still requires an exact report
+	// before a claim. A missing model must never cause a silent substitution.
+	if err := domain.ValidateToolID(settings.DevelopmentTool); err != nil {
 		return err
 	}
-	for _, node := range nodes {
-		if node.Revoked {
-			continue
-		}
-		for _, cap := range node.Capabilities {
-			if cap.Tool == settings.DevelopmentTool && cap.Available && cap.Structured && cap.Cancel &&
-				domain.ValidateExecutionOptions(cap, settings.DevelopmentModel, "") == nil {
-				return nil
-			}
-		}
-	}
-	return domain.Fail("developer_unavailable", "selected development tool/model is not reported by a paired Runner")
+	return domain.ValidateModelOptions([]domain.ModelOption{{ID: settings.DevelopmentModel}})
 }
 
 func taskExecution(node domain.Node, tool string, settings domain.AutomationSettings) (string, string, bool) {

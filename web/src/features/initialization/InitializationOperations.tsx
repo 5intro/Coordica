@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { MAX_RUN_DURATION_SECONDS } from '../../api.generated';
 import type { AutomationSettings, Initialization, WorkReference } from '../../api.generated';
 import { ApiError } from '../../api/client';
 import { Feedback, Field } from '../../components/ui';
@@ -24,6 +25,10 @@ export function InitializationOperations({ project, current, client, action,
 }: PreparationState & PreparationControls & {
   sourceSelected?: boolean; sourceReference?: WorkReference; onClearSource?: () => void;
 }) {
+  const [timeoutInput, setTimeoutInput] = useState('');
+  const timeout = Number(timeoutInput);
+  const timeoutValid = Number.isSafeInteger(timeout) && timeout > 0 && timeout <= MAX_RUN_DURATION_SECONDS;
+  const retryTimedOut = current?.status === 'draft' && current?.operation_state === 'failed' && current?.operation_timed_out && !sourceSelected;
   const [choice, setChoice] = useState<{ kind: 'new' | 'existing' }>();
   const [existingSourceStamp, setExistingSourceStamp] = useState<string>();
   const kind = sourceSelected ? 'new' : choice?.kind ?? (current?.kind === 'new' ? 'new' : 'existing');
@@ -42,6 +47,7 @@ export function InitializationOperations({ project, current, client, action,
           expected_version: current?.version ?? 0, kind,
           ...(sourceReference && { source_requirement: sourceReference }),
           ...(selected && { leader: selected, leader_version: leader.configuration?.version }),
+          ...(timeoutInput && timeoutValid && { timeout_seconds: timeout }),
         });
       } catch (error) {
         if (sourceReference && error instanceof ApiError && error.code === 'existing_source_required') {
@@ -55,6 +61,13 @@ export function InitializationOperations({ project, current, client, action,
       if (selected) leader.accepted(selected);
       if (sourceReference) onClearSource?.();
     }
+  }
+  async function retryAnalysis() {
+    if (!current || !retryTimedOut || !timeoutValid) return;
+    await action.execute(() => client.write('/initialization/analyze', {
+      expected_version: current.version, kind: current.kind,
+      retry_operation_id: current.operation_id, timeout_seconds: timeout,
+    }), '原分析已结算；使用新时限重新分析，未授权开发任务。');
   }
   function openExistingSource() {
     setChoice({ kind: 'existing' });
@@ -86,7 +99,14 @@ export function InitializationOperations({ project, current, client, action,
       {current?.leader && <p className="muted">本轮 Leader：{current.leader.tool} · {leaderModelLabel(current.leader.model)}
         {current.leader.reasoning_effort ? ` · ${current.leader.reasoning_effort}` : ''}</p>}
       {!project.checks?.length && <p role="status">当前尚无有效检查：可以先访谈，确认项目约定前请配置真实检查。</p>}
+      {current?.operation_timeout_seconds ? <p className="muted">本轮实际时限：{current.operation_timeout_seconds} 秒</p> : null}
       {current?.detail && <p className="muted">{current.detail}</p>}
+      <Field label="本次分析时限（秒）" hint="留空使用系统默认；调整用于本次初始化及后续反馈，不修改全局设置。">
+        <input type="number" min={1} max={MAX_RUN_DURATION_SECONDS} step={1} value={timeoutInput}
+          disabled={action.busy || analyzing || unknown} onChange={event => setTimeoutInput(event.target.value)} />
+      </Field>
+      {retryTimedOut && <button type="button" className="primary" disabled={action.busy || !project.paused || !timeoutValid}
+        onClick={() => void retryAnalysis()}>调整时限并重新分析</button>}
       <details open={!current?.kind}>
         <summary>{current?.status === 'initialized' ? '重新分析项目' : '分析选项'}</summary>
         <Field label="项目输入类型" hint="已有仓库分析固定提交；新项目通过访谈补齐需求与架构。">
@@ -104,6 +124,7 @@ export function InitializationOperations({ project, current, client, action,
       </details>
       <button className="primary" disabled={action.busy || !project.paused || analyzing || unknown || needsExistingSource ||
         sourceSelected && (!sourceReference || !!current?.approved_version) ||
+        !!timeoutInput && !timeoutValid ||
         !!leader.draft && (!leader.valid || leader.loading || !leader.configuration)}
         onClick={() => void analyze()}>
         {sourceSelected ? '用这版需求开始访谈' : current?.status === 'initialized'

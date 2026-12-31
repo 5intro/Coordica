@@ -67,23 +67,40 @@ func TestRegisteredDevelopmentToolIsDerivedClaimedAndModelPinned(t *testing.T) {
 	}
 }
 
-func TestDevelopmentSelectionRejectsUnreportedModelsAndUnauthorizedChanges(t *testing.T) {
+func TestDevelopmentSelectionAcceptsDesiredModelButBlocksUnreportedExecution(t *testing.T) {
 	f := newServiceFixture(t)
 	ctx := context.Background()
 	cap := registeredDevelopmentCapability("studio-agent")
 	if err := f.s.ReportNodePresence(ctx, f.node, domain.ClaimRequest{Capabilities: []domain.Capability{cap}}); err != nil {
 		t.Fatal(err)
 	}
-	for _, model := range []string{"unreported", ""} {
+	settings := f.snapshot(t).Automation
+	settings.DevelopmentTool, settings.DevelopmentModel = cap.Tool, "unreported"
+	if _, err := f.s.ConfigureAutomation(ctx, f.owner, "save-desired", domain.AutomationRequest{
+		ExpectedVersion: settings.Version, Settings: settings,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := f.snapshot(t).Automation
+	if got.DevelopmentModel != "unreported" || got.Enabled != settings.Enabled {
+		t.Fatal("desired preference was not preserved", got)
+	}
+	if _, _, ok := taskExecution(domain.Node{Capabilities: []domain.Capability{cap}}, cap.Tool, got); ok {
+		t.Fatal("unreported preference must not dispatch")
+	}
+	if _, _, ok := taskExecution(domain.Node{}, cap.Tool, got); ok {
+		t.Fatal("no paired capabilities must not dispatch")
+	}
+	for _, model := range []string{"", "-invalid", "bad\nmodel", " bad"} {
 		settings := f.snapshot(t).Automation
 		settings.DevelopmentTool, settings.DevelopmentModel = cap.Tool, model
 		if _, err := f.s.ConfigureAutomation(ctx, f.owner, ID("invalid"), domain.AutomationRequest{
 			ExpectedVersion: settings.Version, Settings: settings,
 		}); err == nil {
-			t.Fatal("unreported development model accepted", model)
+			t.Fatal("invalid development model accepted", model)
 		}
 	}
-	settings := f.snapshot(t).Automation
+	settings = f.snapshot(t).Automation
 	settings.DevelopmentTool, settings.DevelopmentModel = cap.Tool, "provider/flash"
 	if _, err := f.s.ConfigureAutomation(ctx, f.node, "not-owner", domain.AutomationRequest{
 		ExpectedVersion: settings.Version, Settings: settings,

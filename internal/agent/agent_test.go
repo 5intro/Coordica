@@ -43,6 +43,17 @@ func TestMain(m *testing.M) {
 			fmt.Println(version)
 			os.Exit(0)
 		}
+		if os.Args[1] == "--config" && slices.Contains(os.Args, "sandbox") {
+			if !slices.Contains(os.Args, ":read-only") || !slices.Contains(os.Args, "--include-managed-config") {
+				os.Exit(2)
+			}
+			raw, err := os.ReadFile(os.Args[len(os.Args)-1])
+			if err != nil {
+				os.Exit(2)
+			}
+			fmt.Print(string(raw))
+			os.Exit(0)
+		}
 		if os.Args[1] == "--ask-for-approval" {
 			prompt, _ := io.ReadAll(os.Stdin)
 			fakeCodex(string(prompt))
