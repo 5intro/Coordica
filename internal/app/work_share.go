@@ -116,6 +116,9 @@ func (s *Service) BindWorkShare(ctx context.Context, a Actor, key, id string, in
 		}
 		old := sh.NodeID
 		sh.NodeID = in.NodeID
+		// The pending suggestion must not preselect the next handoff.
+		// The original Leader choice remains in work_share.proposed.
+		sh.ProposedNodeID = ""
 		sh.Confirmed = true
 		sh.Version++
 		sh.UpdatedAt = s.Now()

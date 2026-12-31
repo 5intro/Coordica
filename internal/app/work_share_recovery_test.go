@@ -47,6 +47,39 @@ func TestWorkShareLeaderTitleCannotSelectConfirmedPrincipal(t *testing.T) {
 	}
 }
 
+func TestWorkShareOwnerDecisionRetiresPendingNodeSuggestion(t *testing.T) {
+	ctx := t.Context()
+	f, d, result := planningFixture(t, true)
+	other := f.recoveryNode(t, "Node", 1)
+	result.Tasks[0].WorkShareTitle = "客户端"
+	result.Tasks[0].ProposedNodeID = f.node.NodeID
+	scheduleTest(t, f, d, "plan")
+	worker := &PlanningWorker{Service: f.s, Executor: resultExecutor(result)}
+	if err := worker.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	share := f.snapshot(t).WorkShares[0]
+	if share.Confirmed || share.ProposedNodeID != f.node.NodeID {
+		t.Fatal("missing pending Leader suggestion")
+	}
+	for _, id := range []string{other.NodeID, ""} {
+		raw, err := f.s.BindWorkShare(ctx, f.owner, "choose-"+id, share.ID, domain.WorkShareBindRequest{
+			ExpectedVersion: share.Version, NodeID: id, Reason: "Owner decision",
+		})
+		share = decodeTest[domain.WorkShare](t, raw, err)
+		got := f.snapshot(t).WorkShares[0]
+		if !got.Confirmed || got.NodeID != id || got.ProposedNodeID != "" || share.ProposedNodeID != "" {
+			t.Fatal("stale suggestion can preselect a different node after Owner confirmation")
+		}
+	}
+	for _, event := range f.snapshot(t).Events {
+		if event.Kind == "work_share.proposed" && event.ObjectID == share.ID && event.Detail == f.node.NodeID {
+			return
+		}
+	}
+	t.Fatal("lost original proposal audit evidence")
+}
+
 func TestWorkShareCancelledMemberStillRequiresStopBeforeTransfer(t *testing.T) {
 	ctx := t.Context()
 	f := newServiceFixture(t)
