@@ -44,16 +44,10 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 		if os.Args[1] == "--config" && slices.Contains(os.Args, "sandbox") {
-			if !slices.Contains(os.Args, ":read-only") || !slices.Contains(os.Args, "--include-managed-config") {
-				os.Exit(2)
-			}
-			raw, err := os.ReadFile(os.Args[len(os.Args)-1])
-			if err != nil {
-				os.Exit(2)
-			}
-			fmt.Print(string(raw))
+			fakeWindowsSandboxProbe()
 			os.Exit(0)
 		}
+
 		if os.Args[1] == "--ask-for-approval" {
 			prompt, _ := io.ReadAll(os.Stdin)
 			fakeCodex(string(prompt))
@@ -90,6 +84,9 @@ func recordForbiddenFixtureAction(action string) {
 	}
 }
 func printJSON(v any) { data, _ := json.Marshal(v); fmt.Println(string(data)) }
+
+const windowsLeaderFixturePrompt = "COORDICA_INITIALIZATION_V1\nWINDOWS_LEADER_FIXTURE_ARGS"
+
 func fakeCodex(scenario string) {
 	printJSON(map[string]any{"type": "thread.started", "thread_id": "codex-session"})
 	if scenario == "cancel" {
@@ -103,6 +100,30 @@ func fakeCodex(scenario string) {
 	if scenario == "incomplete" {
 		return
 	}
+	diagnostic := "approval request failed: fixture private detail http://only-test-proxy.invalid:3012"
+	switch scenario {
+	case "approval-denied":
+		// Explicit Codex error event. Even with process and turn success
+		// recorded afterwards, the actual denial is not a successful Run.
+		printJSON(map[string]any{"type": "error", "message": diagnostic})
+	case "approval-failed-tool", "approval-nonzero-tool", "approval-quoted-output":
+		status, exitCode := "completed", 0
+		if scenario == "approval-failed-tool" {
+			status = "failed"
+		} else if scenario == "approval-nonzero-tool" {
+			exitCode = 1
+		}
+		printJSON(map[string]any{"type": "item.completed", "item": map[string]any{
+			"type": "command_execution", "status": status, "exit_code": exitCode,
+			"aggregated_output": diagnostic,
+		}})
+	case "approval-quoted-stderr", "approval-stderr-failed":
+		fmt.Fprintln(os.Stderr, diagnostic)
+		if scenario == "approval-stderr-failed" {
+			printJSON(map[string]string{"type": "turn.failed"})
+			return
+		}
+	}
 	if scenario == "failed" {
 		printJSON(map[string]string{"type": "turn.failed"})
 		return
@@ -114,6 +135,9 @@ func fakeCodex(scenario string) {
 		}
 	}
 	text := "done"
+	if scenario == "approval-quoted-prose" {
+		text = diagnostic
+	}
 	if scenario == "schema args" {
 		index := slices.Index(os.Args, "--output-schema")
 		if index < 0 || index+1 == len(os.Args) {
@@ -124,7 +148,7 @@ func fakeCodex(scenario string) {
 			return
 		}
 	}
-	if scenario == "args" || scenario == "schema args" {
+	if scenario == "args" || scenario == "schema args" || scenario == windowsLeaderFixturePrompt {
 		raw, _ := json.Marshal(os.Args[1:])
 		text = string(raw)
 	}

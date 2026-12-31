@@ -4,7 +4,6 @@ package agent
 
 import (
 	"context"
-	"coordica/internal/process"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +21,8 @@ type Request struct {
 	OutputSchemaPath                                       string
 	outputSchema                                           string
 	AllowedTools                                           []string
+	nativeSandboxMode                                      string
+	nativeLaunchEnv                                        []string
 }
 type Event struct {
 	Type string          `json:"type"`
@@ -108,15 +109,23 @@ func (r *Registry) Execute(ctx context.Context, req Request, onEvent func(Event)
 	if err != nil {
 		return Result{ExitCode: -1}, err
 	}
-	if runtime.GOOS == "windows" && def.Protocol == ProtocolCodex && req.Role == "leader" {
+	if runtime.GOOS == "windows" && def.Protocol == ProtocolCodex {
 		mode, err := validateWindowsLeaderSandbox()
 		if err != nil {
-			return Result{ExitCode: -1, TreeStopped: true}, err
+			report := preflightFailure("windows_sandbox_config", true)
+			return Result{ExitCode: -1, TreeStopped: true}, report.executionError()
 		}
-		if strings.HasPrefix(req.Prompt, "COORDICA_INITIALIZATION_V1\n") {
-			if err := probeWindowsLeaderSandbox(ctx, req, mode); err != nil {
-				return Result{ExitCode: -1, TreeStopped: !errors.Is(err, process.ErrTreeNotStopped)}, err
-			}
+		// The actual execution and probe share one captured process environment
+		// and one explicitly selected native sandbox, not separate defaults.
+		req.nativeSandboxMode = mode
+		req.nativeLaunchEnv = executionEnv(req)
+		if !nativeCodexLaunchContract(def, req) {
+			report := preflightFailure("windows_sandbox_config", true)
+			return Result{ExitCode: -1, TreeStopped: true}, report.executionError()
+		}
+		report := probeWindowsExecutionSandbox(ctx, req, mode)
+		if !report.Ready {
+			return Result{ExitCode: -1, TreeStopped: report.TreeStopped}, report.executionError()
 		}
 	}
 	if err := r.validateExecutionOptions(ctx, def, req); err != nil {
@@ -169,7 +178,8 @@ func knownSecrets() []string {
 	for _, entry := range os.Environ() {
 		key, value, ok := strings.Cut(entry, "=")
 		key = strings.ToUpper(key)
-		if ok && value != "" && (strings.HasSuffix(key, "_TOKEN") || strings.HasSuffix(key, "_API_KEY") || key == "COORDICA_GIT_AUTHORIZATION") {
+		if ok && value != "" && (strings.HasSuffix(key, "_TOKEN") || strings.HasSuffix(key, "_API_KEY") || key == "COORDICA_GIT_AUTHORIZATION" ||
+			key == "HTTP_PROXY" || key == "HTTPS_PROXY" || key == "ALL_PROXY" || key == "NO_PROXY" && value != "*") {
 			values = append(values, value)
 		}
 	}
@@ -244,6 +254,9 @@ func rpcError(raw json.RawMessage) error { return fmt.Errorf("ACP request failed
 // and official model authentication.
 // Arbitrarily named owner/publication tokens are not forwarded to planning.
 func executionEnv(req Request) []string {
+	if req.nativeLaunchEnv != nil {
+		return append([]string(nil), req.nativeLaunchEnv...)
+	}
 	if req.Role != "leader" {
 		return developmentEnv()
 	}

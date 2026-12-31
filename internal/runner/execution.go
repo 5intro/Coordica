@@ -38,7 +38,10 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		completion.ElapsedSeconds = int64(time.Since(record.StartedAt) / time.Second)
 		if err != nil {
 			completion.Detail = shortDetail(err)
-			if strings.TrimSpace(outputText) != "" {
+			localFailure := agent.ExecutionFailureDetail(err, completion.Quiescent)
+			if localFailure != "" {
+				completion.Detail = localFailure
+			} else if strings.TrimSpace(outputText) != "" {
 				text, cut := boundedText(r.safeText(outputText), 2048)
 				completion.Detail += "; agent output: " + text
 				if cut {
@@ -259,10 +262,13 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		err = errors.Join(err, persistErr)
 	}
 	if err != nil {
-		if assignment.Run.Kind == "implement" && ctx.Err() == nil && errors.Is(err, agent.ErrDSHPromptRejected) {
+		if agent.ExecutionFailureCode(err) != "" {
+			// Local environment failures need an explicit Owner decision, not
+			// blind repair/another review on the same broken sandbox.
 			completion.Status = domain.CompletionTerminalFailure
-		}
-		if assignment.Run.Kind == "review" && persistErr == nil && errors.Is(err, agent.ErrProtocol) {
+		} else if assignment.Run.Kind == "implement" && ctx.Err() == nil && errors.Is(err, agent.ErrDSHPromptRejected) {
+			completion.Status = domain.CompletionTerminalFailure
+		} else if assignment.Run.Kind == "review" && persistErr == nil && errors.Is(err, agent.ErrProtocol) {
 			err = r.reviewProtocolFailure(ctx, record.WorkDir, base, result, &completion, err)
 		}
 		finish(err)
