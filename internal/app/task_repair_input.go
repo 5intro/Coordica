@@ -101,3 +101,18 @@ func repairInputForClaim(s *Service, tx *store.Tx, actor Actor, task *domain.Tas
 	}
 	return nil, true, nil
 }
+
+// A new routing authorization would otherwise make implementationRepairCandidate
+// exclude the currently selected immutable repair input. Until a versioned
+// handoff can carry that exact source and evidence, do not silently start
+// from main or discard its consumed repair allowance.
+func requireNoFixedRepairHandoff(tx *store.Tx, task domain.Task, project domain.Project) error {
+	candidate, err := implementationRepairCandidate(tx, task, project)
+	if err != nil {
+		return err
+	}
+	if candidate != nil {
+		return domain.Fail("conflict", "任务仍需使用固定修复候选；请由原主机继续修复，当前版本不支持跨授权移交该成果")
+	}
+	return nil
+}

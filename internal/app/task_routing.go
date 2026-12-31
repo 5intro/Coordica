@@ -107,6 +107,12 @@ func (s *Service) BindTaskRouting(ctx context.Context, a Actor, key, id string, 
 		if err != nil {
 			return nil, err
 		}
+		// Routing changes create a new authorization version. A pending repair
+		// relies on the old, immutable rejected candidate authority even when
+		// queueRepair has already cleared CurrentCandidateID.
+		if err = requireNoFixedRepairHandoff(tx, t, p); err != nil {
+			return nil, err
+		}
 		if err = validTaskRouting(tx, p, t); err != nil {
 			return nil, err
 		}

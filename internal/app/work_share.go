@@ -49,7 +49,14 @@ func shareTaskMutable(tx *store.Tx, t domain.Task) error {
 	if domain.TaskFinished(t) || t.CurrentRunID != "" || t.CurrentCandidateID != "" || t.CodexPilotNodeID != "" || t.ScopeContinuation != nil || t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" {
 		return domain.Fail("conflict", "任务必须无当前执行或候选，且未结束")
 	}
-	return requireShareStop(tx, t)
+	if err := requireShareStop(tx, t); err != nil {
+		return err
+	}
+	project, err := getProject(tx)
+	if err != nil {
+		return err
+	}
+	return requireNoFixedRepairHandoff(tx, t, project)
 }
 
 func requireShareStop(tx *store.Tx, t domain.Task) error {
