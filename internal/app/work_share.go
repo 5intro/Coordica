@@ -49,6 +49,10 @@ func shareTaskMutable(tx *store.Tx, t domain.Task) error {
 	if domain.TaskFinished(t) || t.CurrentRunID != "" || t.CurrentCandidateID != "" || t.CodexPilotNodeID != "" {
 		return domain.Fail("conflict", "任务必须无当前执行或候选，且未结束")
 	}
+	return requireShareStop(tx, t)
+}
+
+func requireShareStop(tx *store.Tx, t domain.Task) error {
 	var delivery nodeDeliveryBinding
 	if err := tx.Get("node_delivery", t.ID, &delivery); err == nil {
 		if delivery.Phase != "merged" {
@@ -85,7 +89,18 @@ func (s *Service) BindWorkShare(ctx context.Context, a Actor, key, id string, in
 		}
 		if sh.NodeID != in.NodeID || !sh.Confirmed {
 			for _, t := range tasks {
-				if t.WorkShareID != id || domain.TaskFinished(t) {
+				if t.WorkShareID != id {
+					continue
+				}
+				// Cancellation marks the task finished before the Run stops.
+				// Keep its history immutable but still fence the share handoff.
+				if t.State == "cancelled" {
+					if err = requireShareStop(tx, t); err != nil {
+						return nil, err
+					}
+					continue
+				}
+				if domain.TaskFinished(t) {
 					continue
 				}
 				if err = shareTaskMutable(tx, t); err != nil {
@@ -282,6 +297,9 @@ func (s *Service) proposeWorkShare(tx *store.Tx, t *domain.Task, q domain.TaskPr
 	if t.WorkShareID != "" || len([]rune(title)) > 160 {
 		return domain.Fail("invalid_input", "工作份额建议不明确")
 	}
+	if err := validShareNode(tx, q.ProposedNodeID); err != nil {
+		return err
+	}
 	shares, err := store.List[domain.WorkShare](tx, "work_share")
 	if err != nil {
 		return err
@@ -290,15 +308,12 @@ func (s *Service) proposeWorkShare(tx *store.Tx, t *domain.Task, q domain.TaskPr
 		if sh.Title != title {
 			continue
 		}
-		if t.WorkShareID != "" || q.ProposedNodeID != sh.ProposedNodeID {
+		if sh.Confirmed || t.WorkShareID != "" || q.ProposedNodeID != sh.ProposedNodeID {
 			return domain.Fail("conflict", "同名工作份额或建议节点不同，请使用明确 ID")
 		}
 		t.WorkShareID = sh.ID
 	}
 	if t.WorkShareID == "" {
-		if err = validShareNode(tx, q.ProposedNodeID); err != nil {
-			return err
-		}
 		sh := domain.WorkShare{ID: ID("share_"), Version: 1, Title: title, ProposedNodeID: q.ProposedNodeID, CreatedAt: s.Now(), UpdatedAt: s.Now()}
 		if err = tx.Put("work_share", sh.ID, sh); err != nil {
 			return err

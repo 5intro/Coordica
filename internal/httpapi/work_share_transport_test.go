@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -112,7 +113,20 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				t.Fatalf("bad waiting state %v %+v", e, before.Tasks)
 			}
 			f.server.Integration.Git = git
-			direct := httptest.NewTLSServer(f.server.RunnerHandler())
+			// Lose the selected Runner's first response only after the real
+			// handler committed it. The peer still receives its normal reply.
+			handler := f.server.RunnerHandler()
+			loseReply := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/v1/runner/claim" && r.Header.Get("Authorization") == "Bearer "+f.node.Token {
+					rec := httptest.NewRecorder()
+					handler.ServeHTTP(rec, r)
+					w.WriteHeader(rec.Code)
+					_, _ = w.Write([]byte("{"))
+					return
+				}
+				handler.ServeHTTP(w, r)
+			})
+			direct := httptest.NewTLSServer(loseReply)
 			t.Cleanup(direct.Close)
 			clients := []*http.Client{direct.Client(), direct.Client()}
 			origin := direct.URL
@@ -177,7 +191,7 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 						done <- relay.ServeCenter(centerCtx, center, &tls.Config{ServerName: endpoint.Hostname(), Certificates: []tls.Certificate{cert}}, handler)
 					}()
 				}
-				startCenter(f.server.RunnerHandler())
+				startCenter(loseReply)
 				t.Cleanup(func() {
 					stopCenter()
 					cancel()
@@ -230,33 +244,40 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				}
 			}
 			waitReady()
-			claim := func(i int, key string) (*domain.Assignment, error) {
+			post := func(i int, key, route string, out any) error {
 				token := f.node.Token
 				if i == 1 {
 					token = other.Token
 				}
 				body, _ := json.Marshal(domain.ClaimRequest{ProgressVersion: domain.ProgressVersion, AssignmentContextVersion: domain.AssignmentContextVersion, Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true, Review: true}}})
-				req, e := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/api/v1/runner/claim", strings.NewReader(string(body)))
+				req, e := http.NewRequestWithContext(ctx, http.MethodPost, origin+"/api/v1/runner/"+route, strings.NewReader(string(body)))
 				if e != nil {
-					return nil, e
+					return e
 				}
 				req.Header.Set("Authorization", "Bearer "+token)
 				req.Header.Set("Idempotency-Key", key)
 				req.Header.Set("Content-Type", "application/json")
 				res, e := clients[i].Do(req)
 				if e != nil {
-					return nil, e
+					return e
 				}
 				defer res.Body.Close()
 				data, e := io.ReadAll(res.Body)
 				if e != nil {
-					return nil, e
+					return e
 				}
 				if res.StatusCode != 200 {
-					return nil, domain.Fail("fixture", string(data))
+					var problem domain.Problem
+					if err := json.Unmarshal(data, &problem); err != nil {
+						return err
+					}
+					return domain.Fail(problem.Code, problem.Message)
 				}
+				return json.Unmarshal(data, out)
+			}
+			claim := func(i int, key string) (*domain.Assignment, error) {
 				var a *domain.Assignment
-				e = json.Unmarshal(data, &a)
+				e := post(i, key, "claim", &a)
 				return a, e
 			}
 			var got [2]*domain.Assignment
@@ -267,11 +288,15 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				go func(i int) { defer wg.Done(); got[i], errs[i] = claim(i, "initial") }(i)
 			}
 			wg.Wait()
-			if errs[0] != nil || errs[1] != nil || got[0] == nil || got[1] != nil || got[0].Run.NodeID != mainActor.NodeID || got[0].Task.ID != task.ID {
+			var truncated *json.SyntaxError
+			if !errors.As(errs[0], &truncated) || errs[1] != nil || got[0] != nil || got[1] != nil {
 				t.Fatalf("wrong claims %v %v", got, errs)
 			}
-			// Both nodes have returned their actual claim responses. Restart
-			// the Center transport/database without replaying a new claim.
+			committed, e := f.server.Service.Snapshot(ctx, owner)
+			if e != nil || len(committed.Runs) != 1 || committed.Runs[0].NodeID != mainActor.NodeID || committed.Runs[0].TaskID != task.ID {
+				t.Fatalf("missing original directed claim: %v", e)
+			}
+			// Restart before the Runner has received a usable assignment.
 			stopCenter()
 			offlineCtx, offlineCancel := context.WithTimeout(ctx, 400*time.Millisecond)
 			probe, e := http.NewRequestWithContext(offlineCtx, http.MethodGet, origin+"/api/v1/runner/state", nil)
@@ -286,6 +311,9 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				t.Fatal("Center transport still returned response while stopped")
 			}
 			dir := f.server.Service.Dir
+			if err := f.server.Service.DB.Close(); err != nil {
+				t.Fatal(err)
+			}
 			db, e := store.Open(filepath.Join(dir, "coordica.db"))
 			if e != nil {
 				t.Fatal(e)
@@ -296,7 +324,19 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 			f.server = &Server{Service: newService, Integration: &app.Integrator{Service: newService, Git: git}, UI: f.server.UI}
 			startCenter(f.server.RunnerHandler())
 			waitReady()
-			if again, e := claim(0, "initial"); e != nil || again == nil || again.Run.ID != got[0].Run.ID {
+			// A shutdown request can seal only the peer's empty receipt, even
+			// though both nodes have the same name and used the same key.
+			var receipt domain.ClaimRetirement
+			var conflict *domain.Error
+			if err := post(0, "initial", "claim-retire", &receipt); !errors.As(err, &conflict) || conflict.Code != "conflict" {
+				t.Fatalf("shutdown did not protect the original assignment: %v", err)
+			}
+			if err := post(1, "initial", "claim-retire", &receipt); err != nil || receipt.Key != "initial" || receipt.State != "sealed_no_assignment" {
+				t.Fatalf("empty claim was not sealed: %v", err)
+			}
+			original := committed.Runs[0]
+			if again, e := claim(0, "initial"); e != nil || again == nil || again.Run.ID != original.ID ||
+				again.Run.NodeID != mainActor.NodeID || again.Task.ID != task.ID || again.Run.Generation != original.Generation {
 				t.Fatalf("receipt replay changed: %v", e)
 			}
 			if denied, e := claim(1, app.ID("fresh")); e != nil || denied != nil {
