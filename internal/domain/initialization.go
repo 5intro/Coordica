@@ -53,35 +53,39 @@ type InitializationRequirementSource struct {
 	ScopeDigest     string `json:"scope_digest"`
 }
 type Initialization struct {
-	CheckInputPaths     []string                 `json:"check_input_paths,omitempty"`
-	Leader              *LeaderSelection         `json:"leader,omitempty"`
-	Version             int64                    `json:"version"`
-	Status              string                   `json:"status"`
-	Kind                string                   `json:"kind"`
-	SourceSHA           string                   `json:"source_sha"`
-	PolicyDigest        string                   `json:"policy_digest"`
-	AvailablePaths      []string                 `json:"available_paths"`
-	CoveredPaths        []string                 `json:"covered_paths"`
-	Omissions           []string                 `json:"omissions"`
-	Result              *InitializationResult    `json:"result"`
-	Feedback            []InitializationFeedback `json:"feedback"`
-	Digest              string                   `json:"digest"`
-	ApprovedVersion     int64                    `json:"approved_version"`
-	ApprovedDigest      string                   `json:"approved_digest"`
-	ApprovedBaseline    *Baseline                `json:"approved_baseline"`
-	OperationID         string                   `json:"operation_id"`
-	OperationGeneration int64                    `json:"operation_generation"`
-	OperationVersion    int64                    `json:"operation_version"`
-	OperationState      string                   `json:"operation_state"`
-	Detail              string                   `json:"detail"`
+	CheckInputPaths         []string                 `json:"check_input_paths,omitempty"`
+	Leader                  *LeaderSelection         `json:"leader,omitempty"`
+	Version                 int64                    `json:"version"`
+	Status                  string                   `json:"status"`
+	Kind                    string                   `json:"kind"`
+	SourceSHA               string                   `json:"source_sha"`
+	PolicyDigest            string                   `json:"policy_digest"`
+	AvailablePaths          []string                 `json:"available_paths"`
+	CoveredPaths            []string                 `json:"covered_paths"`
+	Omissions               []string                 `json:"omissions"`
+	Result                  *InitializationResult    `json:"result"`
+	Feedback                []InitializationFeedback `json:"feedback"`
+	Digest                  string                   `json:"digest"`
+	ApprovedVersion         int64                    `json:"approved_version"`
+	ApprovedDigest          string                   `json:"approved_digest"`
+	ApprovedBaseline        *Baseline                `json:"approved_baseline"`
+	OperationID             string                   `json:"operation_id"`
+	OperationGeneration     int64                    `json:"operation_generation"`
+	OperationVersion        int64                    `json:"operation_version"`
+	OperationState          string                   `json:"operation_state"`
+	OperationTimeoutSeconds int64                    `json:"operation_timeout_seconds,omitempty"`
+	OperationTimedOut       bool                     `json:"operation_timed_out,omitempty"`
+	Detail                  string                   `json:"detail"`
 
 	SourceRequirement *InitializationRequirementSource `json:"source_requirement,omitempty"`
 }
 type InitializationRequest struct {
-	ExpectedVersion int64            `json:"expected_version"`
-	Kind            string           `json:"kind"`
-	Leader          *LeaderSelection `json:"leader,omitempty"`
-	LeaderVersion   *int64           `json:"leader_version,omitempty"`
+	ExpectedVersion  int64            `json:"expected_version"`
+	Kind             string           `json:"kind"`
+	Leader           *LeaderSelection `json:"leader,omitempty"`
+	LeaderVersion    *int64           `json:"leader_version,omitempty"`
+	TimeoutSeconds   *int64           `json:"timeout_seconds,omitempty"`
+	RetryOperationID string           `json:"retry_operation_id,omitempty"`
 
 	SourceRequirement *WorkReference `json:"source_requirement,omitempty"`
 }
@@ -117,6 +121,8 @@ type InitializationOperation struct {
 	ElapsedSeconds        int64            `json:"elapsed_seconds"`
 	TreeStopped           bool             `json:"tree_stopped"`
 	Settled               bool             `json:"settled"`
+	TimedOut              bool             `json:"timed_out,omitempty"`
+	ExplicitGrant         bool             `json:"explicit_grant,omitempty"`
 }
 
 type ProjectPolicyRequest struct {

@@ -113,7 +113,11 @@ func (e *AgentPlanningExecutor) ExecuteSelected(ctx context.Context, selection d
 			Text: "结构化结果已返回，等待中心核对"})
 	}
 	stopped := r.TreeStopped || !processStarted && !errors.Is(err, process.ErrTreeNotStopped)
-	return app.PlanningOutcome{Output: r.OutputText, SessionID: r.SessionID, TreeStopped: stopped,
+	failure := ""
+	if errors.Is(err, agent.ErrWindowsLeaderSandbox) {
+		failure = "windows_sandbox_unverified"
+	}
+	return app.PlanningOutcome{FailureCode: failure, Output: r.OutputText, SessionID: r.SessionID, TreeStopped: stopped,
 		ElapsedSeconds: int64(time.Since(started)/time.Second) + 1, Error: planningError(err)}, err
 }
 

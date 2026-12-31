@@ -36,6 +36,8 @@ export interface InitializationOperation {
   elapsed_seconds: number;
   tree_stopped: boolean;
   settled: boolean;
+  timed_out?: boolean;
+  explicit_grant?: boolean;
 }
 export interface UserServiceStatus {
   name: string;
@@ -148,6 +150,8 @@ export interface Initialization {
   operation_generation: number;
   operation_version: number;
   operation_state: string;
+  operation_timeout_seconds?: number;
+  operation_timed_out?: boolean;
   detail: string;
   source_requirement?: InitializationRequirementSource | null;
 }
@@ -156,6 +160,8 @@ export interface InitializationRequest {
   kind: string;
   leader?: LeaderSelection | null;
   leader_version?: number | null;
+  timeout_seconds?: number | null;
+  retry_operation_id?: string;
   source_requirement?: WorkReference | null;
 }
 export interface InitializationAnswer {

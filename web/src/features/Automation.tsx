@@ -5,7 +5,7 @@ import type { AutomationRequest, AutomationSettings, Node } from '../api.generat
 import { ApiClient } from '../api/client';
 import { Feedback, Field, SectionTitle } from '../components/ui';
 import { useAction } from '../hooks/useAction';
-import { DevelopmentDefaults, developmentCapabilities } from './DevelopmentDefaults';
+import { DevelopmentDefaults } from './DevelopmentDefaults';
 import { leaderModelLabel } from './initialization/leaderLabels';
 
 export function Automation({ settings, nodes = [], client, refresh }: {
@@ -37,10 +37,10 @@ export function Automation({ settings, nodes = [], client, refresh }: {
       setError(`规划超时必须为 1–${MAX_RUN_DURATION_SECONDS} 秒的整数；进度检查间隔必须为 1–86400 秒的整数；可选累计额度必须为 0– ${MAX_TASK_BUDGET_SECONDS} 秒的整数；重试次数必须为 0–2 的整数。`);
       return;
     }
-    if (changedDeveloper && !developmentCapabilities(nodes).some((cap) => cap.tool === draft.development_tool &&
-      cap.models?.some((model) => model.id === draft.development_model))) {
-      setError('所选开发工具或模型已不在主机能力报告中，请刷新后核对。');
-      return;
+    if (!/^[a-z][a-z0-9_-]{0,63}$/.test(draft.development_tool) ||
+      !draft.development_model || draft.development_model.length > 128 ||
+      draft.development_model !== draft.development_model.trim() || /^-|[\x00-\x1f\x7f]/.test(draft.development_model)) {
+      setError('请输入有效的工具与模型标识。'); return;
     }
     setError('');
     void action.execute(() => client.write('/system/automation', {

@@ -526,6 +526,8 @@ Coordica 不会修改仓库规则或跳过额外审批。暂停项目时只核�
 - 首次探测失败且能证明新进程退出时，恢复原始数据和程序再启动旧版本，保存失败新版数据；无法证明安全停机/回退成功时保留所有证据并停止自动替换。.update.pending 标记表示过程可能未完成，禁止盲目重启。该试点依赖可信单账号本机和专用安装/数据目录，不是任意服务的通用自升级，不保证防止另一旧程序或其他用户并行写入。Windows/macOS 真实升级及公开发布渠道仍待独立验收。
 
 
+**真实使用回归验收：** [2026-12-31 P1 验收](examples/acceptance/P1-2026-12-31.md) · [P1/P2 签名更新试点首次配置](examples/acceptance/UPDATE-CHANNEL.md)。
+
 **维护者签名发布（首次需单独启用）**
 
 构建与发布仍然是两步。维护者可从同一干净提交分别构建三个受支持平台的 Coordica 原始二进制，放入独立只含制品的目录，名称分别为 coordica-update-linux-amd64、coordica-update-darwin-arm64、coordica-update-windows-amd64.exe。使用独立的 ./cmd/coordica-release-manifest 命令：keygen --out <仓库外私有种子文件> 只在本机生成并保留 Ed25519 私钥，控制台只显示公钥；sign --artifacts <制品目录> --seed-file <私有种子文件> --tag <准确发布标签> --commit <完整源码提交SHA> 复核三个制品的干净构建身份及哈希，生成 coordica-update-v1.json，不会上传或覆盖旧签名。种子永远不放入 Git、聊天、发行制品或日志。公钥通过可信渠道配置到参与更新的机器。正式发布仍由维护者明确执行，GitHub Release 的标签及发布附件必须与签名清单一致，同时保留许可与第三方声明。未建立真实签名发布前，本功能不会假装发现可安装的新版本。

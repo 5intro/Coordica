@@ -42,6 +42,7 @@ type PlanningOutcome struct {
 	TreeStopped          bool      `json:"tree_stopped"`
 	ElapsedSeconds       int64     `json:"elapsed_seconds"`
 	Error                string    `json:"error"`
+	FailureCode          string    `json:"failure_code,omitempty"`
 }
 type PlanningWorker struct {
 	Service          *Service
