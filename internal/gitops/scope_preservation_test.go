@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestScopePreviewFixedPathsNewLiteralSharedAndDependencies(t *testing.T) {
@@ -136,5 +137,41 @@ func TestScopeCaptureStagedAdditionMissingFromWorktree(t *testing.T) {
 	}
 	if cap.OmittedCount != 1 || len(cap.Changes) != 0 {
 		t.Fatalf("staged-only addition missing from worktree must make capture partial: %+v", cap)
+	}
+}
+
+func TestScopeCaptureDetectsTrackedProtectedDriftWithoutCopyingBytes(t *testing.T) {
+	g := gitClient(t)
+	repo, _ := newRepo(t, g)
+	const name = "deploy/start"
+	writeFile(t, repo, name, "original")
+	base := commit(t, g, repo, "tracked deployment")
+	writeFile(t, repo, "src/main.txt", "expected")
+	check := func(wantOmitted int) {
+		t.Helper()
+		c, err := g.CaptureScopeChanges(context.Background(), repo, base, []string{"src/**"}, []string{"deploy/**"})
+		if err != nil || len(c.Changes) != 1 || c.Changes[0].Path != "src/main.txt" || string(c.Changes[0].Data) != "expected" {
+			t.Fatal("protected bytes copied or authorized bytes missing", err)
+		}
+		if c.OmittedCount != wantOmitted {
+			t.Fatalf("omitted=%d, want %d", c.OmittedCount, wantOmitted)
+		}
+	}
+	check(0)
+	writeFile(t, repo, name, "modified")
+	file := filepath.Join(repo, name)
+	past := time.Unix(1700000000, 0)
+	if err := os.Chtimes(file, past, past); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	mustRun(t, g, repo, "add", "--", name)
+	check(1)
+	mustRun(t, g, repo, "restore", "--source=HEAD", "--staged", "--worktree", "--", name)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../src/main.txt", file); err == nil {
+		check(1)
 	}
 }
