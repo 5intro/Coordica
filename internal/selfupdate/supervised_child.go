@@ -65,7 +65,10 @@ func (c *SupervisedChild) handshake(ctx context.Context, announce, permitName st
 	if c == nil {
 		return nil
 	}
-	if err := writeControl(c.dir, announce, childReceipt{Nonce: c.nonce, PID: os.Getpid(), Build: CurrentBuild()}); err != nil {
+	build := CurrentBuild()
+	// Prior supervisors strictly decode the receipt. Release tag is presentation-only.
+	build.Tag = ""
+	if err := writeControl(c.dir, announce, childReceipt{Nonce: c.nonce, PID: os.Getpid(), Build: build}); err != nil {
 		return err
 	}
 	limit, cancel := context.WithTimeout(ctx, childTimeout)

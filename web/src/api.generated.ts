@@ -38,6 +38,8 @@ export interface InitializationOperation {
   settled: boolean;
   timed_out?: boolean;
   explicit_grant?: boolean;
+  failure_code?: string;
+  failure_stage?: string;
 }
 export interface UserServiceStatus {
   name: string;
@@ -152,6 +154,11 @@ export interface Initialization {
   operation_state: string;
   operation_timeout_seconds?: number;
   operation_timed_out?: boolean;
+  operation_failure_code?: string;
+  operation_failure_stage?: string;
+  operation_elapsed_seconds?: number;
+  operation_attempt?: number;
+  operation_max_retries?: number;
   detail: string;
   source_requirement?: InitializationRequirementSource | null;
 }
@@ -872,6 +879,8 @@ export interface ConnectionInfo {
   platform?: string;
   api_version: string;
   version: string;
+  build_commit?: string;
+  release_tag?: string;
   runner_listen: string;
   runner_transport?: string;
   console_listen: string;

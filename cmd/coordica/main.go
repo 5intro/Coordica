@@ -68,7 +68,12 @@ func run(ctx context.Context, args []string) error {
 	}
 	switch args[0] {
 	case "version":
-		fmt.Println(version)
+		build := selfupdate.CurrentBuild()
+		if build.Clean && build.Tag != "" {
+			fmt.Println(build.Tag)
+		} else {
+			fmt.Println(version)
+		}
 		return nil
 	case "host-config":
 		return hostConfig(args[1:])
@@ -254,6 +259,11 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	api := &httpapi.Server{Service: s, Integration: integration, UI: web.FS(), Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(absolute, "updates"))}
 	if child != nil {
 		api.Updates.EnableActivation(func(id string, signed []byte, stagedPath string) error {
+			if *relayFile != "" {
+				if err := updateRelayPreflight(*relayFile, true); err != nil {
+					return err
+				}
+			}
 			if err := child.ValidateInstall(domain.APIVersion, id, signed, stagedPath); err != nil {
 				return err
 			}
@@ -265,6 +275,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 			}); err != nil {
 				return err
 			}
+			api.Updates.MarkRestarting(id)
 			stopForUpdate()
 			return nil
 		})

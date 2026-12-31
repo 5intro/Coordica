@@ -27,7 +27,7 @@ func TestInitializationTimeoutRequiresExplicitNewGrant(t *testing.T) {
 	failed, _ := s.Initialization(ctx, a)
 	op, err := s.InitializationOperation(ctx, a)
 	p, _ := s.Project(ctx)
-	if err != nil || failed.Status != "draft" || !failed.OperationTimedOut || !op.Settled || op.Attempt != 1 || p.ReservedSeconds != 0 || p.UsedSeconds < 1 {
+	if err != nil || failed.Status != "draft" || !failed.OperationTimedOut || failed.OperationFailureCode != "timeout" || !op.Settled || op.Attempt != 1 || p.ReservedSeconds != 0 || p.UsedSeconds < 1 {
 		t.Fatal(failed, op, p, err)
 	}
 	original := op

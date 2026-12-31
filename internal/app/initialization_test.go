@@ -454,7 +454,7 @@ func TestInitializationCancelledLiveOperationNeedsStopReceipt(t *testing.T) {
 	}
 	current, _ := s.Initialization(context.Background(), a)
 	p, _ := s.Project(context.Background())
-	if current.OperationState == "queued" || p.ReservedSeconds != 0 || p.UsedSeconds < 3 || current.Status != "draft" {
+	if current.OperationState == "queued" || current.OperationFailureCode != "cancelled" || p.ReservedSeconds != 0 || p.UsedSeconds < 3 || current.Status != "draft" {
 		t.Fatal("cancel retried or erased actual spending")
 	}
 }

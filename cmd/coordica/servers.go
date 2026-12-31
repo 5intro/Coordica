@@ -70,9 +70,10 @@ func centerAddresses(address, console, cert, key string) (runnerAddress, console
 // centerConnectionInfo describes the already bound endpoints. It never trusts
 // request authority or forwarding headers and exports certificate blocks only.
 func centerConnectionInfo(runnerAddress, consoleAddress, advertised, dataDir string, pair tls.Certificate) (domain.ConnectionInfo, error) {
+	build := selfupdate.CurrentBuild()
 	info := domain.ConnectionInfo{
 		Platform:   runtime.GOOS,
-		APIVersion: domain.APIVersion, Version: version, ConsoleURL: "http://" + consoleAddress,
+		APIVersion: domain.APIVersion, Version: version, BuildCommit: build.Commit, ReleaseTag: build.Tag, ConsoleURL: "http://" + consoleAddress,
 		RunnerConsoleURL: "http://127.0.0.1:8081", RunnerListen: runnerAddress, ConsoleListen: consoleAddress, DataDir: dataDir,
 	}
 	var host string
@@ -251,13 +252,24 @@ func runRunner(ctx context.Context, args []string) error {
 		view := &nodeconsole.Server{API: api, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
 		if child != nil {
 			view.Updates.EnableActivation(func(id string, signed []byte, staged string) error {
+				if cfg.Relay != nil {
+					if e := updateRelayPreflight(cfg.Relay.ConfigFile, false); e != nil {
+						return e
+					}
+				}
 				if e := child.ValidateInstall(domain.APIVersion, id, signed, staged); e != nil {
 					return e
 				}
 				requestCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
 				return r.RequestMaintenance(requestCtx, func() error {
-					return gate.Freeze(requestCtx, func() error { return child.RequestInstall(id, signed, staged) })
+					return gate.Freeze(requestCtx, func() error {
+						if err := child.RequestInstall(id, signed, staged); err != nil {
+							return err
+						}
+						view.Updates.MarkRestarting(id)
+						return nil
+					})
 				})
 			})
 		}

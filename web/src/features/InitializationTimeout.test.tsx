@@ -19,3 +19,12 @@ it('exposes the old analyzed grant and sends a new explicit timeout for the orig
     expected_version: current.version, kind: current.kind, retry_operation_id: current.operation_id, timeout_seconds: 720,
   }));
 });
+
+it('shows safe failure category, phase, elapsed and next action without treating failure as first-time setup', () => {
+ const client=new ApiClient('owner');
+ const current={...readyInitialization,status:'draft',operation_state:'failed',operation_failure_code:'approval',operation_failure_stage:'leader',operation_elapsed_seconds:17,operation_attempt:2,operation_max_retries:3,result:null};
+ render(<ProjectInitialization snapshot={{...centerSnapshot,project:{...centerSnapshot.project!,paused:true},initialization:current}} client={client} refresh={vi.fn()}/>);
+ expect(screen.getByText('分析未完成')).toBeTruthy();
+ expect(screen.getByText('读取审批失败')).toBeTruthy();
+ expect(screen.getByText(/Leader 分析 · 已用 17 秒 · 重试 1 \/ 3/)).toBeTruthy();
+});

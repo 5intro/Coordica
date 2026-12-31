@@ -29,7 +29,7 @@ import { RunnerWorkspace } from './features/RunnerWorkspace';
 import { isSettingsPage, settingsSection, SettingsNavigation, WorkspaceDock } from './features/WorkspaceNavigation';
 import { DetailPanel } from './components/material/DetailPanel';
 import { WorkspaceShell } from './components/WorkspaceShell';
-import { UpdateControl } from './components/UpdateControl';
+import { UpdateControl, type UpdateObservation } from './components/UpdateControl';
 import { Icon } from './components/material/icons';
 import { RequirementComposer } from './features/RequirementComposer';
 import { WorkspaceSearch } from './features/WorkspaceSearch';
@@ -84,6 +84,8 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
   const [composer, setComposer] = useState(false);
   const [requirementNotice, setRequirementNotice] = useState('');
   const [searching, setSearching] = useState(false);
+  const [updateObservation, setUpdateObservation] = useState<UpdateObservation>({});
+  const restarting = updateObservation.restart === 'pending';
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); setSearching((previous) => !previous); } };
     window.addEventListener('keydown',shortcut); return () => window.removeEventListener('keydown',shortcut);
@@ -103,19 +105,19 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
     {searching && snapshot && <WorkspaceSearch snapshot={snapshot} onClose={() => setSearching(false)} navigate={(page,id) => { setSearching(false); navigate(page,id); }}/>}
   </>;
   return <WorkspaceShell homeLabel="Coordica 项目概览" onHome={() => navigate('overview')}
-    actions={<>{updateSupported && <UpdateControl client={client} />}<button className="workspace-search" aria-label="搜索工作台" onClick={() => setSearching(true)}><Icon name="search" size={17}/><kbd>⌘ K</kbd></button></>}
+    actions={<>{updateSupported && <UpdateControl client={client} onObservation={setUpdateObservation} />}<button className="workspace-search" aria-label="搜索工作台" onClick={() => setSearching(true)}><Icon name="search" size={17}/><kbd>⌘ K</kbd></button></>}
     dock={<WorkspaceDock page={page} navigate={navigate} />} overlays={overlays}
     footer={<>
-      <span>Coordica {SOURCE_VERSION}</span>
+      <span>Coordica {updateObservation.build?.tag || SOURCE_VERSION}{updateObservation.build?.commit && ` · ${updateObservation.build.commit.slice(0,8)}`}</span>
       {!error && !loading && <span>中心已连接 · {updatedAt ? time(updatedAt) : '等待快照'}</span>}
       <button className="text-button" onClick={() => { refresh(); connection.reload(); }} aria-label="刷新中心状态">刷新状态</button>
       {runnerURL && <a className="text-button" href={`${runnerURL}/`}>本机 Runner ↗</a>}
       <button className="text-button" onClick={logout}>断开工作台</button>
     </>}>
     {(error || loading) && <div className="workspace-status">
-      <span>{error ? '中心连接异常' : loading ? '正在连接中心' : '中心已连接'} · {updatedAt ? time(updatedAt) : '等待快照'}</span>
+      <span>{error ? restarting ? '中心正在重启，正在自动重连' : '中心连接异常' : loading ? '正在连接中心' : '中心已连接'} · {updatedAt ? time(updatedAt) : '等待快照'}</span>
     </div>}
-    <Feedback notice={requirementNotice} error={error ? `${error}${snapshot ? ' 当前显示上次成功取得的状态。' : ''}` : ''} />
+    <Feedback notice={requirementNotice} error={error && !restarting ? `${error}${snapshot ? ' 当前显示上次成功取得的状态。' : ''}` : ''} />
     <div className={isSettingsPage(page) ? 'settings-layout' : undefined}>
       <SettingsNavigation page={page} section={section} hasProject={Boolean(project)} navigate={navigate} />
       <div className="workspace-page-content">

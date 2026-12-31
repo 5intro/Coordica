@@ -16,6 +16,16 @@ def resolve_base(root, env):
             stderr=subprocess.DEVNULL
         ).strip()
 
+    # New tags have an all-zero push-before. Compare the exact checked-out
+    # commit against its first parent, not origin/main when that is HEAD.
+    if env.get("GITHUB_REF_TYPE") == "tag" and env.get("CI"):
+        head = read("rev-parse", "HEAD")
+        if head != env.get("GITHUB_SHA"):
+            raise SystemExit("Tag checkout does not match event commit")
+        try:
+            return read("rev-parse", "--verify", "HEAD^1^{commit}")
+        except subprocess.CalledProcessError:
+            raise SystemExit("Release tag requires a trusted parent commit")
     try:
         return read("rev-parse", "--verify", "refs/remotes/origin/main^{commit}")
     except subprocess.CalledProcessError:

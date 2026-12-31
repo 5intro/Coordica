@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { NodeSnapshot, Requirement } from '../api.generated';
 import { LocalClient } from '../api/localClient';
 import { ApiClient } from '../api/client';
-import { UpdateControl } from '../components/UpdateControl';
+import { UpdateControl, type UpdateObservation } from '../components/UpdateControl';
 import { localConsoleURL } from '../api/connection';
 import { Empty, Feedback, time } from '../components/ui';
 import { useSnapshot } from '../hooks/useSnapshot';
@@ -26,6 +26,8 @@ type ViewProps = ReturnType<typeof useSnapshot<NodeSnapshot>> & { client: LocalC
 function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, loading, refresh, updateSupported }: ViewProps) {
   const updateClient = useMemo(() => new ApiClient(''), []);
   const [page, setPage] = useState<RunnerPage>('activity');
+  const [updateObservation, setUpdateObservation] = useState<UpdateObservation>({});
+  const restarting = updateObservation.restart === 'pending';
   const [receipt, setReceipt] = useState<Pick<Requirement, 'id' | 'title' | 'created_at' | 'source_node_id'>>();
   const receiptPanel = useRef<HTMLElement>(null);
   const node = snapshot?.node;
@@ -62,12 +64,12 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, load
   return <WorkspaceShell className="runner-workspace" homeLabel="Coordica 本机概览" onHome={() => navigate('activity')}
     actions={<><div className="runner-status">
       <span className={`connection ${stale ? 'offline' : loading ? 'loading' : 'online'}`}>
-        <span />{stale ? '状态未更新' : loading ? '正在读取本机状态' : '中心已连接'}
+        <span />{stale ? restarting ? '本机正在重启，正在自动重连' : '状态未更新' : loading ? '正在读取本机状态' : '中心已连接'}
       </span>
       <span className="snapshot-time">{updatedAt ? `状态更新 ${time(updatedAt)}` : '等待中心记录'}</span>
       <button className="secondary" onClick={refresh}>刷新 ↻</button>
-    </div>{updateSupported && <UpdateControl client={updateClient} />}</>}
-    footer={<><span>Coordica · 本机 Runner</span>
+    </div>{updateSupported && <UpdateControl client={updateClient} onObservation={setUpdateObservation} />}</>}
+    footer={<><span>Coordica · 本机 Runner{updateObservation.build?.tag && ` · ${updateObservation.build.tag}`}{updateObservation.build?.commit && ` · ${updateObservation.build.commit.slice(0,8)}`}</span>
       {centerURL && <details className="runner-center-access"><summary>同机中心 · 需 owner 登录</summary>
         <nav className="runner-center-links" aria-label="同机中心工作台">
           <a href={`${centerURL}/#tasks`}>中心任务池 ↗</a><a href={`${centerURL}/#requirements`}>中心需求池 ↗</a>
@@ -77,7 +79,7 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, load
       </details>}
     </>}
     dock={snapshot && <RunnerDock page={page} navigate={navigate} />}>
-    <Feedback error={error ? `${error}${snapshot ? ' 当前显示上次成功取得的状态。' : ''}` : ''} />
+    <Feedback error={error && !restarting ? `${error}${snapshot ? ' 当前显示上次成功取得的状态。' : ''}` : ''} />
     {!snapshot ? <section className="panel connection-panel">
       <Empty title={loading ? '正在读取本机活动' : '尚未取得本机状态'}>{loading ? '读取中心保存的节点与执行记录。' : '确认 Runner 已配对并正在运行，然后重试。'}</Empty>
       {!loading && <div className="actions"><button className="primary" onClick={refresh}>重新连接</button></div>}

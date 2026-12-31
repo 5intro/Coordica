@@ -7,6 +7,8 @@ type ConnectionInfo struct {
 	Platform          string `json:"platform,omitempty"`
 	APIVersion        string `json:"api_version"`
 	Version           string `json:"version"`
+	BuildCommit       string `json:"build_commit,omitempty"`
+	ReleaseTag        string `json:"release_tag,omitempty"`
 	RunnerListen      string `json:"runner_listen"`
 	RunnerTransport   string `json:"runner_transport,omitempty"`
 	ConsoleListen     string `json:"console_listen"`

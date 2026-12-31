@@ -24,13 +24,16 @@ describe('center connection settings', () => {
     expect(screen.getByText('中继模式 · 无入站监听')).toBeTruthy();
     expect(screen.queryByText(/安装 MCP/)).toBeNull();
     fillNode();
-    fireEvent.click(screen.getByRole('button', { name: '生成并复制接入配置' }));
+    fireEvent.click(screen.getByRole('button', { name: '生成并复制一次性邀请' }));
     await screen.findByRole('status');
     expect(write).toHaveBeenCalledTimes(1);
     const text = clipboard.mock.calls[0][0] as string;
     expect(screen.getByText(/coordica pair --relay-config runner.json --invite-file invite.json/)).toBeTruthy();
     expect(screen.getByText(/coordica runner/)).toBeTruthy();
     expect(text).not.toMatch(/private-|initialize_runner|wss:/);
+    fireEvent.click(screen.getByRole('button', { name: '复制 Codex 操作说明（不含凭据）' }));
+    await waitFor(() => expect(clipboard).toHaveBeenCalledTimes(2));
+    expect(clipboard.mock.calls[1][0]).not.toMatch(/private-|pair_once|private-relay/);
     expect(JSON.parse(text)).toEqual({
       version: info.version, center_url: info.runner_url, ca_certificate_pem: info.certificate_pem,
       ca_sha256: info.certificate_sha256, pairing_code: 'pair_once', name: 'Windows-dsh',
