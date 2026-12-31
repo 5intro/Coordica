@@ -5,6 +5,7 @@ package localfile
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"unsafe"
 
@@ -177,5 +178,20 @@ func TestProtectWindowsOwnedObjectWithoutWriteOwner(t *testing.T) {
 			}
 			assertWindowsPrivateSecurity(t, path, directory, true)
 		})
+	}
+}
+
+func TestWindowsDrivePathForPrivateUpdates(t *testing.T) {
+	long := `D:\` + strings.Repeat(`中文 long data directory 123456789\`, 9) + "runner.json"
+	if got := win32Path(long); got != `\\?\`+long {
+		t.Fatal("canonical drive path did not get extended form")
+	}
+	for _, path := range []string{
+		`D:\short\runner.json`, long[3:], `\\?\` + long, `\\server\share\` + long[3:],
+		long + ".", long + " ", long + `\..\runner.json`, long + `\NUL`,
+	} {
+		if win32Path(path) != path {
+			t.Fatalf("changed drive or normalization semantics for %q", path)
+		}
 	}
 }

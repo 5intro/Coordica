@@ -25,6 +25,26 @@
 | P2 | Windows C:/D: 普通用户、备份、签名、安装失败、回退 | 不修改整个磁盘权限；签名/TLS 失败不安装；页脚与更新页的实际提交一致；恢复后原数据和身份完整 |
 | P3 | 离线保存期望 tool/model/effort，再上线能力校验 | 未核验和不可用均有原因，不静默替换或降级；邀请有效期和专属中继配置说明准确 |
 
+## 可重复的原生合成演练
+
+在包含完整 Git 历史的干净候选检出中运行。Windows 使用原生 amd64 Go 和 Git，版本及竞态检测环境与仓库 CI 一致。使用可丢弃的普通用户目录，不需要发布密钥、真实节点、已有安装或管理员权限。
+
+```powershell
+git rev-parse HEAD
+go test -race -count=1 -timeout=15m -v ./internal/selfupdate ./internal/localfile
+go test -race -count=1 -timeout=15m -run '^Test(RelayCLI|RelayAllowsOnlyExactClaim|ReconnectWaits|LostClaimACK|UpgradedRunnerPreserves|RunnerMaintenance|Update)' ./cmd/coordica ./internal/relay ./internal/runner ./internal/httpapi ./internal/nodeconsole ./internal/app
+```
+
+[原生进程测试](../../internal/selfupdate/console_team_test.go) `TestConsoleTeamUpdate` 随现有三平台 CI 的 A–F 竞态批次运行。它从本地克隆取得已提交的 HEAD 和签名 P2 对应源码 `0f8ac290ceca61e424ce2c38c64310b48c85a69f`。没有 P2 历史的本地运行会跳过该项，CI 会报错。请逐项检查 PASS、FAIL 和 SKIP。
+
+- 单独构建原版监督器。应用在临时提交中加入回环 HTTPS 测试通道、退出信号和启动失败注入，使用一次性 Ed25519 种子。测试输出区分源码提交与合成程序提交。只向本机服务发请求，不改系统证书、注册表或启动项。
+- 用 `coordica-updater` 启动 Center，实际执行 `pair` 和受监督的 Runner。先 Center 后 Runner，再停机并颠倒启动顺序。没有项目时生成尚未确认的领取请求。断线期间从本机更新接口暂存，核对仍是原领取回执、原程序和原节点。重连后显式重试，检查审计中只有一次原领取关闭、没有新 Run。
+- 直连 HTTPS 用 P2 监督器升级两端。中继用候选监督器，先让合成新版写入测试文件后在就绪前退出，核对程序和数据恢复、失败数据留存、原身份重连，再执行成功升级。新应用还须在冻结期间读到重启确认。旧 P2 页面可能错过该提示，需核查实际运行提交和监督器回执。
+- Windows 原生用例还检查文件占用、私有备份 ACL 被改后拒绝恢复、中文空格及超过 260 字符的深层数据文件。在临时对象模拟禁止 WRITE_OWNER 的权限。若要记录实际 D 盘结果，在指定的 D 盘普通用户临时目录运行并核对真实卷和用户权限，不能以模拟结果代替。
+- Linux 和 macOS 的旧 P2 进程遇到 Windows-only 清单时须等待，无制品下载。独立的控制台测试覆盖不可信 TLS、错误签名和包摘要不符。合成演练调用页面使用的 HTTP 接口，浏览器操作、实际签名发布、实体双机和真实安装仍需单独验收。
+
+**P2 Runner 的中继通道不支持 `claim-retire`。**如原领取请求一直未确认，仅升级 Center 或更换监督器不能使旧 Runner 完成该回执。此时应保留原安装和已校验暂存包，先让原请求正常对账。如仍不能确认，保持暂停并交由维护者核查。不要删除 `claim.json`、清空 spool、重配节点或改为不受信任的直连。
+
 ## 回退
 
 只允许在独立副本验证回退。暂停执行、保存更新和业务回执，确认应用已完全停止。优先按监督器提供的受控失败恢复路径执行；若需手工回退，原程序必须配套升级前的完整数据备份及相应配置（包括原节点身份和有效证书）。不要让旧客户端直接写入新版本已经修改的数据库。特别是新约定修订的摘要、工作份额授权或交付记录在旧版本中没有等价状态，必须停止而不是推测兼容或重新派发。回退本身不自动撤销已发生的 GitHub PR 或合并；核对远端真实状态再由 Owner 明确决定后续操作。

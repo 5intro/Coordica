@@ -65,29 +65,11 @@ func TestUpdateConsoleRefusesUntrustedDownloads(t *testing.T) {
 			dir := t.TempDir()
 			m := newManager(t.Context(), client, key, build, "v1", dir, func() time.Time { return now })
 			m.EnableActivation(func(string, []byte, string) error { activations.Add(1); return nil })
-			call := func(action, id string) Status {
-				t.Helper()
-				method := http.MethodGet
-				if action != "" {
-					method = http.MethodPost
-				}
-				raw, _ := json.Marshal(map[string]string{"offer_id": id})
-				req := httptest.NewRequest(method, "/api/v1/local/update"+action, bytes.NewReader(raw))
-				req.Header.Set("X-Coordica-Local", "1")
-				req.Header.Set("Content-Type", "application/json")
-				w := httptest.NewRecorder()
-				m.HTTP(w, req)
-				var s Status
-				if (w.Code != 200 && w.Code != 202) || json.Unmarshal(w.Body.Bytes(), &s) != nil {
-					t.Fatalf("unexpected update reply %d", w.Code)
-				}
-				return s
-			}
-			s := call("/check", "")
+			s := consoleStatus(t, m, "/check", "")
 			for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
-				s = call("", "")
+				s = consoleStatus(t, m, "", "")
 				if s.State == "available" && tc.download && downloads.Load() == 0 {
-					s = call("/stage", s.Offer.ID)
+					s = consoleStatus(t, m, "/stage", s.Offer.ID)
 				}
 				if s.State != "checking" && s.State != "staging" {
 					break
@@ -104,4 +86,23 @@ func TestUpdateConsoleRefusesUntrustedDownloads(t *testing.T) {
 			}
 		})
 	}
+}
+
+func consoleStatus(t *testing.T, m *Manager, action, id string) Status {
+	t.Helper()
+	method := http.MethodGet
+	if action != "" {
+		method = http.MethodPost
+	}
+	raw, _ := json.Marshal(map[string]string{"offer_id": id})
+	req := httptest.NewRequest(method, "/api/v1/local/update"+action, bytes.NewReader(raw))
+	req.Header.Set("X-Coordica-Local", "1")
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	m.HTTP(w, req)
+	var s Status
+	if (w.Code != 200 && w.Code != 202) || json.Unmarshal(w.Body.Bytes(), &s) != nil {
+		t.Fatalf("unexpected update reply %d", w.Code)
+	}
+	return s
 }
