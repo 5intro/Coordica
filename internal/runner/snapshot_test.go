@@ -25,7 +25,7 @@ func TestWorkerScopedRunnerCommitMode(t *testing.T) {
 	}{
 		{name: "authorized snapshot", kind: "implement", status: "succeeded"},
 		{name: "builtin Codex file-only snapshot", kind: "implement", status: "succeeded", builtin: true},
-		{name: "outside scope", kind: "implement", status: "failed", outside: true},
+		{name: "outside scope", kind: "implement", status: domain.CompletionTerminalFailure, outside: true},
 		{name: "ignored input", kind: "implement", status: "failed", ignored: true},
 		{name: "cancelled", kind: "implement", status: "stopped", cancel: true},
 		{name: "live process", kind: "implement", status: "failed", unquiet: true},
@@ -60,6 +60,8 @@ func TestWorkerScopedRunnerCommitMode(t *testing.T) {
 				switch {
 				case strings.HasSuffix(req.URL.Path, "input.bundle"):
 					http.ServeFile(w, req, input)
+				case test.cancel && req.Method == http.MethodGet && req.URL.Path == "/api/v1/runs/run_test":
+					respond(w, domain.Run{ID: "run_test", NodeID: "node_test", Generation: 7, Base: base.String()})
 				case strings.HasSuffix(req.URL.Path, "artifacts"):
 					body, err := io.ReadAll(req.Body)
 					if err != nil {
@@ -137,7 +139,7 @@ func TestWorkerScopedRunnerCommitMode(t *testing.T) {
 			mu.Lock()
 			value, material := completion, append([]byte(nil), artifact...)
 			mu.Unlock()
-			if value.Status != test.status {
+			if value.Status != test.status || test.outside && value.ExecutionFailureCode != "scope_violation" {
 				t.Fatalf("completion=%+v", value)
 			}
 			head, err := git.Head(context.Background(), record.WorkDir)

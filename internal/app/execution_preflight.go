@@ -65,9 +65,44 @@ func validExecutionFailureCode(code string) bool {
 	}
 	return false
 }
+
+// Only the Center emits this marker. An actual denied launch supersedes the
+// earlier positive disposable check. A cached ready poll already in flight
+// must not undo it. The Runner reports a missing role while probing afresh.
+const reprobeRequired = "windows_reprobe_required"
+
+func launchEnvironmentFailure(code string) bool {
+	return code == "command_denied" || code == "environment_unready" || strings.HasPrefix(code, "windows_")
+}
+
+func invalidateLaunchPreflight(tx *store.Tx, n domain.Node, run domain.Run, code string) error {
+	if !requiresPreflight(n, run.Tool) || !launchEnvironmentFailure(code) {
+		return nil
+	}
+	for i, r := range n.ExecutionPreflights {
+		if r.Tool == run.Tool && r.Role == run.Kind && r.Ready {
+			n.ExecutionPreflights[i].Ready = false
+			n.ExecutionPreflights[i].Code = reprobeRequired
+			return tx.Put("node", n.ID, n)
+		}
+	}
+	return nil
+}
+
 func copyPreflightReceipt(n *domain.Node, req domain.ClaimRequest) {
+	next := append([]domain.ExecutionPreflightReceipt(nil), req.ExecutionPreflights...)
+	for _, old := range n.ExecutionPreflights {
+		if old.Code != reprobeRequired {
+			continue
+		}
+		for i, r := range next {
+			if r.Tool == old.Tool && r.Role == old.Role && r.Ready {
+				next[i] = old
+			}
+		}
+	}
 	n.ExecutionPreflightVersion = req.ExecutionPreflightVersion
-	n.ExecutionPreflights = req.ExecutionPreflights
+	n.ExecutionPreflights = next
 }
 
 func explicitPreflightFailure(n domain.Node, tool, role string) bool {
@@ -75,7 +110,7 @@ func explicitPreflightFailure(n domain.Node, tool, role string) bool {
 		return false
 	}
 	for _, r := range n.ExecutionPreflights {
-		if r.Tool == tool && r.Role == role && !r.Ready {
+		if r.Tool == tool && r.Role == role && !r.Ready && r.Code != reprobeRequired {
 			return true
 		}
 	}
@@ -85,6 +120,11 @@ func explicitPreflightFailure(n domain.Node, tool, role string) bool {
 func requirePreflightResume(tx *store.Tx, t domain.Task, now time.Time) error {
 	if t.HoldReason != "execution_preflight_failed" && t.HoldReason != "human_decision" {
 		return nil
+	}
+	if t.HoldReason == "human_decision" {
+		if err := requireFailedRolePreflight(tx, t, now); err != nil {
+			return err
+		}
 	}
 	id, err := developmentNode(tx, t)
 	if err != nil {
@@ -99,6 +139,34 @@ func requirePreflightResume(tx *store.Tx, t domain.Task, now time.Time) error {
 	}
 	if !executionPreflightReady(n, t.Tool, "implement") || requiresPreflight(n, t.Tool) && (n.LastSeen.IsZero() || now.Sub(n.LastSeen) > 30*time.Second) {
 		return domain.Fail("conflict", "原开发节点需要通过最新预检后再确认恢复")
+	}
+	return nil
+}
+
+// The review host and tool can differ from the developer. A successful
+// workspace-write check cannot clear a failed read-only launch.
+func requireFailedRolePreflight(tx *store.Tx, t domain.Task, now time.Time) error {
+	runs, err := store.List[domain.Run](tx, "run")
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if run.TaskID != t.ID || run.Generation != t.Generation || !launchEnvironmentFailure(run.FailureKind) ||
+			(run.Kind != "review" && run.Kind != "implement") || run.Tool != "codex" {
+			continue
+		}
+		if run.Kind == "implement" && t.DevelopmentNodeID != "" {
+			// The existing check covers the original or explicitly reassigned developer.
+			continue
+		}
+		var node domain.Node
+		if err := tx.Get("node", run.NodeID, &node); err != nil {
+			return err
+		}
+		if requiresPreflight(node, run.Tool) && (!executionPreflightReady(node, run.Tool, run.Kind) || node.Revoked ||
+			node.LastSeen.IsZero() || now.Sub(node.LastSeen) > 30*time.Second) {
+			return domain.Fail("conflict", "请先在原执行节点完成对应角色的隔离复检")
+		}
 	}
 	return nil
 }

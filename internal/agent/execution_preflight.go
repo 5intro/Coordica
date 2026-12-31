@@ -98,6 +98,7 @@ func (r *Registry) Preflight(ctx context.Context, req Request) ExecutionPrefligh
 }
 func preflightFailure(code string, stopped bool) ExecutionPreflight {
 	detail := map[string]string{
+		"windows_command_denied":             "Windows 原生隔离命令被拒绝，请核对本机审批与隔离配置。",
 		"windows_sandbox_config":             "Windows 原生沙箱配置无效；请由本机管理员核实已安装的 elevated 或 unelevated 实现。",
 		"windows_sandbox_probe_failed":       "Windows 原生沙箱预检未通过；请核实已安装的 Codex 沙箱及当前工作目录，不要关闭沙箱或自动提升权限。",
 		"windows_sandbox_read_failed":        "Windows 原生沙箱未能回读隔离随机文件；请核对本机沙箱和工作目录。",

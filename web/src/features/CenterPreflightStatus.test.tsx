@@ -2,7 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { expect,it,vi } from 'vitest';
 import { ApiClient } from '../api/client';
 import { centerSnapshot } from '../test/connectionInfo';
-import { nodeSnapshot, localTask } from '../test/nodeSnapshot';
+import { nodeSnapshot, localTask, localRun } from '../test/nodeSnapshot';
 import { Agents } from './Agents';
 import { Tasks } from './Tasks';
 
@@ -37,4 +37,17 @@ it('shows task preflight failure remediation and Owner recovery action',async()=
  fireEvent.click(screen.getByRole('button',{name:'恢复'}));
  await waitFor(()=>expect(write).toHaveBeenCalledWith(`/tasks/${task.id}/resume`,{expected_version:task.version}));
  window.location.hash='';
+});
+
+it('explains a zero-exit command denial and links to the precise failed generation', () => {
+  window.location.hash = '#tasks';
+  const task = { ...localTask, tool: 'codex', hold_reason: 'human_decision', current_run_id: '' };
+  const failed = { ...localRun, tool: 'codex', state: 'failed', failure_kind: 'command_denied', quiescent: true };
+  const previous = { ...failed, id: 'older', generation: failed.generation - 1, failure_kind: 'environment_unready' };
+  render(<Tasks snapshot={{ ...centerSnapshot, tasks: [task], runs: [previous, failed] }} client={c} refresh={refresh}/>);
+  expect(screen.getByText(/命令审批或隔离权限被拒/)).toBeTruthy();
+  expect(screen.queryByText('执行中')).toBeNull();
+  expect(screen.getAllByText('失败').length).toBeGreaterThan(0);
+  expect(screen.getByRole('link', { name: '查看原执行' }).getAttribute('href')).toBe('#runs?id=' + failed.id);
+  window.location.hash = '';
 });

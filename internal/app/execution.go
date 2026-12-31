@@ -543,6 +543,9 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 		r.Quiescent = req.Quiescent
 		r.Detail = req.Detail
 		r.FailureKind = req.ExecutionFailureCode
+		if e = invalidateLaunchPreflight(tx, n, r, req.ExecutionFailureCode); e != nil {
+			return nil, e
+		}
 		r.SessionID = req.SessionID
 		now := s.Now()
 		r.FinishedAt = &now

@@ -17,7 +17,7 @@ import { matches } from './management';
 import { ScopeRequests } from './ScopeRequests';
 import { WorkHistory } from './WorkHistory';
 import { TaskRunHistory } from './TaskRunHistory';
-import { taskDisplayState, terminalTask } from './taskState';
+import { executionFailureHint, failedTaskLaunch, taskDisplayState, terminalTask } from './taskState';
 import { stateLabel, roleLabel, reasonLabel } from '../components/ui';
 import { BudgetEditor, PreparationRecovery } from './Recovery';
 import { DSHResume, latestDSHResumeRun } from './DSHResume';
@@ -139,6 +139,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   const currentRun = runs.find((run) => run.id === task.current_run_id);
   const sourceRun = runs.find((run) => run.id === candidate?.source_run_id);
   const linkedRun = currentRun ?? sourceRun;
+  const failure = failedTaskLaunch(task, runs);
   const dshRun = latestDSHResumeRun(task, runs);
   const dshNode = snapshot.nodes?.find((node) => node.id === dshRun?.node_id);
   const workbenchResume = Boolean(dshNode && !dshNode.revoked && !dshNode.draining && !dshNode.disabled_new_work &&
@@ -173,6 +174,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     {task.hold_reason && <p className="hold">
       阻断原因：{reasonLabel(task.hold_reason)}
       {task.hold_reason === 'execution_preflight_failed' && <>。请在 Agent 管理核对主责节点实际预检；修复并重新上报后由 Owner 点击「恢复」，中心重新校验，不换机或降低隔离。</>}
+      {failure && <>。{executionFailureHint(failure)} <a href={`#runs?id=${encodeURIComponent(failure.id)}`}>查看原执行</a></>}
       {approvedAfterGoalChange && `。任务已批准，请点击「${resumeLabel}」后再等待领取。`}
     </p>}
     {explainPausedResources && <p className="muted">进程确认静止后，暂停任务仍保留已取得的排他资源。</p>}
@@ -199,7 +201,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
         if (window.confirm(`撤销“${task.title}”的继续执行授权？已发生的集成不会自动撤回。`)) transition('cancel', '任务已取消。');
       }}>取消任务</button>}
     </div>
-    <Feedback {...action} />
+    <Feedback {...action} notice={failure ? undefined : action.notice} />
     {dshRun && <DSHResume key={`${dshRun.id}:${dshRun.version}:${task.version}`} task={task} run={dshRun}
       client={client} nodeName={dshNode?.name} workbenchResume={workbenchResume} sendFollowup={workbenchResume && dshNode?.capabilities?.some((cap) => cap.tool === 'dsh' && cap.available && cap.dsh_followup_execution)} prepareFollowup={workbenchResume && dshNode?.capabilities?.some((cap) => cap.tool === 'dsh' && cap.available && cap.dsh_workbench_resume && cap.dsh_followup_preparation)} />}
     {!terminal && budgetDraft && <BudgetEditor task={budgetDraft} client={client} refresh={refresh} onClose={() => setBudgetDraft(undefined)} />}{!terminal && scopeDraft && <TaskScopeEditor task={task} version={scopeDraft.version} initialPaths={scopeDraft.paths} supported={(snapshot as Snapshot & ScopePreviewSnapshot).scope_preview_supported} stale={snapshotStale} client={client} refresh={refresh} close={() => setScopeDraft(undefined)} />}<WorkHistory client={client} anchor={{ kind: 'task', id: task.id }} />

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
 
 	"coordica/internal/domain"
 	"coordica/internal/process"
@@ -31,11 +32,25 @@ func (r *Runner) prepareStoppedScope(ctx context.Context, record *spool) error {
 	if _, err := r.json(ctx, "GET", "/api/v1/runs/"+a.Run.ID, "", nil, &remote); err != nil {
 		return err
 	}
+	receipt, err := r.captureStoppedScope(ctx, record, remote)
+	if err != nil || receipt == nil {
+		return err
+	}
+	if record.ScopeHandoffVersion == 1 && !record.CompletionAttempted {
+		req.ScopePreservation = receipt
+	} else {
+		record.LateScopePreservation = receipt
+	}
+	return writePrivateJSON(r.spoolPath(a.Run.ID), *record)
+}
+
+func (r *Runner) captureStoppedScope(ctx context.Context, record *spool, remote domain.Run) (*domain.ScopePreservationReceipt, error) {
+	a := record.Assignment
 	if remote.ID != a.Run.ID || remote.Generation != a.Run.Generation || remote.NodeID != a.Run.NodeID || remote.Base != a.Run.Base || remote.TaskID != a.Run.TaskID || remote.AuthorizationVersion != a.Run.AuthorizationVersion {
-		return errors.New("original stopped scope Run readback mismatch")
+		return nil, errors.New("original stopped scope Run readback mismatch")
 	}
 	if !remote.ScopePreservationRequired {
-		return nil
+		return nil, nil
 	}
 	receipt, err := r.preserveScope(ctx, *record)
 	if err != nil {
@@ -45,17 +60,44 @@ func (r *Runner) prepareStoppedScope(ctx context.Context, record *spool) error {
 			record.ScopePreservationBlocked = true
 			record.PID = 0
 			if saveErr := writePrivateJSON(r.spoolPath(a.Run.ID), *record); saveErr != nil {
-				return saveErr
+				return nil, saveErr
 			}
-			return err
+			return nil, err
 		}
-		return errors.New("原工作区保留；范围差异保全尚未完成，等待核对")
-	} else {
-		if record.ScopeHandoffVersion == 1 && !record.CompletionAttempted {
-			req.ScopePreservation = receipt
-		} else {
-			record.LateScopePreservation = receipt
-		}
+		return nil, errors.New("原工作区保留；范围差异保全尚未完成，等待核对")
 	}
-	return writePrivateJSON(r.spoolPath(a.Run.ID), *record)
+	return receipt, nil
+}
+
+// A lost Run may have been confirmed stopped by the Owner while this
+// Runner was offline. Attach only the missing receipt, never a second
+// completion. The original spool stays pending until acknowledgement.
+func (r *Runner) preserveConfirmedScope(ctx context.Context, remote domain.Run) error {
+	var record spool
+	if err := readJSON(r.spoolPath(remote.ID), &record); err != nil {
+		return err
+	}
+	if record.ScopePreservationBlocked || record.Assignment.Run.Kind != "implement" || remote.State != "stopped" || !remote.Quiescent {
+		return errors.New("scope preservation requires a confirmed implementation stop")
+	}
+	receipt, err := r.captureStoppedScope(ctx, &record, remote)
+	if err != nil {
+		return err
+	}
+	return r.attachScopePreservation(ctx, record.Assignment.Run, remote, receipt)
+}
+
+func (r *Runner) attachScopePreservation(ctx context.Context, run, remote domain.Run, receipt *domain.ScopePreservationReceipt) error {
+	if receipt == nil || !remote.ScopePreservationRequired || reflect.DeepEqual(remote.ScopePreservation, receipt) {
+		return nil
+	}
+	var attached domain.Run
+	if _, err := r.json(ctx, "POST", "/api/v1/runs/"+run.ID+"/scope-preservation", "scope-preservation-v1-"+receipt.ManifestSHA256, receipt, &attached); err != nil {
+		return err
+	}
+	if attached.ID != run.ID || attached.Generation != run.Generation || attached.NodeID != run.NodeID || attached.Base != run.Base ||
+		attached.TaskID != run.TaskID || attached.AuthorizationVersion != run.AuthorizationVersion || !reflect.DeepEqual(attached.ScopePreservation, receipt) {
+		return errors.New("scope preservation acknowledgement mismatch")
+	}
+	return nil
 }

@@ -1,6 +1,7 @@
 import type { Node } from '../api.generated';
 
 const descriptions: Record<string,string> = {
+  windows_reprobe_required:'原预检已失效，等待本机重新核验',
   windows_sandbox_config:'本机隔离配置无效',
   windows_sandbox_probe_failed:'隔离运行探测失败',
   windows_sandbox_read_failed:'隔离环境无法读取工作区',
@@ -11,6 +12,11 @@ const descriptions: Record<string,string> = {
   windows_network:'环境网络错误',
   windows_execution_unready:'隔离执行环境未就绪',
 };
+
+export function preflightStale(node: Node, disconnected: boolean) {
+  const age = Date.now() - Date.parse(node.last_seen);
+  return disconnected || node.revoked || !Number.isFinite(age) || Math.abs(age) > 30000;
+}
 
 export function RunnerPreflightStatus({node,stale}:{node:Node;stale:boolean}) {
   if (!/^windows(?:[\/-]|$)/i.test(node.platform)) return null;

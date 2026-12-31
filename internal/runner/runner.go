@@ -11,9 +11,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"coordica/internal/agent"
@@ -44,6 +44,8 @@ type Config struct {
 	PollInterval           time.Duration      `json:"poll_interval,omitempty"`
 }
 type Runner struct {
+	reprobeAfterFailure atomic.Bool
+
 	preflightUnknown  bool
 	preflightRunning  bool
 	preflightDone     chan executionPreflightResult
@@ -234,6 +236,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	var workers sync.WaitGroup
 	var nextDeliveryPoll, nextStopPoll time.Time
+	var reportPending bool
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
 		cancel()
@@ -280,8 +283,19 @@ func (r *Runner) Run(ctx context.Context) error {
 			return err
 		}
 		_, dshMarkerErr := os.Lstat(filepath.Join(r.config.DataDir, DSHWorkbenchResumeMarker))
+		if r.reprobeAfterFailure.Swap(false) {
+			clear(r.preflightCache)
+			reportPending = true
+		}
 		r.preflightReceipts = r.collectExecutionPreflights(ctx, capabilities, count == 0 && !deliveryUnsettled && !unsettledBeforeProbe && errors.Is(dshMarkerErr, os.ErrNotExist))
+		// Even if connectivity returns after the probe, the Center must
+		// observe pending before it can accept another positive receipt.
+		if reportPending {
+			r.preflightReceipts = nil
+		}
 		presenceErr := r.presence(ctx, capabilities)
+		pendingOnly := reportPending
+		reportPending = presenceErr != nil && (reportPending || r.preflightRunning)
 		if presenceErr != nil {
 			r.report("presence.failed", "", shortDetail(presenceErr))
 			var remote *apiError
@@ -296,7 +310,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.report("recovery.failed", "", shortDetail(err))
 			return err
 		}
-		if presenceErr == nil && !r.preflightBlocked() && !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
+		if presenceErr == nil && !pendingOnly && !r.preflightBlocked() && !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
 			if r.deliveryRepository() != "" && time.Now().After(nextDeliveryPoll) {
 				nextDeliveryPoll = time.Now().Add(5 * time.Second)
 				if r.startNodeDelivery(ctx, &workers) {
@@ -384,7 +398,10 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 		ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), ScopeContinuationVersion: 1}
 	r.attachExecutionPreflight(&request)
 	_, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, nil)
-	return err
+	if err != nil {
+		return r.legacyPresence(ctx, capabilities, err)
+	}
+	return nil
 }
 
 func (r *Runner) claim(ctx context.Context, capabilities []domain.Capability) (*domain.Assignment, responseClock, error) {
@@ -578,18 +595,16 @@ func (r *Runner) deliver(ctx context.Context, record spool) error {
 	if remote.ID != record.Assignment.Run.ID || remote.Generation != record.Assignment.Run.Generation {
 		return errors.New("completion acknowledgement names another Run")
 	}
+	if r.windowsPreflight && (record.Request.ExecutionFailureCode == "command_denied" || record.Request.ExecutionFailureCode == "environment_unready") {
+		// A worker hands off to the admission loop without mutating its cache.
+		r.reprobeAfterFailure.Store(true)
+	}
 	preservation := record.Request.ScopePreservation
 	if preservation == nil {
 		preservation = record.LateScopePreservation
 	}
-	if preservation != nil && remote.ScopePreservationRequired && (!reflect.DeepEqual(remote.ScopePreservation, preservation)) {
-		var attached domain.Run
-		if _, err = r.json(ctx, "POST", "/api/v1/runs/"+record.Assignment.Run.ID+"/scope-preservation", "scope-preservation-v1-"+preservation.ManifestSHA256, preservation, &attached); err != nil {
-			return err
-		}
-		if attached.ID != remote.ID || attached.Generation != remote.Generation || attached.NodeID != record.Assignment.Run.NodeID || attached.Base != record.Assignment.Run.Base || !reflect.DeepEqual(attached.ScopePreservation, preservation) {
-			return errors.New("scope preservation acknowledgement mismatch")
-		}
+	if err = r.attachScopePreservation(ctx, record.Assignment.Run, remote, preservation); err != nil {
+		return err
 	}
 	if record.Request.Quiescent {
 		r.report("handoff.acknowledged", record.Assignment.Run.ID, "state="+remote.State)

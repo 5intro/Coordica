@@ -139,6 +139,7 @@ func (g *Client) CaptureScopeChanges(ctx context.Context, repo string, base OID,
 		return list[i] < list[j]
 	})
 	var total, readBytes int64
+	var stats map[string]scopeIndexStat
 	for _, name := range list {
 		if ctx.Err() != nil {
 			return result, ctx.Err()
@@ -149,12 +150,24 @@ func (g *Client) CaptureScopeChanges(ctx context.Context, repo string, base OID,
 			result.OmittedCount++
 			continue
 		}
+		idx, indexed := index[name]
+		indexDiff := indexed != tracked || indexed && (idx.oid != old.oid || idx.mode != old.mode)
 		special := ScopeSensitivePath(name) || len(decision.Protected) > 0 || tracked && (old.mode != "100644" && old.mode != "100755")
 		if special {
-			// Never open protected, private or nonregular tracked material. Existence
-			// alone is safe metadata; unchanged protected bytes are not attested.
-			_, statErr := safeScopeLstat(fs, name)
-			if !tracked || statErr != nil || decision.Allowed {
+			// Never open protected or private bytes. A changed index, replacement
+			// link or changed physical metadata rules out complete preservation.
+			info, statErr := safeScopeLstat(fs, name)
+			if !tracked || indexDiff || statErr != nil || decision.Allowed || !info.Mode().IsRegular() {
+				result.OmittedCount++
+				continue
+			}
+			if stats == nil {
+				stats, err = g.scopeIndexStats(ctx, repo)
+				if err != nil {
+					return result, err
+				}
+			}
+			if !stats[name].matches(info, old.mode) {
 				result.OmittedCount++
 			}
 			continue
@@ -173,9 +186,6 @@ func (g *Client) CaptureScopeChanges(ctx context.Context, repo string, base OID,
 			result.OmittedCount++
 			continue
 		}
-		if !exists && !tracked {
-			continue
-		}
 		var actualOID string
 		if exists {
 			var h hash.Hash = sha1.New()
@@ -186,13 +196,16 @@ func (g *Client) CaptureScopeChanges(ctx context.Context, repo string, base OID,
 			h.Write(data)
 			actualOID = hex.EncodeToString(h.Sum(nil))
 		}
-		idx, indexed := index[name]
-		indexDiff := indexed != tracked || indexed && (idx.oid != old.oid || idx.mode != old.mode)
 		if indexDiff && (indexed != exists || indexed && (idx.oid != actualOID || idx.mode != mode)) {
 			// Distinct staged and physical versions cannot be represented by this
 			// single working-diff receipt. Keep the original index/worktree intact,
 			// retain representable authorized bytes, and withhold automatic resume.
 			result.OmittedCount++
+		}
+		// A staged addition removed from disk has no physical diff, but its
+		// index-only content still prevents a complete continuation.
+		if !exists && !tracked {
+			continue
 		}
 		if exists && tracked && actualOID == old.oid && mode == old.mode {
 			continue
@@ -254,6 +267,17 @@ func safeScopeLstat(root *os.Root, name string) (os.FileInfo, error) {
 	}
 	return nil, ErrUnsupportedObject
 }
+
+// VerifyScopeFile checks the opened handle against the original ordinary
+// directory entry before capture or any destructive restore operation.
+func VerifyScopeFile(f *os.File, prior os.FileInfo) error {
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || !os.SameFile(prior, info) || !singleScopeLink(f, info) {
+		return ErrUnsupportedObject
+	}
+	return nil
+}
+
 func readScopeOrdinary(root *os.Root, name, oldMode string) ([]byte, string, bool, error) {
 	prior, err := safeScopeLstat(root, name)
 	if errors.Is(err, os.ErrNotExist) {
@@ -270,9 +294,8 @@ func readScopeOrdinary(root *os.Root, name, oldMode string) ([]byte, string, boo
 		return nil, "", false, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || !os.SameFile(prior, info) || !singleScopeLink(f, info) {
-		return nil, "", false, ErrUnsupportedObject
+	if err = VerifyScopeFile(f, prior); err != nil {
+		return nil, "", false, err
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxScopeCaptureFile+1))
 	if err != nil {
@@ -287,7 +310,7 @@ func readScopeOrdinary(root *os.Root, name, oldMode string) ([]byte, string, boo
 		if oldMode == "100755" {
 			mode = oldMode
 		}
-	} else if info.Mode().Perm()&0100 != 0 {
+	} else if after.Mode().Perm()&0100 != 0 {
 		mode = "100755"
 	}
 	return data, mode, true, nil
@@ -331,4 +354,52 @@ func (g *Client) scopeCaptureIndex(ctx context.Context, repo string) (map[string
 		index[name] = scopeTreeEntry{mode: fields[0], oid: fields[1], path: name}
 	}
 	return index, hidden, nil
+}
+
+type scopeIndexStat struct {
+	sec, nsec, size int64
+}
+
+func (s scopeIndexStat) matches(info os.FileInfo, mode string) bool {
+	if (mode != "100644" && mode != "100755") || s.sec == 0 || info.Size() != s.size || info.ModTime().Unix() != s.sec ||
+		s.nsec != 0 && int64(info.ModTime().Nanosecond()) != s.nsec {
+		return false
+	}
+	// Unix stat includes link count. Windows requires an open handle for
+	// that check, which is deliberately unavailable for protected files.
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	return (info.Mode().Perm()&0100 != 0) == (mode == "100755") && singleScopeLink(nil, info)
+}
+
+// Read only Git's cached stat metadata. Content-based Git status/diff can
+// open protected files. Unknown --debug layouts withhold complete capture.
+func (g *Client) scopeIndexStats(ctx context.Context, repo string) (map[string]scopeIndexStat, error) {
+	out, err := g.run(ctx, repo, nil, "ls-files", "--debug", "-z")
+	if err != nil {
+		return nil, err
+	}
+	stats := make(map[string]scopeIndexStat)
+	for rest := string(out); rest != ""; {
+		name, fields, ok := strings.Cut(rest, "\x00")
+		if !ok || ValidatePath(name) != nil {
+			return map[string]scopeIndexStat{}, nil
+		}
+		var lines [5]string
+		for i := range lines {
+			lines[i], fields, ok = strings.Cut(fields, "\n")
+			if !ok {
+				return map[string]scopeIndexStat{}, nil
+			}
+		}
+		var stat scopeIndexStat
+		_, mtimeErr := fmt.Sscanf(strings.TrimSpace(lines[1]), "mtime: %d:%d", &stat.sec, &stat.nsec)
+		_, sizeErr := fmt.Sscanf(strings.TrimSpace(lines[4]), "size: %d", &stat.size)
+		if mtimeErr == nil && sizeErr == nil {
+			stats[name] = stat
+		}
+		rest = fields
+	}
+	return stats, nil
 }

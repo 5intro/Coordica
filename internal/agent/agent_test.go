@@ -101,7 +101,10 @@ func fakeCodex(scenario string) {
 		return
 	}
 	if scenario == "approval-denied" {
-		printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"type": "command_execution", "status": "completed", "exit_code": 0, "aggregated_output": "approval request failed: fixture private detail"}})
+		printJSON(map[string]any{"type": "item.completed", "item": map[string]any{
+			"type": "command_execution", "status": "completed", "exit_code": 0,
+			"aggregated_output": "approval request failed: fixture private detail http://only-test-proxy.invalid:3012",
+		}})
 	}
 	if scenario == "failed" {
 		printJSON(map[string]string{"type": "turn.failed"})

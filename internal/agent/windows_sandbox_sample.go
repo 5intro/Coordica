@@ -72,11 +72,15 @@ func configuredProxyKeys(env []string) map[string]bool {
 	return keys
 }
 func assessWindowsProbe(s windowsSandboxSample, profile string, wantProxy map[string]bool, out, stderr []byte, verifiedExit bool, runErr error) ExecutionPreflight {
+	diag := windowsDiagnosticCode(string(stderr))
+	if diag == "windows_command_denied" {
+		return preflightFailure(diag, true)
+	}
 	if runErr != nil || !verifiedExit {
-		if errors.Is(runErr, ErrExecutionStartupEncoding) || errors.Is(runErr, process.ErrUnsafeBatchCommand) || windowsDiagnosticCode(string(stderr)) == "windows_startup_encoding" {
+		if errors.Is(runErr, ErrExecutionStartupEncoding) || errors.Is(runErr, process.ErrUnsafeBatchCommand) || diag == "windows_startup_encoding" {
 			return preflightFailure("windows_startup_encoding", true)
 		}
-		if windowsDiagnosticCode(string(stderr)) == "windows_network" {
+		if diag == "windows_network" {
 			return preflightFailure("windows_network", true)
 		}
 		return preflightFailure("windows_sandbox_probe_failed", true)
@@ -102,7 +106,7 @@ func assessWindowsProbe(s windowsSandboxSample, profile string, wantProxy map[st
 		}
 		observed[key] = true
 	}
-	if diag := windowsDiagnosticCode(string(stderr)); diag == "windows_network" || diag == "windows_startup_encoding" {
+	if diag == "windows_network" || diag == "windows_startup_encoding" {
 		return preflightFailure(diag, true)
 	}
 	output, outputErr := os.ReadFile(filepath.Join(s.Dir, "output.txt"))

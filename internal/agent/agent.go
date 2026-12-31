@@ -178,7 +178,8 @@ func knownSecrets() []string {
 	for _, entry := range os.Environ() {
 		key, value, ok := strings.Cut(entry, "=")
 		key = strings.ToUpper(key)
-		if ok && value != "" && (strings.HasSuffix(key, "_TOKEN") || strings.HasSuffix(key, "_API_KEY") || key == "COORDICA_GIT_AUTHORIZATION") {
+		if ok && value != "" && (strings.HasSuffix(key, "_TOKEN") || strings.HasSuffix(key, "_API_KEY") || key == "COORDICA_GIT_AUTHORIZATION" ||
+			key == "HTTP_PROXY" || key == "HTTPS_PROXY" || key == "ALL_PROXY" || key == "NO_PROXY" && value != "*") {
 			values = append(values, value)
 		}
 	}

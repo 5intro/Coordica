@@ -67,6 +67,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			// Receipt replay must precede Complete, including after a restart.
 			if record.Intent.Settled {
 				completion.Detail = record.Intent.Completion.Detail
+				completion.ScopePreservation = record.Intent.Completion.ScopePreservation
 				record.Request = &completion
 			} else {
 				record.Intent.Completion = completion
