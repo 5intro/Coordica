@@ -1405,6 +1405,7 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  task_scope_issues?: Record<string, ScopePathIssue>;
   node_delivery_supported?: boolean;
   work_share_routing?: boolean;
   work_shares?: (WorkShare)[] | null;
@@ -1524,7 +1525,14 @@ export interface CompleteRequest {
   intent_status?: string;
   review?: Review | null;
 }
+export interface ScopePathIssue {
+  category: string;
+  line: number;
+  path: string;
+  message: string;
+}
 export interface Problem {
+  scope_issue?: ScopePathIssue | null;
   code: string;
   message: string;
 }

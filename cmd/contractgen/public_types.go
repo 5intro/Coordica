@@ -187,6 +187,7 @@ func publicRuntimeTypes() []any {
 		domain.HeartbeatRequest{},
 		domain.HeartbeatResponse{},
 		domain.CompleteRequest{},
+		domain.ScopePathIssue{},
 		domain.Problem{},
 		domain.StopConfirmation{},
 		domain.BudgetRequest{},

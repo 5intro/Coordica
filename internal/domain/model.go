@@ -254,29 +254,30 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
-	NodeDeliverySupported bool                  `json:"node_delivery_supported,omitempty"`
-	WorkShareRouting      bool                  `json:"work_share_routing,omitempty"`
-	WorkShares            []WorkShare           `json:"work_shares,omitempty"`
-	CodexPilotRouting     bool                  `json:"codex_pilot_routing,omitempty"`
-	TestSuites            []TestSuite           `json:"test_suites,omitempty"`
-	Initialization        *Initialization       `json:"initialization,omitempty"`
-	Conversations         []ConversationRequest `json:"conversations"`
-	ConsultationAccount   *ConsultationAccount  `json:"consultation_account,omitempty"`
-	Automation            AutomationSettings    `json:"automation"`
-	PlanningDocument      *PlanningDocument     `json:"planning_document"`
-	LeaderMessages        []LeaderMessage       `json:"leader_messages"`
-	PlanningRuns          []PlanningRun         `json:"planning_runs"`
-	Decisions             []Decision            `json:"decisions"`
-	ScopeRequests         []ScopeAssessment     `json:"scope_requests"`
-	Blocks                []BlockItem           `json:"blocks"`
-	APIVersion            string                `json:"api_version"`
-	Project               *Project              `json:"project"`
-	Requirements          []Requirement         `json:"requirements"`
-	Tasks                 []Task                `json:"tasks"`
-	Runs                  []Run                 `json:"runs"`
-	Candidates            []Candidate           `json:"candidates"`
-	Nodes                 []Node                `json:"nodes"`
-	Events                []Event               `json:"events"`
+	TaskScopeIssues       map[string]ScopePathIssue `json:"task_scope_issues,omitempty"`
+	NodeDeliverySupported bool                      `json:"node_delivery_supported,omitempty"`
+	WorkShareRouting      bool                      `json:"work_share_routing,omitempty"`
+	WorkShares            []WorkShare               `json:"work_shares,omitempty"`
+	CodexPilotRouting     bool                      `json:"codex_pilot_routing,omitempty"`
+	TestSuites            []TestSuite               `json:"test_suites,omitempty"`
+	Initialization        *Initialization           `json:"initialization,omitempty"`
+	Conversations         []ConversationRequest     `json:"conversations"`
+	ConsultationAccount   *ConsultationAccount      `json:"consultation_account,omitempty"`
+	Automation            AutomationSettings        `json:"automation"`
+	PlanningDocument      *PlanningDocument         `json:"planning_document"`
+	LeaderMessages        []LeaderMessage           `json:"leader_messages"`
+	PlanningRuns          []PlanningRun             `json:"planning_runs"`
+	Decisions             []Decision                `json:"decisions"`
+	ScopeRequests         []ScopeAssessment         `json:"scope_requests"`
+	Blocks                []BlockItem               `json:"blocks"`
+	APIVersion            string                    `json:"api_version"`
+	Project               *Project                  `json:"project"`
+	Requirements          []Requirement             `json:"requirements"`
+	Tasks                 []Task                    `json:"tasks"`
+	Runs                  []Run                     `json:"runs"`
+	Candidates            []Candidate               `json:"candidates"`
+	Nodes                 []Node                    `json:"nodes"`
+	Events                []Event                   `json:"events"`
 
 	InitializationSourceVerified *bool `json:"initialization_source_verified,omitempty"`
 }
@@ -407,8 +408,9 @@ type CompleteRequest struct {
 	Review       *Review `json:"review,omitempty"`
 }
 type Problem struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	ScopeIssue *ScopePathIssue `json:"scope_issue,omitempty"`
+	Code       string          `json:"code"`
+	Message    string          `json:"message"`
 }
 
 var ErrNotFound = errors.New("not found")

@@ -5292,6 +5292,16 @@
         },
         "message": {
           "type": "string"
+        },
+        "scope_issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePathIssue"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -7084,6 +7094,30 @@
       ],
       "type": "object"
     },
+    "ScopePathIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "category",
+        "line",
+        "path",
+        "message"
+      ],
+      "type": "object"
+    },
     "ScopeProposal": {
       "additionalProperties": false,
       "properties": {
@@ -7335,6 +7369,12 @@
             "array",
             "null"
           ]
+        },
+        "task_scope_issues": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ScopePathIssue"
+          },
+          "type": "object"
         },
         "tasks": {
           "items": {
