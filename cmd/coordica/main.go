@@ -33,6 +33,7 @@ import (
 	"coordica/internal/mcp"
 	"coordica/internal/relay"
 	"coordica/internal/runner"
+	"coordica/internal/selfupdate"
 	"coordica/internal/store"
 	"coordica/web"
 )
@@ -50,6 +51,20 @@ func main() {
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: coordica serve|pair|runner|ctl|runtime-session|mcp|chat-init|setup|doctor|tls|restore|version")
+	}
+	child, err := selfupdate.ChildFromEnvironment()
+	if err != nil {
+		return err
+	}
+	if child != nil && args[0] != "serve" && args[0] != "runner" {
+		return errors.New("supervised child supports only foreground Center or Runner")
+	}
+	if child == nil {
+		unlock, err := selfupdate.GuardDedicatedInstallation()
+		if err != nil {
+			return err
+		}
+		defer unlock()
 	}
 	switch args[0] {
 	case "version":
@@ -113,6 +128,27 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	if f.NArg() != 0 {
 		return errors.New("serve takes flags only")
 	}
+	child, e := selfupdate.ChildFromEnvironment()
+	if e != nil {
+		return e
+	}
+	if child != nil && host != nil {
+		return errors.New("supervisor cannot manage an existing host service")
+	}
+	ctx, stopForUpdate := context.WithCancel(ctx)
+	defer stopForUpdate()
+	var gate *selfupdate.AdmissionGate
+	if child != nil {
+		gate = selfupdate.NewAdmissionGate()
+		selfupdate.ClearChildEnvironment()
+	}
+	wrap := func(h http.Handler) http.Handler {
+		if gate != nil {
+			return gate.Wrap(h)
+		}
+		return h
+	}
+
 	leader, e := newLeaderExecutor(*leaderExecutable, *leaderTools, leaderExecutables)
 	if e != nil {
 		return e
@@ -215,7 +251,24 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	if githubAdapter != nil {
 		integration.PullRequests = githubAdapter
 	}
-	api := &httpapi.Server{Service: s, Integration: integration, UI: web.FS()}
+	api := &httpapi.Server{Service: s, Integration: integration, UI: web.FS(), Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(absolute, "updates"))}
+	if child != nil {
+		api.Updates.EnableActivation(func(id string, signed []byte, stagedPath string) error {
+			if err := child.ValidateInstall(domain.APIVersion, id, signed, stagedPath); err != nil {
+				return err
+			}
+			if err := gate.Freeze(ctx, func() error {
+				if e := s.UpdateReady(ctx); e != nil {
+					return e
+				}
+				return child.RequestInstall(id, signed, stagedPath)
+			}); err != nil {
+				return err
+			}
+			stopForUpdate()
+			return nil
+		})
+	}
 	if host != nil {
 		manager := centerManager(hostPath)
 		api.Host = manager
@@ -232,7 +285,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		}
 		defer listen.Close()
 		route.runner = listen.Addr().String()
-		endpoints = append(endpoints, centerEndpoint{server: consoleHTTPServer(handler), listener: listen, cert: *cert, key: *key})
+		endpoints = append(endpoints, centerEndpoint{server: consoleHTTPServer(wrap(handler)), listener: listen, cert: *cert, key: *key})
 	}
 	if !route.shared {
 		local, err := net.Listen("tcp", route.console)
@@ -240,7 +293,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 			return fmt.Errorf("console listen: %w", err)
 		}
 		defer local.Close()
-		endpoints = append(endpoints, centerEndpoint{server: consoleHTTPServer(api.AdminHandler()), listener: local})
+		endpoints = append(endpoints, centerEndpoint{server: consoleHTTPServer(wrap(api.AdminHandler())), listener: local})
 		route.console = local.Addr().String()
 	} else {
 		route.console = route.runner
@@ -250,6 +303,9 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		return e
 	}
 	api.ConnectionInfo.RunnerConsoleURL = viewerURL
+	if e = child.Ready(ctx); e != nil {
+		return e
+	}
 	workerCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	var workers sync.WaitGroup
@@ -264,12 +320,43 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 				case <-workerCtx.Done():
 					return
 				case <-tick.C:
-					if e := fn(workerCtx); e != nil && !errors.Is(e, domain.ErrNotFound) && !errors.Is(e, context.Canceled) {
+					var leave func()
+					if gate != nil {
+						var ok bool
+						leave, ok = gate.Enter()
+						if !ok {
+							continue
+						}
+					}
+					e := fn(workerCtx)
+					if leave != nil {
+						leave()
+					}
+					if e != nil && !errors.Is(e, domain.ErrNotFound) && !errors.Is(e, context.Canceled) {
 						slog.Warn("background work", "error", e)
 					}
 				}
 			}
 		}()
+	}
+	result := make(chan error, len(endpoints)+1)
+	for _, endpoint := range endpoints {
+		go func() {
+			if endpoint.cert != "" {
+				result <- endpoint.server.ServeTLS(endpoint.listener, endpoint.cert, endpoint.key)
+			} else {
+				result <- endpoint.server.Serve(endpoint.listener)
+			}
+		}()
+	}
+	if child != nil {
+		if e = supervisedCenterHealth(ctx, route.console); e != nil {
+			return e
+		}
+		if e = child.Started(ctx); e != nil {
+			return e
+		}
+		gate.Open()
 	}
 	// Lease expiry must remain responsive while a long validation command runs.
 	start(time.Second, s.Expire)
@@ -283,21 +370,11 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		}
 		return planning.Tick(ctx)
 	})
-	result := make(chan error, len(endpoints)+1)
 	if route.via != nil {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			result <- relay.ServeCenter(workerCtx, *route.via, route.serverTLS, api.RunnerHandler())
-		}()
-	}
-	for _, endpoint := range endpoints {
-		go func() {
-			if endpoint.cert != "" {
-				result <- endpoint.server.ServeTLS(endpoint.listener, endpoint.cert, endpoint.key)
-			} else {
-				result <- endpoint.server.Serve(endpoint.listener)
-			}
+			result <- relay.ServeCenter(workerCtx, *route.via, route.serverTLS, wrap(api.RunnerHandler()))
 		}()
 	}
 	slog.Info("center ready", "listen", route.runner, "relay_configured", route.via != nil,
@@ -316,7 +393,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		}
 	}
 	workers.Wait()
-	if errors.Is(e, http.ErrServerClosed) {
+	if errors.Is(e, http.ErrServerClosed) || (ctx.Err() != nil && errors.Is(e, context.Canceled)) {
 		return nil
 	}
 	return e

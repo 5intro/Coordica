@@ -17,6 +17,7 @@ import (
 	"coordica/internal/domain"
 	"coordica/internal/jsoninput"
 	"coordica/internal/localhttp"
+	"coordica/internal/selfupdate"
 )
 
 type HostLifecycle interface {
@@ -29,6 +30,7 @@ type Server struct {
 	Integration    *app.Integrator
 	UI             fs.FS
 	ConnectionInfo domain.ConnectionInfo
+	Updates        *selfupdate.Manager
 }
 
 // Handler combines console and runner operations for a loopback listener.
@@ -51,11 +53,16 @@ func (s *Server) handler(runners, admin bool) http.Handler {
 	})
 	if admin {
 		mux.HandleFunc("GET /api/v1/local/info", func(w http.ResponseWriter, r *http.Request) {
-			respond(w, domain.LocalInfo{Mode: "center", CenterConsoleURL: s.ConnectionInfo.ConsoleURL}, nil)
+			respond(w, domain.LocalInfo{Mode: "center", CenterConsoleURL: s.ConnectionInfo.ConsoleURL, UpdateSupported: s.Updates != nil}, nil)
 		})
 	}
 	if runners {
 		mux.HandleFunc("POST /api/v1/runner/register", s.register)
+	}
+	if admin && s.Updates != nil {
+		for _, route := range []string{"GET /api/v1/local/update", "POST /api/v1/local/update/check", "POST /api/v1/local/update/stage", "POST /api/v1/local/update/install"} {
+			mux.HandleFunc(route, s.auth("owner", s.Updates.HTTP))
+		}
 	}
 	if admin {
 		registerCoordination(mux, s)
@@ -124,7 +131,7 @@ func runnerRoute(r *http.Request) bool {
 	if r.Method == http.MethodGet && (path == "runner/state" || path == "runner/local-entry" || path == "runner/dsh-resume-request") {
 		return true
 	}
-	if r.Method == http.MethodPost && (path == "runner/register" || path == "runner/claim" || path == "runner/presence" || path == "runner/requirements" || path == "runner/chat-credentials") {
+	if r.Method == http.MethodPost && (path == "runner/register" || path == "runner/claim" || path == "runner/claim-retire" || path == "runner/presence" || path == "runner/requirements" || path == "runner/chat-credentials") {
 		return true
 	}
 	parts := strings.Split(path, "/")
@@ -603,6 +610,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.ClaimRequest
 		if err = decode(r, &in); err == nil {
 			err = s.Service.ReportNodePresence(ctx, a, in)
+		}
+	case path == "runner/claim-retire":
+		var in domain.ClaimRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.RetireClaim(ctx, a, key, in)
 		}
 	case path == "runner/claim":
 		var in domain.ClaimRequest

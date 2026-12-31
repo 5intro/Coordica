@@ -544,3 +544,10 @@ func ValidateCapabilities(caps []Capability) error {
 	}
 	return nil
 }
+
+// ClaimRetirement confirms that the exact original idempotent claim is sealed
+// with no assignment. It grants neither execution nor new claim authority.
+type ClaimRetirement struct {
+	Key   string `json:"key"`
+	State string `json:"state"`
+}

@@ -29,6 +29,7 @@ import { RunnerWorkspace } from './features/RunnerWorkspace';
 import { isSettingsPage, settingsSection, SettingsNavigation, WorkspaceDock } from './features/WorkspaceNavigation';
 import { DetailPanel } from './components/material/DetailPanel';
 import { WorkspaceShell } from './components/WorkspaceShell';
+import { UpdateControl } from './components/UpdateControl';
 import { Icon } from './components/material/icons';
 import { RequirementComposer } from './features/RequirementComposer';
 import { WorkspaceSearch } from './features/WorkspaceSearch';
@@ -60,22 +61,22 @@ export function App() {
       .catch((failure) => { if (!controller.signal.aborted) setError(messageOf(failure)); });
     return () => controller.abort();
   }, [retry]);
-  if (info?.mode === 'runner') return <RunnerWorkspace centerConsoleURL={info.center_console_url} />;
-  if (info?.mode === 'center') return <CenterApp />;
+  if (info?.mode === 'runner') return <RunnerWorkspace centerConsoleURL={info.center_console_url} updateSupported={info.update_supported} />;
+  if (info?.mode === 'center') return <CenterApp updateSupported={info.update_supported} />;
   return <main className="local-entry"><span className="wordmark">Coordica<span className="wordmark-dot" /></span><section className="panel"><Feedback error={error} /><Empty title={error ? '尚未连接本机服务' : '正在打开本机工作台'}>{error ? '确认 Coordica 服务已启动，然后重新连接。' : '读取本机页面类型。'}</Empty>{error && <button className="primary" onClick={() => setRetry((value) => value + 1)}>重新连接</button>}</section></main>;
 }
 
-function CenterApp() {
+function CenterApp({ updateSupported }: { updateSupported?: boolean }) {
   const [token, setToken] = useState(storedToken);
   function connect(value: string, remember: boolean) {
     try { if (remember) sessionStorage.setItem(TOKEN_KEY, value); else sessionStorage.removeItem(TOKEN_KEY); } catch { /* Private mode can deny sessionStorage. */ }
     setToken(value);
   }
   function logout() { try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* No persistent credential is required. */ } setToken(''); }
-  return token ? <Workspace key={token} token={token} logout={logout} /> : <Login onConnect={connect} />;
+  return token ? <Workspace key={token} token={token} logout={logout} updateSupported={updateSupported} /> : <Login onConnect={connect} />;
 }
 
-function Workspace({ token, logout }: { token: string; logout: () => void }) {
+function Workspace({ token, logout, updateSupported }: { token: string; logout: () => void; updateSupported?: boolean }) {
   const client = useMemo(() => new ApiClient(token), [token]);
   const { snapshot, error, updatedAt, loading, refresh, refreshVersion } = useSnapshot(client);
   const connection = useConnectionInfo(client);
@@ -102,7 +103,7 @@ function Workspace({ token, logout }: { token: string; logout: () => void }) {
     {searching && snapshot && <WorkspaceSearch snapshot={snapshot} onClose={() => setSearching(false)} navigate={(page,id) => { setSearching(false); navigate(page,id); }}/>}
   </>;
   return <WorkspaceShell homeLabel="Coordica 项目概览" onHome={() => navigate('overview')}
-    actions={<button className="workspace-search" aria-label="搜索工作台" onClick={() => setSearching(true)}><Icon name="search" size={17}/><kbd>⌘ K</kbd></button>}
+    actions={<>{updateSupported && <UpdateControl client={client} />}<button className="workspace-search" aria-label="搜索工作台" onClick={() => setSearching(true)}><Icon name="search" size={17}/><kbd>⌘ K</kbd></button></>}
     dock={<WorkspaceDock page={page} navigate={navigate} />} overlays={overlays}
     footer={<>
       <span>Coordica {SOURCE_VERSION}</span>

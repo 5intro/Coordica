@@ -43,6 +43,9 @@ type Runner struct {
 	// OnEvent may be set before Run to connect diagnostics to a local UI.
 	// The default emits concise local stderr logs; callbacks must return promptly.
 	OnEvent func(Event)
+	// OnReady is an optional trusted startup permit before ordinary admission.
+	OnReady     func(context.Context) error
+	maintenance chan maintenanceRequest
 	// DSHAssignment runs only an explicitly configured DSH implementation
 	// after this Runner has claimed it and prepared its original workspace.
 	DSHAssignment func(context.Context, domain.Assignment, agent.Request) (agent.Result, error)
@@ -139,7 +142,7 @@ func New(config Config) (*Runner, error) {
 	r := &Runner{
 		config: config, http: client, base: base, relayAPI: api,
 		git: gitops.New("git"), registry: registry, execute: registry.Execute,
-		active: map[string]bool{}, lastLog: map[string]string{},
+		active: map[string]bool{}, lastLog: map[string]string{}, maintenance: make(chan maintenanceRequest),
 	}
 	r.readReviewInput = r.reviewInput
 	return r, nil
@@ -200,12 +203,24 @@ func (r *Runner) Run(ctx context.Context) error {
 		r.report("recovery.failed", "", shortDetail(err))
 		return err
 	}
+	if r.OnReady != nil {
+		if err = r.OnReady(ctx); err != nil {
+			return err
+		}
+	}
 	var workers sync.WaitGroup
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() { cancel(); workers.Wait() }()
 	for {
 		if ctx.Err() != nil {
 			return nil
+		}
+		select {
+		case req := <-r.maintenance:
+			if r.decideMaintenance(req) {
+				return nil
+			}
+		default:
 		}
 		r.flush(ctx)
 		count, err := r.occupiedSlots()
@@ -271,6 +286,11 @@ func (r *Runner) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			timer.Stop()
 			return nil
+		case req := <-r.maintenance:
+			timer.Stop()
+			if r.decideMaintenance(req) {
+				return nil
+			}
 		case <-timer.C:
 		}
 	}

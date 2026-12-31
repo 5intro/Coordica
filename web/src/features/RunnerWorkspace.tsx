@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { NodeSnapshot, Requirement } from '../api.generated';
 import { LocalClient } from '../api/localClient';
+import { ApiClient } from '../api/client';
+import { UpdateControl } from '../components/UpdateControl';
 import { localConsoleURL } from '../api/connection';
 import { Empty, Feedback, time } from '../components/ui';
 import { useSnapshot } from '../hooks/useSnapshot';
@@ -14,14 +16,15 @@ import { RunnerIdentity, RunnerTools } from './RunnerTools';
 import './overview.css';
 import './runner.css';
 
-export function RunnerWorkspace({ client: providedClient, centerConsoleURL }: { client?: LocalClient; centerConsoleURL?: string }) {
+export function RunnerWorkspace({ client: providedClient, centerConsoleURL, updateSupported }: { client?: LocalClient; centerConsoleURL?: string; updateSupported?: boolean }) {
   const client = useMemo(() => providedClient ?? new LocalClient(), [providedClient]);
   const state = useSnapshot(client);
-  return <RunnerView key={state.snapshot?.node.id} client={client} centerConsoleURL={centerConsoleURL} {...state} />;
+  return <RunnerView key={state.snapshot?.node.id} client={client} centerConsoleURL={centerConsoleURL} updateSupported={updateSupported} {...state} />;
 }
 
-type ViewProps = ReturnType<typeof useSnapshot<NodeSnapshot>> & { client: LocalClient; centerConsoleURL?: string };
-function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, loading, refresh }: ViewProps) {
+type ViewProps = ReturnType<typeof useSnapshot<NodeSnapshot>> & { client: LocalClient; centerConsoleURL?: string; updateSupported?: boolean };
+function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, loading, refresh, updateSupported }: ViewProps) {
+  const updateClient = useMemo(() => new ApiClient(''), []);
   const [page, setPage] = useState<RunnerPage>('activity');
   const [receipt, setReceipt] = useState<Pick<Requirement, 'id' | 'title' | 'created_at' | 'source_node_id'>>();
   const receiptPanel = useRef<HTMLElement>(null);
@@ -57,13 +60,13 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, load
     : page === 'tools' ? '工具与诊断' : node?.name || '本机 Runner';
 
   return <WorkspaceShell className="runner-workspace" homeLabel="Coordica 本机概览" onHome={() => navigate('activity')}
-    actions={<div className="runner-status">
+    actions={<><div className="runner-status">
       <span className={`connection ${stale ? 'offline' : loading ? 'loading' : 'online'}`}>
         <span />{stale ? '状态未更新' : loading ? '正在读取本机状态' : '中心已连接'}
       </span>
       <span className="snapshot-time">{updatedAt ? `状态更新 ${time(updatedAt)}` : '等待中心记录'}</span>
       <button className="secondary" onClick={refresh}>刷新 ↻</button>
-    </div>}
+    </div>{updateSupported && <UpdateControl client={updateClient} />}</>}
     footer={<><span>Coordica · 本机 Runner</span>
       {centerURL && <details className="runner-center-access"><summary>同机中心 · 需 owner 登录</summary>
         <nav className="runner-center-links" aria-label="同机中心工作台">

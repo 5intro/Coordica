@@ -1,0 +1,139 @@
+package selfupdate
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	"coordica/internal/localfile"
+)
+
+const childControlEnv = "COORDICA_SUPERVISED_CONTROL"
+const childNonceEnv = "COORDICA_SUPERVISED_NONCE"
+const childTimeout = 30 * time.Second
+
+type childReceipt struct {
+	Nonce string `json:"nonce"`
+	PID   int    `json:"pid"`
+	Build Build  `json:"build"`
+}
+
+type installRequest struct {
+	Nonce      string `json:"nonce"`
+	OfferID    string `json:"offer_id"`
+	Signed     []byte `json:"signed"`
+	StagedName string `json:"staged_name"`
+}
+
+// SupervisedChild is configured only from the local launcher process; the
+// HTTP request never controls the handoff directory or process command.
+type SupervisedChild struct {
+	dir, nonce string
+}
+
+func ChildFromEnvironment() (*SupervisedChild, error) {
+	dir, nonce := os.Getenv(childControlEnv), os.Getenv(childNonceEnv)
+	if dir == "" && nonce == "" {
+		return nil, nil
+	}
+	if !filepath.IsAbs(dir) || !digestRE.MatchString(nonce) {
+		return nil, errors.New("invalid supervised child configuration")
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return nil, errors.New("supervised control directory unavailable")
+	}
+	return &SupervisedChild{dir: dir, nonce: nonce}, nil
+}
+
+// Ready is called when the child's actual listeners are bound and recovery is
+// complete, before admitting new work. No autonomous restart request can be
+// inferred from a stale receipt from a different child generation.
+func (c *SupervisedChild) Ready(ctx context.Context) error {
+	return c.handshake(ctx, "ready.json", "permit.json")
+}
+
+// Started is sent only after the bound console actually serves health. New
+// work is still excluded by the startup admission gate until the final permit.
+func (c *SupervisedChild) Started(ctx context.Context) error {
+	return c.handshake(ctx, "started.json", "active.json")
+}
+func (c *SupervisedChild) handshake(ctx context.Context, announce, permitName string) error {
+	if c == nil {
+		return nil
+	}
+	if err := writeControl(c.dir, announce, childReceipt{Nonce: c.nonce, PID: os.Getpid(), Build: CurrentBuild()}); err != nil {
+		return err
+	}
+	limit, cancel := context.WithTimeout(ctx, childTimeout)
+	defer cancel()
+	for {
+		var permit childReceipt
+		err := readControl(c.dir, permitName, &permit)
+		if err == nil {
+			if permit.Nonce != c.nonce || permit.PID != os.Getpid() || !equalBuild(permit.Build, CurrentBuild()) {
+				return errors.New("incorrect supervisor readiness permit")
+			}
+			return nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		select {
+		case <-limit.Done():
+			return limit.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+// RequestInstall is a handoff receipt, not a stop command. Call only after
+// admission is fenced and all work has been proven quiet. The child must then
+// shut down cleanly; the parent never replaces a running program.
+func (c *SupervisedChild) RequestInstall(offerID string, signed []byte, stagedPath string) error {
+	if c == nil || !digestRE.MatchString(offerID) || len(signed) == 0 || len(signed) > maxManifest || !filepath.IsAbs(stagedPath) {
+		return errors.New("invalid supervised update handoff")
+	}
+	return writeControl(c.dir, "install.json", installRequest{Nonce: c.nonce, OfferID: offerID, Signed: append([]byte(nil), signed...), StagedName: filepath.Base(stagedPath)})
+}
+
+func writeControl(dir, name string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return localfile.WritePrivate(filepath.Join(dir, name), raw)
+}
+func readControl(dir, name string, value any) error {
+	f, err := os.Open(filepath.Join(dir, name))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, 2*maxManifest+1))
+	if err != nil || len(raw) > 2*maxManifest {
+		return errors.New("invalid supervisor receipt size")
+	}
+	return strict(raw, value)
+}
+
+// ValidateInstall repeats signature and actual executable verification before
+// the child is stopped. The supervisor repeats these checks after exit.
+func (c *SupervisedChild) ValidateInstall(apiVersion, offerID string, signed []byte, stagedPath string) error {
+	target, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	_, err = prepareActivation(signed, ConfiguredKey(), time.Now(), CurrentBuild(), apiVersion, offerID, target, stagedPath)
+	return err
+}
+
+func equalBuild(a, b Build) bool {
+	return a.Commit == b.Commit && a.Time.Equal(b.Time) && a.Platform == b.Platform && a.Clean == b.Clean
+}
+
+// ClearChildEnvironment prevents managed child metadata from propagating to spawned harnesses.
+func ClearChildEnvironment() { _ = os.Unsetenv(childControlEnv); _ = os.Unsetenv(childNonceEnv) }

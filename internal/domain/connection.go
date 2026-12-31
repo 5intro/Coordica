@@ -28,4 +28,5 @@ type CenterEntry struct {
 type LocalInfo struct {
 	Mode             string `json:"mode"`
 	CenterConsoleURL string `json:"center_console_url,omitempty"`
+	UpdateSupported  bool   `json:"update_supported,omitempty"`
 }

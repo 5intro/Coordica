@@ -4392,6 +4392,9 @@
         },
         "mode": {
           "type": "string"
+        },
+        "update_supported": {
+          "type": "boolean"
         }
       },
       "required": [

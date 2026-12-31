@@ -24,7 +24,7 @@ export class LocalClient {
     if (!info || (info.mode !== 'center' && info.mode !== 'runner')) {
       throw new ApiError('incompatible_response', '本机页面类型无法识别，请更新 Coordica。');
     }
-    return { mode: info.mode, ...(typeof info.center_console_url === 'string' ? { center_console_url: info.center_console_url } : {}) };
+    return { mode: info.mode, ...(typeof info.center_console_url === 'string' ? { center_console_url: info.center_console_url } : {}), ...(info.update_supported === true ? { update_supported: true } : {}) };
   }
 
   async snapshot(signal?: AbortSignal): Promise<NodeSnapshot> {
