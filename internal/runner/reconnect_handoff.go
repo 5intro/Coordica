@@ -37,9 +37,9 @@ func (r *Runner) hasUnsettledHandoff() (bool, error) {
 	return false, nil
 }
 
-// A read-only recovery probe cannot start or renew a Run. Only terminal
-// evidence for this exact assignment can release an uncertain local slot.
-func (r *Runner) readStopConfirmation(ctx context.Context, run domain.Run) (bool, error) {
+// Only terminal evidence for this exact assignment can release an
+// uncertain local slot. Finish any required preservation before retiring it.
+func (r *Runner) reconcileStopConfirmation(ctx context.Context, run domain.Run) (bool, error) {
 	if run.ID == "" || run.Generation <= 0 || run.NodeID != r.config.NodeID {
 		return false, errors.New("invalid or foreign recovery assignment")
 	}
@@ -50,7 +50,13 @@ func (r *Runner) readStopConfirmation(ctx context.Context, run domain.Run) (bool
 	if remote.ID != run.ID || remote.Generation != run.Generation || remote.NodeID != run.NodeID || remote.TaskID != run.TaskID {
 		return false, errors.New("recovery response names another assignment")
 	}
-	return remote.Quiescent && (remote.State == "succeeded" || remote.State == "failed" || remote.State == "stopped"), nil
+	stopped := remote.Quiescent && (remote.State == "succeeded" || remote.State == "failed" || remote.State == "stopped")
+	if stopped && remote.ScopePreservationRequired {
+		if err := r.preserveConfirmedScope(ctx, remote); err != nil {
+			return false, err
+		}
+	}
+	return stopped, nil
 }
 
 // Startup can precede the original Center or relay. Keep the directory
@@ -58,7 +64,7 @@ func (r *Runner) readStopConfirmation(ctx context.Context, run domain.Run) (bool
 func (r *Runner) awaitRecoveryRead(ctx context.Context, run domain.Run) (bool, error) {
 	for delay := 250 * time.Millisecond; ; delay = min(2*delay, 5*time.Second) {
 		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-		stopped, err := r.readStopConfirmation(probe, run)
+		stopped, err := r.reconcileStopConfirmation(probe, run)
 		cancel()
 		if ctx.Err() != nil {
 			return false, ctx.Err()
@@ -90,7 +96,7 @@ func (r *Runner) refreshStopConfirmations(ctx context.Context, unknown []domain.
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for _, run := range unknown {
-		stopped, err := r.readStopConfirmation(ctx, run)
+		stopped, err := r.reconcileStopConfirmation(ctx, run)
 		if err == nil && stopped {
 			err = os.Remove(r.spoolPath(run.ID))
 			if err == nil {

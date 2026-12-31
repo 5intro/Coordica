@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"sync"
 	"time"
@@ -582,14 +581,8 @@ func (r *Runner) deliver(ctx context.Context, record spool) error {
 	if preservation == nil {
 		preservation = record.LateScopePreservation
 	}
-	if preservation != nil && remote.ScopePreservationRequired && (!reflect.DeepEqual(remote.ScopePreservation, preservation)) {
-		var attached domain.Run
-		if _, err = r.json(ctx, "POST", "/api/v1/runs/"+record.Assignment.Run.ID+"/scope-preservation", "scope-preservation-v1-"+preservation.ManifestSHA256, preservation, &attached); err != nil {
-			return err
-		}
-		if attached.ID != remote.ID || attached.Generation != remote.Generation || attached.NodeID != record.Assignment.Run.NodeID || attached.Base != record.Assignment.Run.Base || !reflect.DeepEqual(attached.ScopePreservation, preservation) {
-			return errors.New("scope preservation acknowledgement mismatch")
-		}
+	if err = r.attachScopePreservation(ctx, record.Assignment.Run, remote, preservation); err != nil {
+		return err
 	}
 	if record.Request.Quiescent {
 		r.report("handoff.acknowledged", record.Assignment.Run.ID, "state="+remote.State)
