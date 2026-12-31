@@ -19,6 +19,31 @@ func scopeRunBindingMatches(tx *store.Tx, t domain.Task, v domain.ScopeAssessmen
 	return err == nil && (id == "" || id == r.NodeID)
 }
 
+// A budget-only edit changes the task version without changing its scope.
+// Advance only the matching decision in that transaction. A stale Owner
+// form must refresh both versions before accepting or denying the request.
+func advanceScopeBudgetVersion(tx *store.Tx, t domain.Task) error {
+	if t.HoldReason != "scope_requested" && t.HoldReason != "scope_denied" {
+		return nil
+	}
+	requests, err := store.List[domain.ScopeAssessment](tx, "scope_request")
+	if err != nil {
+		return err
+	}
+	for _, v := range requests {
+		if v.TaskID != t.ID || v.Generation != t.Generation || v.AuthorizationVersion != t.AuthorizationVersion ||
+			v.TaskVersion != t.Version || (v.State != "awaiting_owner" && v.State != "denied") {
+			continue
+		}
+		v.TaskVersion++
+		v.Version++
+		if err := tx.Put("scope_request", v.ID, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Service) ResolveScopeRequest(ctx context.Context, a Actor, key, id string, in domain.ScopeResolutionRequest) (json.RawMessage, error) {
 	return s.resolveScopeRequest(ctx, a, key, id, in, s.scopeVerifier)
 }
