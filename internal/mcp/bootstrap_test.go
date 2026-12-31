@@ -53,7 +53,13 @@ func TestMain(m *testing.M) {
 		if os.Getenv("MCP_FIXTURE_FAIL") == name {
 			os.Exit(1)
 		}
-		fmt.Printf("%s fixture 1.0 %s\n", name, os.Getenv("MCP_FIXTURE_API_KEY"))
+		if runtime.GOOS == "windows" && name == "dsh" {
+			// Windows DSH accepts only canonical CLI metadata. The other
+			// version fixtures continue to exercise secret redaction.
+			fmt.Println("dsh 1.0.0")
+		} else {
+			fmt.Printf("%s fixture 1.0 %s\n", name, os.Getenv("MCP_FIXTURE_API_KEY"))
+		}
 		os.Exit(0)
 	}
 	if fixture || len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-test.") {
@@ -468,7 +474,15 @@ func TestBootstrapReuseKeepsCustomExecutableOutsidePath(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dataDir, "runner.json"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", t.TempDir())
+	pathWithoutCustom := t.TempDir()
+	if runtime.GOOS == "windows" {
+		// Removing the selected custom tool from PATH must not let unrelated
+		// DSH discovery fall back to the real host's Desktop registry.
+		if err := os.WriteFile(filepath.Join(pathWithoutCustom, "dsh.exe"), []byte("not executable"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", pathWithoutCustom)
 	replies := bootstrapReplies(t, Bootstrap{DataDir: dataDir}, bootstrapInitialize,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"inspect_environment","arguments":{}}}`)
 	if replies[1].Result.IsError {
