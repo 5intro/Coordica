@@ -88,7 +88,7 @@ func (f *intentFixture) perform(ctx context.Context) {
 	f.r.perform(ctx, f.record, responseClock{Server: now, Sent: now, Received: now})
 }
 
-func TestNativeScopeIntentStopsAndAutomaticallyExtendsOriginalTask(t *testing.T) {
+func TestNativeScopeIntentStopsAndWaitsForOwnerOnOriginalTask(t *testing.T) {
 	f := newIntentFixture(t)
 	f.r.execute = func(_ context.Context, req agent.Request, _ func(agent.Event)) (agent.Result, error) {
 		if req.OutputSchemaPath != filepath.Join("..", "execution.schema.json") {
@@ -127,8 +127,15 @@ func TestNativeScopeIntentStopsAndAutomaticallyExtendsOriginalTask(t *testing.T)
 		t.Fatal(err)
 	}
 	after := f.snapshot(t)
-	if len(after.Tasks) != 1 || after.Tasks[0].ID != task.ID || after.Tasks[0].State != "ready" || after.Tasks[0].UsedSeconds != task.UsedSeconds || after.Tasks[0].Repairs != task.Repairs || after.Tasks[0].Retries != task.Retries || after.ScopeRequests[0].State != "consumed" || after.Tasks[0].AuthorizationVersion != task.AuthorizationVersion+1 {
-		t.Fatal("center did not assess original scope cumulatively", after)
+	if len(after.Tasks) != 1 || len(after.ScopeRequests) != 1 {
+		t.Fatal("scope proposal did not retain the original task and request")
+	}
+	held, proposal := after.Tasks[0], after.ScopeRequests[0]
+	if held.ID != task.ID || held.State != "executing" || held.HoldReason != "scope_requested" ||
+		held.UsedSeconds != task.UsedSeconds || held.Repairs != task.Repairs || held.Retries != task.Retries ||
+		held.AuthorizationVersion != task.AuthorizationVersion || !reflect.DeepEqual(held.AllowedPaths, task.AllowedPaths) ||
+		proposal.ID != scope.ID || proposal.State != "awaiting_owner" || !reflect.DeepEqual(proposal.ProposedPaths, []string{"test/**", "src/greeting.mjs"}) {
+		t.Fatal("assessment bypassed Owner approval or changed authority/accounting", held, proposal)
 	}
 }
 
