@@ -30,13 +30,15 @@ export function RunnerOwnTests({snapshot,stale,receipts,refresh,client:provided}
 }) {
   const supported=nodeTestsSupported(snapshot);
   const allowed=nodeTestsAllowed(snapshot,'read_own_tests');
+  const [receiptID]=useRouteField('testing','id');
   const [tab,setTab]=useRouteField('testing','section',supported?'own':'receipts');
   // A compatibility client must keep its existing receipt display, never call
-  // a speculative mutation endpoint. On new Center, definitions are primary.
-  const current=supported && tab==='own'?'own':'receipts';
+  // a speculative mutation endpoint. On new Center, definitions are primary
+  // except for an exact receipt deep link (including an unavailable receipt).
+  const current=supported && !receiptID && tab==='own'?'own':'receipts';
   return <div className="testing-center test-workspace">
     <TestWorkspaceTabs tabs={([['own','我的测试条目'],['receipts','本机检查回执']] as const)}
-      selected={current} onChange={id=>setTab(id)}/>
+      selected={current} onChange={id=>setTab(id,id==='own'?['id']:[])}/>
     {!supported && <p className="hold" role="status">当前中心尚未声明 Runner 自主管理测试能力；请更新两端。已有检查回执仍可查看。</p>}
     {current==='receipts'?receipts:!allowed?<Empty title="本机测试权限未启用">已配对且有项目时默认启用，Owner 可在中心关闭或恢复。不会读取其他节点测试或创建未批准执行。</Empty>
       : <OwnTestCatalog key={snapshot.node.id} snapshot={snapshot} stale={stale} refresh={refresh} client={provided}/>}

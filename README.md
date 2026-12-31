@@ -32,7 +32,7 @@
 
 个人非商业使用免费。团队、公司或商业使用需要另获书面授权。参见[许可与第三方声明](#许可与下载)。
 
-Windows 节点自主交付配置及回退：[节点自主交付接入说明](examples/acceptance/NODE-DELIVERY.md)。
+Windows 团队交付：成员自行维护分支、提 PR，其他合格节点独立复核，由 Center 最终合并；新策略须显式选择，旧策略保留。[成员交付配置、实际权限及回退](examples/acceptance/NODE-DELIVERY.md)。
 
 ## 你可以用它做什么
 

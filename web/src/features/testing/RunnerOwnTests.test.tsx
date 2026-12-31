@@ -64,6 +64,21 @@ it('does not call local tests endpoint for old or unauthorized Center',()=>{
  expect(read).not.toHaveBeenCalled();
 });
 
+it.each(['#testing?id=fixed-receipt', '#testing?section=receipts', '#testing?section=own&id=fixed-receipt'])(
+ 'opens receipt navigation %s without loading the catalog, then allows a deliberate catalog switch', async hash=>{
+  window.history.replaceState({},'',hash);
+  const client=new NodeTestsClient();const read=vi.spyOn(client,'read').mockResolvedValue(page);
+  render(<RunnerOwnTests snapshot={own} stale={false} receipts={<p>固定检查回执</p>} refresh={refresh} client={client}/>);
+  expect(screen.getByRole('button',{name:'本机检查回执'}).getAttribute('aria-pressed')).toBe('true');
+  expect(screen.getByText('固定检查回执')).toBeTruthy();
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'我的测试条目'}));
+  await screen.findByRole('button',{name:/本机回归/});
+  expect(screen.queryByText('固定检查回执')).toBeNull();
+  expect(window.location.hash).not.toContain('id=');
+  expect(read).toHaveBeenCalledTimes(1);
+ });
+
 it('Owner permission changes are explicitly versioned, scoped and never performed during read',async()=>{
  const c=new ApiClient('owner-fixture'); const read=vi.spyOn(c,'read').mockResolvedValue({node_id:nodeID,version:0,enabled:true});
  const write=vi.spyOn(c,'write').mockResolvedValue({node_id:nodeID,version:1,enabled:false});

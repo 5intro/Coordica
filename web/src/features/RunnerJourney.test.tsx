@@ -149,6 +149,29 @@ it('pins same-title reviews and test receipts by candidate, and does not transfe
   expect(screen.queryByRole('button', { name: /此候选/ })).toBeNull();
 });
 
+it('opens exact Runner receipt links with the own-test catalog enabled and never substitutes an unknown record', async () => {
+  const reviews = ['first', 'second'].map(id => ({ id, task_id:localTask.id, commit:'fixed-'+id,state:'reviewing'}));
+  const tests = reviews.map(({id,task_id,commit})=>({id,task_id,commit,passed:1,failed:0}));
+  const state:NodeSnapshot={...ready,node_tests_supported:true,workspace_access:{role:'node',node_id:ready.node.id,project_id:'project',
+    capabilities:['read_assigned_tasks','read_own_runs','read_own_receipts','read_own_tests','manage_own_tests']},
+    workbench:{...ready.workbench,reviews,tests}};
+  const {read}=start(state);
+  await screen.findByText(assigned.title);
+  click('审查池');
+  fireEvent.change(screen.getByLabelText('筛选本机记录'),{target:{value:'first'}});
+  click('查看此候选的测试回执');
+  expect(screen.getByRole('button',{name:'本机检查回执'}).getAttribute('aria-pressed')).toBe('true');
+  expect(within(screen.getByRole('complementary',{name:'本机记录详情'})).getByText('fixed-first')).toBeTruthy();
+  act(()=>{window.history.pushState({},'','#testing?id=foreign');window.dispatchEvent(new Event('coordica-route'));});
+  expect(screen.getByText(/所选记录已不可用/)).toBeTruthy();
+  expect(within(screen.getByRole('complementary',{name:'本机记录详情'})).queryByText('fixed-second')).toBeNull();
+  read.mockResolvedValue({...state,workspace_access:{...state.workspace_access!,capabilities:['read_own_tests']}});
+  refresh();
+  await screen.findByText("当前节点没有此页面的读取权限");
+  expect(screen.queryByText('fixed-first')).toBeNull();
+  expect(screen.queryByText('fixed-second')).toBeNull();
+});
+
 it('shows unconfirmed stops and read-only Agent choices separately from capability reports', async () => {
   const { post } = start({ ...ready, runs: [{ ...localRun, state: 'failed', quiescent: false },assignedRun],
     node: { ...ready.node, scheduling_configured: true, tools: [
