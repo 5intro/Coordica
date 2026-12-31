@@ -1,6 +1,7 @@
 package gitops
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -188,13 +189,22 @@ func (g *Client) CaptureScopeChanges(ctx context.Context, repo string, base OID,
 		}
 		var actualOID string
 		if exists {
-			var h hash.Hash = sha1.New()
-			if len(base) == 64 {
-				h = sha256.New()
+			actualOID = scopeBlobOID(data, base)
+			// An explicit CRLF checkout has different physical bytes from
+			// its tree blob. Only recognize the exact built-in checkout
+			// representation allowed by fixed base attributes. Never run a
+			// Git content converter, and keep the original bytes for capture.
+			if bytes.Contains(data, []byte("\r\n")) && (!tracked || actualOID != old.oid) {
+				normalized := bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+				if !bytes.ContainsRune(normalized, '\r') && !bytes.ContainsRune(normalized, 0) &&
+					bytes.Equal(data, bytes.ReplaceAll(normalized, []byte("\n"), []byte("\r\n"))) {
+					oid := scopeBlobOID(normalized, base)
+					if (tracked && oid == old.oid || indexed && oid == idx.oid) &&
+						g.scopeBaseCRLF(ctx, repo, fs, base, scope, tree, name) {
+						actualOID = oid
+					}
+				}
 			}
-			fmt.Fprintf(h, "blob %d\x00", len(data))
-			h.Write(data)
-			actualOID = hex.EncodeToString(h.Sum(nil))
 		}
 		if indexDiff && (indexed != exists || indexed && (idx.oid != actualOID || idx.mode != mode)) {
 			// Distinct staged and physical versions cannot be represented by this
@@ -245,6 +255,56 @@ func (g *Client) CaptureScopeChanges(ctx context.Context, repo string, base OID,
 		return result, ErrCAS
 	}
 	return result, nil
+}
+
+func scopeBlobOID(data []byte, base OID) string {
+	var h hash.Hash = sha1.New()
+	if len(base) == 64 {
+		h = sha256.New()
+	}
+	fmt.Fprintf(h, "blob %d\x00", len(data))
+	h.Write(data)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Only fixed ordinary base-tree attribute files may participate. A mutable
+// info/attributes override or protected attribute path makes this comparison
+// unavailable, rather than reading it or trusting a current worktree override.
+func (g *Client) scopeBaseCRLF(ctx context.Context, repo string, fs *os.Root, base OID, scope *Scope, tree map[string]scopeTreeEntry, name string) bool {
+	if _, err := fs.Lstat(filepath.FromSlash(".git/info/attributes")); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	parts := strings.Split(name, "/")
+	for i := 0; i < len(parts); i++ {
+		attr := strings.Join(append(append([]string{}, parts[:i]...), ".gitattributes"), "/")
+		if entry, exists := tree[attr]; exists {
+			if ScopeSensitivePath(attr) || len(scope.Check([]string{attr}).Protected) != 0 || entry.mode != "100644" && entry.mode != "100755" {
+				return false
+			}
+		}
+	}
+	// check-attr resolves attributes, not file content, and invokes no filter.
+	// Older Git with no --source support retains the conservative raw compare.
+	names := []string{"text", "eol", "filter", "ident", "working-tree-encoding"}
+	args := append([]string{"check-attr", "--source=" + string(base), "-z"}, names...)
+	out, err := g.run(ctx, repo, []string{"GIT_ATTR_NOSYSTEM=1"}, append(args, "--", name)...)
+	if err != nil {
+		return false
+	}
+	fields := strings.Split(string(out), "\x00")
+	if len(fields) != 3*len(names)+1 || fields[len(fields)-1] != "" {
+		return false
+	}
+	for i, attr := range names {
+		if fields[3*i] != name || fields[3*i+1] != attr {
+			return false
+		}
+	}
+	// Explicit eol=crlf with default/explicit text only, no other transforms.
+	// text=auto is deliberately excluded: Git's binary heuristics are not
+	// replicated by this limited exact checkout comparison.
+	return (fields[2] == "set" || fields[2] == "unspecified") && fields[5] == "crlf" &&
+		fields[8] == "unspecified" && fields[11] == "unspecified" && fields[14] == "unspecified"
 }
 
 // Check every component before opening. os.Root prevents path escapes even

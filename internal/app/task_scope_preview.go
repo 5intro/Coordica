@@ -69,19 +69,27 @@ func (w *Integrator) PreviewTaskScope(ctx context.Context, a Actor, in domain.Ta
 			if e != nil {
 				return e
 			}
-			var generation int64
-			for _, r := range runs {
-				if r.TaskID == task.ID && r.Kind == "implement" && r.Generation > generation {
-					base = r.Base
-					expectedMain = r.Base
-					if r.CandidateID != "" {
-						candidate, e := scopeRepairCandidate(tx, task, p, r)
-						if e != nil {
-							return e
-						}
-						expectedMain = candidate.Main
+			// Historical repair candidates may be intentionally invalidated
+			// after a baseline revision. Select the current generation first;
+			// only its original fixed input can constrain this preview.
+			var latest *domain.Run
+			for i := range runs {
+				r := &runs[i]
+				if r.TaskID == task.ID && r.Kind == "implement" && (latest == nil || r.Generation > latest.Generation) {
+					latest = r
+				}
+			}
+			if latest != nil {
+				if latest.BaselineVersion != task.BaselineVersion || latest.BaselineDigest != task.BaselineDigest || latest.PolicyVersion != p.PolicyVersion {
+					return domain.Fail("conflict", "最近实现执行所属基线或项目策略已变化")
+				}
+				base, expectedMain = latest.Base, latest.Base
+				if latest.CandidateID != "" {
+					candidate, e := scopeRepairCandidate(tx, task, p, *latest)
+					if e != nil {
+						return e
 					}
-					generation = r.Generation
+					expectedMain = candidate.Main
 				}
 			}
 		}

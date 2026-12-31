@@ -58,11 +58,11 @@ func (r *Runner) nodeDeliveryTick(ctx context.Context) error {
 	if g == nil {
 		return nil
 	}
-	if g.NodeID != r.config.NodeID || g.Spec.Repository != r.deliveryRepository() {
+	if g.DeliveryID == "" || g.NodeID != r.config.NodeID || g.Spec.Repository != r.deliveryRepository() {
 		return errors.New("foreign node or repository grant")
 	}
-	dir := filepath.Join(r.config.DataDir, "delivery-workspaces", runName(g.ProjectID+"/"+g.CandidateID+"/"+g.Spec.Head))
-	work := filepath.Join(dir, "工作区")
+	work := nodedelivery.Workspace(r.config.DataDir, *g)
+	dir := filepath.Dir(work)
 	if _, err := os.Stat(work); errors.Is(err, os.ErrNotExist) {
 		if err = os.MkdirAll(dir, 0700); err != nil {
 			return err

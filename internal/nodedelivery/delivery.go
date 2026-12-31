@@ -100,6 +100,14 @@ func (w Worker) validate(g Grant) error {
 	return domain.ValidatePublication(domain.Project{RepositoryURL: "https://github.com/" + rep, Publication: &domain.PublicationPolicy{Mode: "github", RequiredChecks: spec.RequiredChecks, ReviewProviders: spec.ReviewProviders}})
 }
 
+// Workspace isolates checks and their declared outputs by the authorized
+// delivery ID. An Owner-approved failed-test retry receives a new ID and a
+// fresh fixed snapshot; a repeated grant retains its own checkout and receipt.
+func Workspace(dataDir string, g Grant) string {
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%q/%q/%q/%q", g.ProjectID, g.CandidateID, g.Spec.Head, g.DeliveryID)))
+	return filepath.Join(dataDir, "delivery-workspaces", hex.EncodeToString(sum[:16]), "工作区")
+}
+
 func receiptPath(dir string, g Grant) string {
 	// Stable across replay, with separate generation/candidate records; the
 	// Center must not grant another generation until uncertain writes reconcile.

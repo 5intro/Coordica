@@ -175,3 +175,42 @@ func TestScopeCaptureDetectsTrackedProtectedDriftWithoutCopyingBytes(t *testing.
 		check(1)
 	}
 }
+
+func TestScopeCaptureRecognizesFixedCRLFButNotOutsideEdit(t *testing.T) {
+	g := gitClient(t)
+	repo, _ := newRepo(t, g)
+	writeFile(t, repo, ".gitattributes", "*.txt text eol=crlf\n")
+	writeFile(t, repo, "other/nested/outside.txt", "untouched\nsecond\n")
+	base := commit(t, g, repo, "CRLF attributes")
+	// Require actual Git checkout bytes, not handcrafted line endings.
+	fresh := filepath.Join(t.TempDir(), "fresh")
+	if err := g.Clone(context.Background(), repo, fresh); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.Checkout(context.Background(), fresh, base); err != nil {
+		t.Fatal(err)
+	}
+	repo = fresh
+	outside := filepath.Join(repo, "other/nested/outside.txt")
+	b, err := os.ReadFile(outside)
+	if err != nil || string(b) != "untouched\r\nsecond\r\n" {
+		t.Fatalf("expected native CRLF checkout, got %q: %v", b, err)
+	}
+	t.Logf("separate existing VerifyClean on exact CRLF checkout: %v", g.VerifyClean(context.Background(), repo, base))
+	writeFile(t, repo, "src/main.txt", "new content\r\n")
+	capture, err := g.CaptureScopeChanges(context.Background(), repo, base, []string{"src/main.txt"}, nil)
+	if err != nil || capture.OmittedCount != 0 || len(capture.Changes) != 1 || string(capture.Changes[0].Data) != "new content\r\n" {
+		t.Fatalf("CRLF false outside diff or lost authorized bytes: %+v, %v", capture, err)
+	}
+	writeFile(t, repo, "other/nested/outside.txt", "changed\r\nsecond\r\n")
+	capture, err = g.CaptureScopeChanges(context.Background(), repo, base, []string{"src/main.txt"}, nil)
+	if err != nil || capture.OmittedCount != 1 || len(capture.Changes) != 1 {
+		t.Fatalf("outside edit hidden: %+v, %v", capture, err)
+	}
+	writeFile(t, repo, "other/nested/outside.txt", "untouched\r\nsecond\r\n")
+	// A protected base attribute may not be read for normalization.
+	capture, err = g.CaptureScopeChanges(context.Background(), repo, base, []string{"src/main.txt"}, []string{".gitattributes"})
+	if err != nil || capture.OmittedCount < 1 || len(capture.Changes) != 1 {
+		t.Fatalf("protected attribute used: %+v, %v", capture, err)
+	}
+}

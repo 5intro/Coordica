@@ -18,6 +18,11 @@ import (
 
 func nodeDeliveryFixture(t *testing.T) (*itFixture, *testPullHost) {
 	t.Helper()
+	return nodeDeliveryFixtureWithChecks(t, nil)
+}
+
+func nodeDeliveryFixtureWithChecks(t *testing.T, checks []domain.Check) (*itFixture, *testPullHost) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("local URL-rewrite executable fixture Linux/macOS only")
 	}
@@ -48,6 +53,9 @@ func nodeDeliveryFixture(t *testing.T) (*itFixture, *testPullHost) {
 		}
 		p.RepositoryURL = "https://github.com/owner/repo"
 		p.Publication.DeliveryMode = "node"
+		if checks != nil {
+			p.Checks = checks
+		}
 		return tx.Put("project", p.ID, p)
 	}); err != nil {
 		t.Fatal(err)

@@ -85,12 +85,29 @@ func TestWindowsSandboxProbeFailureClassificationsAndStopFence(t *testing.T) {
 	}
 }
 func TestCodexStructuredApprovalFailureCannotBecomeZeroExitSuccess(t *testing.T) {
-	req := fixtureRequest(t, "codex", "approval-denied")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	result, err := Execute(ctx, req, nil)
-	if result.ExitCode != 0 || !result.TreeStopped || !errors.Is(err, ErrExecutionCommandDenied) ||
-		ExecutionFailureCode(err) != "windows_command_denied" || strings.Contains(err.Error(), "fixture private detail") {
-		t.Fatalf("tool denial masked as ordinary no-op: %+v %v", result, err)
+	for _, scenario := range []string{"approval-denied", "approval-failed-tool", "approval-nonzero-tool", "approval-stderr-failed"} {
+		t.Run(scenario, func(t *testing.T) {
+			req := fixtureRequest(t, "codex", scenario)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			result, err := Execute(ctx, req, nil)
+			if result.ExitCode != 0 || !result.TreeStopped || !errors.Is(err, ErrExecutionCommandDenied) ||
+				ExecutionFailureCode(err) != "windows_command_denied" || strings.Contains(err.Error(), "fixture private detail") {
+				t.Fatalf("tool denial masked as ordinary no-op: %+v %v", result, err)
+			}
+		})
+	}
+}
+
+func TestCodexSuccessfulDiagnosticQuotationsDoNotBecomeDenial(t *testing.T) {
+	for _, scenario := range []string{"approval-quoted-output", "approval-quoted-stderr", "approval-quoted-prose"} {
+		t.Run(scenario, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			result, err := Execute(ctx, fixtureRequest(t, "codex", scenario), nil)
+			if err != nil || result.ExitCode != 0 || !result.TreeStopped || result.SessionID == "" {
+				t.Fatalf("successful diagnostic quotation rejected: %+v %v", result, err)
+			}
+		})
 	}
 }
