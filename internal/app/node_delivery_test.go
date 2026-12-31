@@ -23,6 +23,10 @@ func nodeDeliveryFixture(t *testing.T) (*itFixture, *testPullHost) {
 
 func nodeDeliveryFixtureWithChecks(t *testing.T, checks []domain.Check) (*itFixture, *testPullHost) {
 	t.Helper()
+	return nodeDeliveryFixtureWithPlan(t, checks, nil)
+}
+func nodeDeliveryFixtureWithPlan(t *testing.T, checks []domain.Check, suite *domain.TestSuite) (*itFixture, *testPullHost) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("local URL-rewrite executable fixture Linux/macOS only")
 	}
@@ -55,6 +59,11 @@ func nodeDeliveryFixtureWithChecks(t *testing.T, checks []domain.Check) (*itFixt
 		p.Publication.DeliveryMode = "node"
 		if checks != nil {
 			p.Checks = checks
+		}
+		if suite != nil {
+			if err := tx.Put("test_suite", suite.ID, *suite); err != nil {
+				return err
+			}
 		}
 		return tx.Put("project", p.ID, p)
 	}); err != nil {

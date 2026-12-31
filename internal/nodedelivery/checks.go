@@ -29,6 +29,13 @@ func LocalTest(git *gitops.Client, workspace string, selfReview func(context.Con
 				return e, err
 			}
 		}
+		// Both sources of declared outputs are fixed by the Center grant.
+		// Old grants only carry per-check outputs; they cannot manufacture
+		// additional suite authority. Validate before executing any checks.
+		outputs := append(domain.CheckOutputs(g.Checks), g.SuiteOutputPaths...)
+		if _, err := gitops.NewScope(outputs, nil); err != nil {
+			return e, err
+		}
 		sha := gitops.OID(g.Spec.Head)
 		if err := git.VerifyClean(ctx, workspace, sha); err != nil {
 			e.Quiescent = !errors.Is(err, process.ErrTreeNotStopped)
@@ -39,10 +46,6 @@ func LocalTest(git *gitops.Client, workspace string, selfReview func(context.Con
 		e.Quiescent = quiet
 		if err != nil || !quiet {
 			return e, errors.New("local supervised checks failed or did not stop")
-		}
-		var outputs []string
-		for _, c := range g.Checks {
-			outputs = append(outputs, c.OutputPaths...)
 		}
 		if err := git.VerifyCheckOutputs(ctx, workspace, sha, outputs); err != nil {
 			e.Quiescent = !errors.Is(err, process.ErrTreeNotStopped)

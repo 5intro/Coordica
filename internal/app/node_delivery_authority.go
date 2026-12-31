@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"coordica/internal/domain"
+	"coordica/internal/gitops"
 	"coordica/internal/nodedelivery"
 	"coordica/internal/store"
 )
@@ -79,6 +80,35 @@ func nodeDeliveryContract(tx *store.Tx, a Actor, candidateID string) (nodedelive
 		AuthorizationVersion: c.AuthorizationVersion, PolicyVersion: c.PolicyVersion,
 		Spec:   domain.PullRequestSpec{Repository: repo, Branch: "coordica/" + t.ID, TargetBranch: p.TargetBranch, Head: c.Commit, Base: c.Main, Title: t.Title, RequiredChecks: p.Publication.RequiredChecks, ReviewProviders: p.Publication.ReviewProviders},
 		Checks: candidateChecks(p, c), AllowedPaths: t.AllowedPaths, ProtectedPaths: p.ProtectedPaths}
+	if c.CheckPlan != nil {
+		// Bind the exact selected suite output authority, not every current
+		// project suite. The additional paths are part of the immutable grant
+		// and therefore compared during each operation, receipt, and replay.
+		// No extra paths means an old grant's existing Checks remain sufficient.
+		perCheck := domain.CheckOutputs(g.Checks)
+		seen := make(map[string]bool, len(perCheck))
+		for _, path := range c.CheckPlan.OutputPaths {
+			seen[path] = true
+		}
+		for _, path := range perCheck {
+			if !seen[path] {
+				return nodedelivery.Grant{}, domain.Fail("conflict", "固定检查计划缺少已声明的检查输出")
+			}
+		}
+		clear(seen)
+		for _, path := range perCheck {
+			seen[path] = true
+		}
+		for _, path := range c.CheckPlan.OutputPaths {
+			if !seen[path] {
+				g.SuiteOutputPaths = append(g.SuiteOutputPaths, path)
+				seen[path] = true
+			}
+		}
+		if _, err = gitops.NewScope(g.SuiteOutputPaths, nil); err != nil {
+			return nodedelivery.Grant{}, domain.Fail("conflict", "固定检查计划包含无效输出路径")
+		}
+	}
 	return g, nil
 }
 

@@ -36,6 +36,10 @@ type Grant struct {
 	Spec                                            domain.PullRequestSpec
 	PreviousHead                                    string
 	Checks                                          []domain.Check
+	// Only the fixed plan's additional suite output paths are stored here.
+	// Per-check outputs already travel in Checks. Omit an empty extension so
+	// a legacy grant with exactly the same output authority remains valid.
+	SuiteOutputPaths []string `json:",omitempty"`
 }
 
 type Evidence struct {
@@ -139,6 +143,7 @@ func cloneGrant(g Grant) Grant {
 		p.Kinds = slices.Clone(p.Kinds)
 		p.CheckNames = maps.Clone(p.CheckNames)
 	}
+	g.SuiteOutputPaths = slices.Clone(g.SuiteOutputPaths)
 	g.Checks = slices.Clone(g.Checks)
 	for i := range g.Checks {
 		c := &g.Checks[i]
