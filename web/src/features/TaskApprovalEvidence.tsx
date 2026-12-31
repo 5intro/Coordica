@@ -1,4 +1,4 @@
-import type { Capability, Node, Task, ToolScheduling } from '../api.generated';
+import type { Capability, Node, ScopePathIssue, Task, ToolScheduling } from '../api.generated';
 import { time } from '../components/ui';
 
 export function TaskAllowedPaths({ paths }: { paths: Task['allowed_paths'] }) {
@@ -66,8 +66,8 @@ function RunnerToolReports({ tool, nodes, stale }: { tool: string; nodes: Node[]
   </>;
 }
 
-export function TaskApprovalEvidence({ task, runner, nodes, snapshotStale }: {
-  task: Task; runner?: Node; nodes: Node[]; snapshotStale: boolean;
+export function TaskApprovalEvidence({ task, runner, nodes, snapshotStale, scopeIssue }: {
+  task: Task; runner?: Node; nodes: Node[]; snapshotStale: boolean; scopeIssue?: ScopePathIssue;
 }) {
   return <section className="task-approval-evidence" aria-label="批准前核对">
     <h3>批准前核对</h3>
@@ -77,6 +77,7 @@ export function TaskApprovalEvidence({ task, runner, nodes, snapshotStale }: {
       <div>
         <h4>允许修改的路径</h4>
         {task.allowed_paths?.length ? <TaskAllowedPaths paths={task.allowed_paths} /> : <p>无已列出的允许路径</p>}
+        {scopeIssue && <p role="status">{scopeIssue.message} 请使用「调整范围」修正草稿，修正后另行批准。</p>}
       </div>
       <div>
         <h4>执行主机{!task.codex_pilot_node_id && !task.verification && ` · ${task.tool}`}</h4>

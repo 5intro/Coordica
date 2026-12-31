@@ -2,9 +2,12 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"testing"
 
 	"coordica/internal/domain"
+	"coordica/internal/store"
 )
 
 func TestInitializationRootFileNeedsExplicitConfirmedRepositoryRoot(t *testing.T) {
@@ -33,6 +36,17 @@ func TestInitializationRootFileNeedsExplicitConfirmedRepositoryRoot(t *testing.T
 				Title: "Root entrypoint", Description: "Create the authorized project entrypoint",
 				Acceptance: "Build succeeds", Tool: "codex", AllowedPaths: []string{"index.html"},
 			})
+			if root == "src" {
+				var scope *domain.ScopePathError
+				if !errors.As(err, &scope) || scope.Issue.Category != "outside" {
+					t.Fatal("subdirectory root should reject at create", err)
+				}
+				old := domain.Task{ID: "old-root-draft", Version: 1, State: "draft", Title: "Root entrypoint", Description: "Fixture", Acceptance: "Fixture", Tool: "codex", AllowedPaths: []string{"index.html"}}
+				if e := s.DB.Update(ctx, func(tx *store.Tx) error { return tx.Put("task", old.ID, old) }); e != nil {
+					t.Fatal(e)
+				}
+				raw, err = json.Marshal(old)
+			}
 			task := decodeTest[domain.Task](t, raw, err)
 			_, err = s.TaskAction(ctx, owner, "approve", task.ID, "approve", domain.VersionRequest{
 				ExpectedVersion: task.Version,

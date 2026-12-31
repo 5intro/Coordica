@@ -5,12 +5,12 @@ import { InitializationAnswers } from './initializationAnswers';
 import { InitializationPolicies } from './initializationPolicies';
 import { AcceptanceSignoffActions } from './acceptanceSignoffs';
 import { WorkNotes } from './workNotes';
-import type { Snapshot, Problem, ConversationInput, Initialization } from '../api.generated';
+import type { Snapshot, Problem, ScopePathIssue, ConversationInput, Initialization } from '../api.generated';
 
 export type PendingConsultation = { kind: 'consult' | 'propose'; body: ConversationInput; key: string };
 
 export class ApiError extends Error {
-  constructor(public readonly code: string, message: string, public readonly status: number = 0) {
+  constructor(public readonly code: string, message: string, public readonly status: number = 0, public readonly scopeIssue?: ScopePathIssue) {
     super(message);
     this.name = 'ApiError';
   }
@@ -76,6 +76,7 @@ export class ApiClient {
           typeof problem?.code === 'string' ? problem.code : 'request_failed',
           typeof problem?.message === 'string' ? problem.message : `请求失败（HTTP ${response.status}）`,
           response.status,
+          problem?.scope_issue ?? undefined,
         );
       }
       return body as T;
