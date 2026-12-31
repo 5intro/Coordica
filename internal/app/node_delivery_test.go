@@ -16,7 +16,8 @@ import (
 	"coordica/internal/store"
 )
 
-func TestNodeDeliveryFixedCandidateAndNodeOwnsRemoteEffects(t *testing.T) {
+func nodeDeliveryFixture(t *testing.T) (*itFixture, *testPullHost) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("local URL-rewrite executable fixture Linux/macOS only")
 	}
@@ -57,10 +58,19 @@ func TestNodeDeliveryFixedCandidateAndNodeOwnsRemoteEffects(t *testing.T) {
 	if err != nil || string(raw) != "null" {
 		t.Fatalf("legacy claim: %s %v", raw, err)
 	}
+	if got := f.snapshot(t).Tasks[0].DispatchWaitReason; got != "node_delivery_unavailable" {
+		t.Fatalf("legacy runner wait reason = %q", got)
+	}
 	f.implement(t, "src/feature.txt")
 	if err = f.w.Tick(ctx); err != nil || h.ensures != 0 {
 		t.Fatalf("Center must not publish branch or create PR: %v", err)
 	}
+	return f, h
+}
+
+func localDelivery(t *testing.T, f *itFixture, h *testPullHost) (nodedelivery.Worker, *nodedelivery.Grant) {
+	t.Helper()
+	ctx := context.Background()
 	g, err := f.s.NextNodeDelivery(ctx, f.node)
 	if err != nil || g == nil {
 		t.Fatal("node grant missing", err)
@@ -77,7 +87,7 @@ func TestNodeDeliveryFixedCandidateAndNodeOwnsRemoteEffects(t *testing.T) {
 	if err = f.g.CloneSnapshot(ctx, bundle, gitops.OID(g.Spec.Head), work); err != nil {
 		t.Fatal(err)
 	}
-	local := nodedelivery.Worker{DataDir: t.TempDir(), WorkDir: work, NodeID: f.node.NodeID, Branches: gitops.New(wrapper), Pulls: h,
+	local := nodedelivery.Worker{DataDir: t.TempDir(), WorkDir: work, NodeID: f.node.NodeID, Branches: f.w.Git, Pulls: h,
 		Authorize: func(ctx context.Context, g nodedelivery.Grant, action string) error {
 			return f.s.AuthorizeNodeDelivery(ctx, f.node, NodeDeliveryOperation{Grant: g, Action: action})
 		},
@@ -89,6 +99,14 @@ func TestNodeDeliveryFixedCandidateAndNodeOwnsRemoteEffects(t *testing.T) {
 			result, err := f.g.CheckScope(ctx, work, gitops.OID(g.Spec.Base), gitops.OID(g.Spec.Head), scope)
 			return err == nil && result.Scope.Allowed, err
 		})}
+	return local, g
+}
+
+func TestNodeDeliveryFixedCandidateAndNodeOwnsRemoteEffects(t *testing.T) {
+	ctx := context.Background()
+	f, h := nodeDeliveryFixture(t)
+	local, g := localDelivery(t, f, h)
+	var err error
 	step := func(want string) {
 		t.Helper()
 		r, err := local.Advance(ctx, *g)

@@ -215,7 +215,9 @@ func (w *Integrator) syncPullRequest(ctx context.Context, c domain.Candidate, fo
 	if e != nil {
 		return c, w.recordPullError(ctx, c, "PR 同步失败；保留原分支与 PR 绑定等待核对")
 	}
-	if facts.Head == c.Commit && facts.State == "open" {
+	// Approval belongs to this exact head/base pair. A moved base goes
+	// straight to invalidation without first publishing a stale success.
+	if facts.Head == c.Commit && facts.Base == c.Main && facts.State == "open" {
 		state, allowed, err := w.reserveReviewStatus(ctx, c, facts)
 		if err != nil || !allowed {
 			return c, err

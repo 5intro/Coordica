@@ -143,6 +143,22 @@ func reserveNodeDelivery(tx *store.Tx, a Actor, candidateID string) (nodeDeliver
 	return b, tx.Put("node_delivery", g.TaskID, b)
 }
 
+// A candidate can be rebuilt under the same ID. Operations and receipts
+// must both match its current SHA, Run, checks and authorization versions.
+func checkCurrentDelivery(tx *store.Tx, a Actor, g nodedelivery.Grant) error {
+	current, err := nodeDeliveryContract(tx, a, g.CandidateID)
+	if err != nil {
+		return err
+	}
+	current.DeliveryID = g.DeliveryID
+	current.PreviousHead = g.PreviousHead
+	current.Spec.Number = g.Spec.Number
+	if !reflect.DeepEqual(current, g) {
+		return domain.Fail("forbidden", "固定候选或归属已变化")
+	}
+	return nil
+}
+
 // authorizeNodeDelivery checks the immutable grant against a fresh transaction
 // before each operation. No grant can create merge authority from self-review.
 // For merge, a future orchestrator must link the original exact landing intent
@@ -155,15 +171,8 @@ func authorizeNodeDelivery(tx *store.Tx, a Actor, g nodedelivery.Grant, action s
 	if !reflect.DeepEqual(b.Grant, g) {
 		return domain.Fail("forbidden", "交付授权版本已变化")
 	}
-	current, err := nodeDeliveryContract(tx, a, g.CandidateID)
-	if err != nil {
+	if err := checkCurrentDelivery(tx, a, g); err != nil {
 		return err
-	}
-	current.DeliveryID = g.DeliveryID
-	current.PreviousHead = g.PreviousHead
-	current.Spec.Number = g.Spec.Number
-	if !reflect.DeepEqual(current, g) {
-		return domain.Fail("forbidden", "固定候选或归属已变化")
 	}
 	if action == "inspect" {
 		if b.Phase != "review_wait" && b.Phase != "merge" {
@@ -182,7 +191,7 @@ func authorizeNodeDelivery(tx *store.Tx, a Actor, g nodedelivery.Grant, action s
 			return domain.Fail("conflict", "缺少独立合并授权")
 		}
 		var in domain.Intent
-		if err = tx.Get("intent", b.MergeIntentID, &in); err != nil {
+		if err := tx.Get("intent", b.MergeIntentID, &in); err != nil {
 			return err
 		}
 		if in.CandidateID != g.CandidateID || in.Expected != g.Spec.Base || in.Desired != g.Spec.Head || in.PublicationMode != "github" || in.PullRequestNumber < 1 ||
@@ -190,11 +199,11 @@ func authorizeNodeDelivery(tx *store.Tx, a Actor, g nodedelivery.Grant, action s
 			return domain.Fail("conflict", "固定合并授权已变化")
 		}
 		var c domain.Candidate
-		if err = tx.Get("candidate", g.CandidateID, &c); err != nil {
+		if err := tx.Get("candidate", g.CandidateID, &c); err != nil {
 			return err
 		}
 		var bound pullRequestBinding
-		if err = tx.Get("pull_request", g.TaskID, &bound); err != nil {
+		if err := tx.Get("pull_request", g.TaskID, &bound); err != nil {
 			return err
 		}
 		if bound.Number != in.PullRequestNumber || bound.CandidateID != g.CandidateID || bound.Head != g.Spec.Head || bound.Desired != g.Spec.Head {

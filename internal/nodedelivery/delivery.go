@@ -322,6 +322,11 @@ func (w Worker) advanceMerge(ctx context.Context, path string, r Receipt, spec d
 		r.Stage = "merged"
 		return r, save(path, r)
 	}
+	// A stale open read cannot tell a rejected request from a merge still
+	// in flight. Once sent, this intent is observation-only across restarts.
+	if r.Stage == "merge_pending" {
+		return r, errors.New("awaiting confirmation of the original merge")
+	}
 	r.PullRequest = publicFacts(facts)
 	if facts.State != "open" || !facts.MergeReady || facts.CI != "success" || facts.Review == "changes_requested" ||
 		!domain.ExternalReviewsReady(spec.ReviewProviders, facts.ExternalReviews, spec.Head) {
@@ -340,6 +345,14 @@ func (w Worker) advanceMerge(ctx context.Context, path string, r Receipt, spec d
 		return r, err
 	}
 	if _, err = w.Pulls.Merge(ctx, spec); err != nil {
+		// Only a definite refusal permits another attempt. The GitHub adapter
+		// maps 405/409/422 to ErrPublicationNotReady and keeps 401/403 private.
+		if errors.Is(err, domain.ErrPublicationNotReady) || err.Error() == "GitHub HTTP 401" || err.Error() == "GitHub HTTP 403" {
+			r.Stage = "review_wait"
+			if saveErr := save(path, r); saveErr != nil {
+				return r, errors.Join(err, saveErr)
+			}
+		}
 		return r, err
 	}
 	// Do not claim successful integration until next exact remote read.
