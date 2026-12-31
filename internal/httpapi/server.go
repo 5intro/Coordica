@@ -431,6 +431,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.ResolveDecision(ctx, a, key, parts[1], in)
 		}
+	case path == "project/check-parameters":
+		var in domain.ProjectPolicyRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.ReviseCheckParameters(ctx, a, key, in)
+		}
 	case path == "project/policy":
 		var in domain.ProjectPolicyRequest
 		if err = decode(r, &in); err == nil {

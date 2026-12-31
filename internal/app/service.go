@@ -150,7 +150,7 @@ func (s *Service) Export(ctx context.Context, a Actor) (domain.Snapshot, error) 
 	return s.snapshot(ctx, a, -1)
 }
 func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain.Snapshot, error) {
-	v := domain.Snapshot{APIVersion: domain.APIVersion, TaskLifecycleRouting: true, ScopePreviewSupported: true, WorkShareRouting: true, NodeDeliverySupported: true, CodexPilotRouting: s.CodexPilotRouting}
+	v := domain.Snapshot{APIVersion: domain.APIVersion, TaskLifecycleRouting: true, ScopePreviewSupported: true, CheckParameterRevisionSupported: true, WorkShareRouting: true, NodeDeliverySupported: true, CodexPilotRouting: s.CodexPilotRouting}
 	if err := owner(a); err != nil {
 		return v, err
 	}
@@ -378,7 +378,7 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 		return nil, err
 	}
 	return s.mutateWithCheck(ctx, a, key, "task."+id+"."+action, req, func(tx *store.Tx) error {
-		if action == "approve" || action == "resume" || action == "retry-integration" {
+		if action == "approve" || action == "resume" || action == "retry-integration" || action == "retry-checks" {
 			return baselineGate(tx, nil, false)
 		}
 		return nil
@@ -391,6 +391,10 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			return nil, err
 		}
 		switch action {
+		case "retry-checks":
+			if err := s.retryCandidateChecks(tx, a, &t); err != nil {
+				return nil, err
+			}
 		case "retry-integration":
 			if err := s.retryCandidatePreparation(tx, a, &t); err != nil {
 				return nil, err
@@ -413,14 +417,17 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			}
 			// These holds already prohibit dispatch. Replacing one with a
 			// generic pause would bypass its decision or fresh proof on resume.
-			if t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" || t.HoldReason == "execution_preflight_failed" {
-				return nil, domain.Fail("conflict", "任务已等待范围决定或执行预检，不能改为普通暂停")
+			if t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" || t.HoldReason == "execution_preflight_failed" || t.HoldReason == "check_configuration" {
+				return nil, domain.Fail("conflict", "任务已等待范围决定、执行预检或检查配置修正，不能改为普通暂停")
 			}
 			t.HoldReason = "paused"
 			if err := requestStop(tx, t.ID); err != nil {
 				return nil, err
 			}
 		case "resume":
+			if t.HoldReason == "check_configuration" {
+				return nil, domain.Fail("conflict", "请先修正检查参数并显式重新验证原候选")
+			}
 			if t.CodexPilotNodeID != "" && t.Generation != 0 && t.CurrentCandidateID == "" {
 				return nil, domain.Fail("conflict", "Codex 内测任务已领取，请查看该次运行记录")
 			}

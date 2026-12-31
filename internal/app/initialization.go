@@ -88,7 +88,7 @@ func baselineGate(tx *store.Tx, t *domain.Task, bind bool) error {
 	if e != nil {
 		return e
 	}
-	if v.Status != "initialized" || v.Version < 1 || v.ApprovedVersion != v.Version || v.Digest == "" || v.ApprovedDigest != v.Digest || v.Digest != initializationDigest(v) || v.ApprovedBaseline == nil || len(p.Checks) == 0 || v.PolicyDigest != initializationPolicy(p) {
+	if v.Status != "initialized" || v.Version < 1 || v.ApprovedVersion != v.Version || v.Digest == "" || v.ApprovedDigest != v.Digest || v.Digest != initializationDigest(v) || v.ApprovedBaseline == nil || len(p.Checks) == 0 || !checkParameterPolicyMatches(tx, v, p) {
 		return domain.Fail("initialization_required", "项目需要 Leader 初始化与 Owner 确认精确基线版本")
 	}
 	if v.Result == nil || !v.Result.Ready {

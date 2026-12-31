@@ -7625,6 +7625,9 @@
             "null"
           ]
         },
+        "check_parameter_revision_supported": {
+          "type": "boolean"
+        },
         "codex_pilot_routing": {
           "type": "boolean"
         },

@@ -1505,6 +1505,7 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  check_parameter_revision_supported?: boolean;
   scope_preview_supported?: boolean;
   task_lifecycle_routing?: boolean;
   task_scope_issues?: Record<string, ScopePathIssue>;

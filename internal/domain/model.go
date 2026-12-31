@@ -269,7 +269,8 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
-	ScopePreviewSupported bool `json:"scope_preview_supported,omitempty"`
+	CheckParameterRevisionSupported bool `json:"check_parameter_revision_supported,omitempty"`
+	ScopePreviewSupported           bool `json:"scope_preview_supported,omitempty"`
 
 	TaskLifecycleRouting bool `json:"task_lifecycle_routing,omitempty"`
 

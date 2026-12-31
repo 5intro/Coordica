@@ -54,12 +54,16 @@ func (s *Service) ReviseAgreement(ctx context.Context, a Actor, key string, req 
 		if busy {
 			return nil, domain.Fail("busy", "初始化尚未停止")
 		}
+		oldDigest := current.Digest
 		current.AgreementRevision = &domain.AgreementRevision{PreviousVersion: current.Version, PreviousDigest: current.Digest, Baseline: next, Reason: req.Reason, CreatedAt: s.Now()}
 		current.Version++
 		current.ApprovedVersion = current.Version
 		current.ApprovedBaseline = &next
 		current.Digest = initializationDigest(current)
 		current.ApprovedDigest = current.Digest
+		if err = carryCheckParameterRevision(tx, oldDigest, current.Digest); err != nil {
+			return nil, err
+		}
 		current.Detail = "Owner 已单独确认协作约定修订；未重跑初始化"
 		if err = tx.Put("initialization", "current", current); err != nil {
 			return nil, err

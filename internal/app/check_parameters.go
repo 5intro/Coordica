@@ -1,0 +1,250 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"coordica/internal/domain"
+	"coordica/internal/store"
+)
+
+// A narrow execution-parameter revision is not a new normative baseline.
+// Persist the exact original/current check lists and baseline binding; ordinary
+// policy edits keep their existing full invalidation path.
+type checkParameterRevision struct {
+	BaselineDigest    string
+	PolicyVersion     int64
+	TestPolicyVersion int64
+	Original, Current []domain.Check
+}
+
+var pythonCommand = regexp.MustCompile(`^python(?:[0-9]+(?:\.[0-9]+)?)?(?:\.exe)?$`)
+var pySelector = regexp.MustCompile(`^-[23](?:\.[0-9]+)?$`)
+
+func sameCheck(a, b domain.Check) bool {
+	return a.Name == b.Name && a.Command == b.Command && a.TimeoutSeconds == b.TimeoutSeconds &&
+		sameStrings(a.Args, b.Args) && sameStrings(a.RequiredPaths, b.RequiredPaths) && sameStrings(a.OutputPaths, b.OutputPaths)
+}
+func sameChecks(a, b []domain.Check) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !sameCheck(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// Python -B prevents bytecode writes but does not remove or replace business
+// tests. Arbitrary argument replacement, command substitution or path policy
+// changes require the ordinary explicit policy/baseline review.
+func pythonBytecodeCorrection(old, proposed domain.Check) bool {
+	command := strings.ToLower(path.Base(strings.ReplaceAll(old.Command, "\\", "/")))
+	pos := 0
+	if command == "py" || command == "py.exe" {
+		if len(old.Args) > 0 && pySelector.MatchString(old.Args[0]) {
+			pos = 1
+		}
+	} else if !pythonCommand.MatchString(command) {
+		return false
+	}
+	if len(old.Args) > pos && old.Args[pos] == "-B" {
+		return false
+	}
+	expected := old
+	expected.Args = slices.Insert(slices.Clone(old.Args), pos, "-B")
+	return sameCheck(expected, proposed)
+}
+
+func revisedPythonChecks(old, proposed []domain.Check) bool {
+	if len(old) == 0 || len(old) != len(proposed) {
+		return false
+	}
+	changed := false
+	for i := range old {
+		if sameCheck(old[i], proposed[i]) {
+			continue
+		}
+		if !pythonBytecodeCorrection(old[i], proposed[i]) {
+			return false
+		}
+		changed = true
+	}
+	return changed
+}
+
+func checkParameterPolicyMatches(tx *store.Tx, v domain.Initialization, p domain.Project) bool {
+	if v.PolicyDigest == initializationPolicy(p) {
+		return true
+	}
+	var revision checkParameterRevision
+	if tx.Get("check_parameter_revision", "current", &revision) != nil ||
+		revision.BaselineDigest != v.Digest || revision.PolicyVersion != p.PolicyVersion ||
+		revision.TestPolicyVersion > p.TestPolicyVersion || !sameChecks(revision.Current, p.Checks) ||
+		!revisedPythonChecks(revision.Original, revision.Current) {
+		return false
+	}
+	p.Checks = revision.Original
+	return v.PolicyDigest == initializationPolicy(p)
+}
+
+func (s *Service) ReviseCheckParameters(ctx context.Context, a Actor, key string, req domain.ProjectPolicyRequest) (json.RawMessage, error) {
+	if e := owner(a); e != nil {
+		return nil, e
+	}
+	return s.mutate(ctx, a, key, "project.check_parameters", req, func(tx *store.Tx) (any, error) {
+		p, e := getProject(tx)
+		if e != nil {
+			return nil, e
+		}
+		if e = version(p.Version, req.ExpectedVersion); e != nil {
+			return nil, e
+		}
+		if !p.Paused {
+			return nil, domain.Fail("conflict", "pause project before changing check parameters")
+		}
+		if e = requireQuiescence(tx, ""); e != nil {
+			return nil, e
+		}
+		if e = initializationQuiet(tx); e != nil {
+			return nil, e
+		}
+		if busy, err := initializationBusy(tx); err != nil {
+			return nil, err
+		} else if busy {
+			return nil, domain.Fail("busy", "initialization must stop before changing check parameters")
+		}
+		if e = nodeDeliveryQuiet(tx); e != nil {
+			return nil, e
+		}
+		if e = baselineGate(tx, nil, false); e != nil {
+			return nil, e
+		}
+		if !sameStrings(p.ProtectedPaths, req.ProtectedPaths) || !revisedPythonChecks(p.Checks, req.Checks) {
+			return nil, domain.Fail("invalid_input", "only adding Python -B without changing commands, tests, inputs, outputs or protection can preserve the baseline")
+		}
+		v, e := initialization(tx)
+		if e != nil {
+			return nil, e
+		}
+		previousChecks := p.Checks
+		original := previousChecks
+		if v.PolicyDigest != initializationPolicy(p) {
+			var prior checkParameterRevision
+			if e = tx.Get("check_parameter_revision", "current", &prior); e != nil {
+				return nil, e
+			}
+			original = prior.Original
+		}
+		p.Checks = req.Checks
+		p.TestPolicyVersion++
+		p.Version++
+		if e = domain.ValidateProject(p); e != nil {
+			return nil, e
+		}
+		revision := checkParameterRevision{BaselineDigest: v.Digest, PolicyVersion: p.PolicyVersion, TestPolicyVersion: p.TestPolicyVersion, Original: original, Current: p.Checks}
+		if !revisedPythonChecks(original, p.Checks) {
+			return nil, domain.Fail("invalid_input", "parameter revision no longer matches confirmed baseline")
+		}
+		candidates, e := store.List[domain.Candidate](tx, "candidate")
+		if e != nil {
+			return nil, e
+		}
+		for _, c := range candidates {
+			switch c.State {
+			case "landed", "invalidated", "rejected", "accepted":
+				continue // failed fixed candidates retain their old evidence and need explicit recheck
+			case "landing", "reconciling":
+				return nil, domain.Fail("busy", "publication must be reconciled before changing check parameters")
+			case "prechecking", "reviewing", "validating", "ready_to_land":
+				// Rebuild the exact same candidate's plan (only baseline command
+				// parameters changed, suite selections remain fixed).
+				if c.CheckPlan == nil || len(c.CheckPlan.Checks) < len(original) {
+					return nil, domain.Fail("conflict", "candidate lacks a fixed check plan")
+				}
+				plan := *c.CheckPlan
+				if !sameChecks(plan.Checks[:len(original)], previousChecks) || plan.PolicyVersion != p.TestPolicyVersion-1 {
+					return nil, domain.Fail("conflict", "candidate check plan differs from approved project checks")
+				}
+				plan.Checks = append(slices.Clone(p.Checks), plan.Checks[len(original):]...)
+				plan.PolicyVersion, plan.Digest = p.TestPolicyVersion, ""
+				raw, err := json.Marshal(plan)
+				if err != nil {
+					return nil, err
+				}
+				plan.Digest = Hash(string(raw))
+				if e = archiveCandidateChecks(tx, c); e != nil {
+					return nil, e
+				}
+				resetCandidateChecks(&c, plan)
+				if e = tx.Put("candidate", c.ID, c); e != nil {
+					return nil, e
+				}
+			default:
+				return nil, domain.Fail("conflict", "unsupported candidate state during check parameter revision")
+			}
+		}
+		if e = tx.Put("project", p.ID, p); e != nil {
+			return nil, e
+		}
+		if e = tx.Put("check_parameter_revision", "current", revision); e != nil {
+			return nil, e
+		}
+		if e = tx.Put("check_parameter_revision_history", ID("check_revision_"), revision); e != nil {
+			return nil, e
+		}
+		return p, s.audit(tx, a, "project.check_parameters", p.ID, "Python -B only; baseline retained; fresh check policy")
+	})
+}
+
+func resetCandidateChecks(c *domain.Candidate, plan domain.CheckPlan) {
+	c.CheckPlan = &plan
+	c.State = "prechecking"
+	c.Checks = nil
+	c.CheckRunID = ""
+	c.Review = nil
+	c.ApprovedCommit = ""
+	c.Detail = "Owner approved revised check parameters; fresh validation and review required"
+	c.Version++
+}
+
+// Keep prior review/check evidence at the exact candidate version before
+// regenerating its check plan, including reviewed candidates rejected on
+// final validation. Run evidence is separately immutable.
+func archiveCandidateChecks(tx *store.Tx, c domain.Candidate) error {
+	return tx.Put("candidate_check_history", fmt.Sprintf("%s:%d", c.ID, c.Version), c)
+}
+
+// A text-only Owner agreement revision carries the previously approved
+// operational correction to the new baseline identity. It never changes
+// the original policy or the effective check list.
+func carryCheckParameterRevision(tx *store.Tx, oldDigest, newDigest string) error {
+	p, err := getProject(tx)
+	if err != nil {
+		return err
+	}
+	var revision checkParameterRevision
+	if err = tx.Get("check_parameter_revision", "current", &revision); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if revision.BaselineDigest != oldDigest || revision.PolicyVersion != p.PolicyVersion ||
+		!sameChecks(revision.Current, p.Checks) {
+		return nil
+	}
+	revision.BaselineDigest = newDigest
+	if err = tx.Put("check_parameter_revision", "current", revision); err != nil {
+		return err
+	}
+	return tx.Put("check_parameter_revision_history", ID("check_revision_"), revision)
+}
