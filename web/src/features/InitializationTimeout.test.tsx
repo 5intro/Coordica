@@ -28,3 +28,18 @@ it('shows safe failure category, phase, elapsed and next action without treating
  expect(screen.getByText('读取审批失败')).toBeTruthy();
  expect(screen.getByText(/Leader 分析 · 已用 17 秒 · 重试 1 \/ 3/)).toBeTruthy();
 });
+
+it.each([
+  ['sandbox_configuration', '原生沙箱配置不可用'],
+  ['sandbox_access', '执行环境读取核验失败'],
+  ['sandbox_readonly_violation', '只读限制核验失败'],
+  ['startup_encoding', '启动脚本编码或入口异常'],
+  ['network', '执行环境网络连接失败'],
+  ['execution_environment', '实际执行环境未就绪'],
+  ['missing_read_evidence', '未获得所需源码读取证据'],
+])('shows a distinct finite diagnostic for %s', (code, label) => {
+  const current = {...readyInitialization, status:'draft', operation_state:'failed', operation_failure_code:code, operation_failure_stage:'leader', result:null};
+  render(<ProjectInitialization snapshot={{...centerSnapshot, project:{...centerSnapshot.project!, paused:true}, initialization:current}} client={new ApiClient('owner')} refresh={vi.fn()}/>);
+  expect(screen.getByText(label)).toBeTruthy();
+  expect(screen.getByText('分析未完成')).toBeTruthy();
+});

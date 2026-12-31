@@ -159,7 +159,7 @@ func runnerRoute(r *http.Request) bool {
 	}
 	if r.Method == http.MethodPost && len(parts) == 3 {
 		switch parts[2] {
-		case "heartbeat", "complete", "artifacts", "block", "request_scope", "dsh-binding-link-correction",
+		case "heartbeat", "complete", "artifacts", "block", "request_scope", "scope-preservation", "dsh-binding-link-correction",
 			"dsh-resume-evidence", "dsh-resume-claim", "dsh-resume-result", "dsh-followup-claim", "dsh-followup-prepared", "dsh-dispatch-take", "dsh-dispatch-open", "dsh-dispatch-prompt", "dsh-dispatch-report":
 			return true
 		}
@@ -471,6 +471,21 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.BindWorkShare(ctx, a, key, parts[1], in)
 		}
+	case path == "task-scope/preview":
+		var in domain.TaskScopePreviewRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Integration.PreviewTaskScope(ctx, a, in)
+		}
+	case len(parts) == 3 && parts[0] == "scope-requests" && parts[2] == "resolve":
+		var in domain.ScopeResolutionRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Integration.ResolveScopeRequest(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "routing":
+		var in domain.TaskRoutingRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.BindTaskRouting(ctx, a, key, parts[1], in)
+		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "work-share":
 		var in domain.TaskWorkShareRequest
 		if err = decode(r, &in); err == nil {
@@ -682,6 +697,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.RequirementProposal
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.SubmitRequirement(ctx, a, key, in)
+		}
+	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "scope-preservation":
+		var in domain.ScopePreservationReceipt
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.RecordScopePreservation(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "runs" && parts[2] == "heartbeat":
 		var in domain.HeartbeatRequest

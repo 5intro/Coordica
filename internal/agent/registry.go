@@ -259,8 +259,12 @@ func launchArgs(def Definition, req Request) []string {
 			model = "gpt-6.1-sol"
 		}
 		args = append(args, "--ignore-user-config", "--disable", "multi_agent", "--model", model)
-		if runtime.GOOS == "windows" && req.Role == "leader" {
-			args = append(args, "--config", "windows.sandbox="+codexEffortValue(req.Executable, windowsLeaderSandbox()))
+		if runtime.GOOS == "windows" {
+			mode := req.nativeSandboxMode
+			if mode == "" {
+				mode = windowsLeaderSandbox()
+			}
+			args = append(args, "--config", "windows.sandbox="+codexEffortValue(req.Executable, mode))
 		}
 		if req.ReasoningEffort != "" {
 			args = append(args, "--config", "model_reasoning_effort="+codexEffortValue(req.Executable, req.ReasoningEffort))

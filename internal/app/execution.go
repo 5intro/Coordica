@@ -35,6 +35,9 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 	if err := domain.ValidateCapabilities(req.Capabilities); err != nil {
 		return nil, err
 	}
+	if err := validatePreflights(req); err != nil {
+		return nil, err
+	}
 	return s.mutateWithCheck(ctx, a, key, "run.claim", req, claimAuthority(a), func(tx *store.Tx) (any, error) {
 		p, e := getProject(tx)
 		if e != nil {
@@ -53,6 +56,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 		}
 		n.LastSeen = s.Now()
 		n.Capabilities = req.Capabilities
+		copyPreflightReceipt(&n, req)
 		n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
 		if e = tx.Put("node", n.ID, n); e != nil {
 			return nil, e
@@ -111,6 +115,22 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			}
 			kind := "implement"
 			tool := t.Tool
+			// Explicit negative evidence from the designated host leaves no
+			// Run and holds the exact task until fresh proof plus Owner resume.
+			if t.State == "ready" && taskDirected(t) && explicitPreflightFailure(n, t.Tool, "implement") {
+				if t.DevelopmentNodeID == "" {
+					t.DevelopmentNodeID = n.ID
+				}
+				t.HoldReason = "execution_preflight_failed"
+				t.Version++
+				if e = tx.Put("task", t.ID, t); e != nil {
+					return nil, e
+				}
+				if e = s.audit(tx, a, "task.preflight_failed", t.ID, "原开发节点预检失败，等待 Owner 和复检"); e != nil {
+					return nil, e
+				}
+				continue
+			}
 			runBase := base
 			var candidate *domain.Candidate
 			if t.State == "awaiting_integration" {
@@ -136,7 +156,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				tool = ""
 				for _, capability := range req.Capabilities {
 					_, _, optionsValid := taskExecution(n, capability.Tool, settings)
-					if optionsValid && capability.Tool != t.Tool && nodeAllows(n, capability.Tool, "review") && capability.Review && available(req.Capabilities, capability.Tool) {
+					if optionsValid && capability.Tool != t.Tool && nodeAllows(n, capability.Tool, "review") && capability.Review && available(req.Capabilities, capability.Tool) && executionPreflightReady(n, capability.Tool, "review") {
 						tool = capability.Tool
 						break
 					}
@@ -144,7 +164,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				if tool == "" {
 					for _, capability := range req.Capabilities {
 						_, _, optionsValid := taskExecution(n, capability.Tool, settings)
-						if optionsValid && capability.Tool == t.Tool && nodeAllows(n, capability.Tool, "review") && capability.Review && available(req.Capabilities, t.Tool) {
+						if optionsValid && capability.Tool == t.Tool && nodeAllows(n, capability.Tool, "review") && capability.Review && available(req.Capabilities, t.Tool) && executionPreflightReady(n, capability.Tool, "review") {
 							tool = t.Tool
 							break
 						}
@@ -153,7 +173,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				if tool == "" {
 					continue
 				}
-			} else if t.State != "ready" || !nodeDeliveryEligible(p, n) || domain.NodePublication(p) && t.WorkShareID == "" {
+			} else if t.State != "ready" || !nodeDeliveryEligible(p, n) || domain.NodePublication(p) && !taskDirected(t) {
 				continue
 			} else if t.Repairs > 0 {
 				var blocked bool
@@ -173,8 +193,27 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 					continue
 				}
 			}
-			if !nodeAllows(n, tool, kind) || !available(req.Capabilities, tool) || runBase == "" {
+			if !nodeAllows(n, tool, kind) || !available(req.Capabilities, tool) || !executionPreflightReady(n, tool, kind) || runBase == "" {
 				continue
+			}
+			if kind == "implement" && t.ScopeContinuation != nil {
+				if req.ScopeContinuationVersion != 1 {
+					continue
+				}
+				if e = validateContinuationClaim(tx, t, p, n, runBase); e != nil {
+					if problem, ok := e.(*domain.Error); ok {
+						t.HoldReason = "human_decision"
+						t.Version++
+						if e = tx.Put("task", t.ID, t); e != nil {
+							return nil, e
+						}
+						if e = s.audit(tx, a, "task.continuation_blocked", t.ID, problem.Message); e != nil {
+							return nil, e
+						}
+						continue
+					}
+					return nil, e
+				}
 			}
 			if kind == "implement" && t.GoalVersion != 0 && tool != "codex" &&
 				req.ExecutionIntentVersion != domain.ExecutionIntentVersion {
@@ -235,6 +274,12 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				}
 			}
 			now := s.Now()
+			if kind == "implement" && taskDirected(t) && t.DevelopmentNodeID == "" {
+				t.DevelopmentNodeID = n.ID
+				if e = s.audit(tx, a, "task.development_pinned", t.ID, n.ID); e != nil {
+					return nil, e
+				}
+			}
 			t.Generation++
 			r := domain.Run{BaselineVersion: t.BaselineVersion, BaselineDigest: t.BaselineDigest, ID: ID("run_"), Version: 1, TaskID: t.ID, NodeID: n.ID, Kind: kind, Tool: tool, State: "running", Generation: t.Generation, AuthorizationVersion: t.AuthorizationVersion, PolicyVersion: p.PolicyVersion, LeaseUntil: now.Add(s.Lease), Deadline: now.Add(time.Duration(grant) * time.Second), GrantSeconds: grant, Base: runBase, StartedAt: now}
 			r.RequirementRevisions = copyRequirementBindings(t)
@@ -282,6 +327,9 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				return nil, e
 			}
 			assignment.Task, assignment.Run, assignment.Project = t, r, p
+			if kind == "implement" {
+				assignment.ScopeContinuation = t.ScopeContinuation
+			}
 			assignment.InputURL = "/api/v1/runs/" + r.ID + "/input.bundle"
 			return assignment, nil
 		}
@@ -383,6 +431,9 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 	if a.Role != "node" {
 		return nil, domain.Fail("forbidden", "只有Runner可交接")
 	}
+	if !validExecutionFailureCode(req.ExecutionFailureCode) || (req.ExecutionFailureCode != "" && req.Status != domain.CompletionTerminalFailure && req.Status != "failed" && req.Status != "transient_failure") {
+		return nil, domain.Fail("invalid_input", "执行失败分类不合法")
+	}
 	if req.IntentStatus != "" && (req.Status != "stopped" || (req.IntentStatus != "scope_requested" && req.IntentStatus != "blocked")) {
 		return nil, domain.Fail("invalid_input", "native intent disposition must be a scope/block stopped handoff")
 	}
@@ -413,6 +464,20 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 			return r, nil
 		}
 		owns := t.CurrentRunID == r.ID && t.Generation == r.Generation
+		if req.ScopePreservation != nil {
+			if !req.Quiescent || r.Kind != "implement" {
+				return nil, domain.Fail("invalid_result", "保全回执要求原实现进程确已停止")
+			}
+			if e = domain.ValidateScopePreservation(req.ScopePreservation, r); e != nil {
+				return nil, e
+			}
+			r.ScopePreservation = req.ScopePreservation
+			if owns {
+				if e = saveScopeStopPreservation(tx, r); e != nil {
+					return nil, e
+				}
+			}
+		}
 		if req.IntentStatus != "" && r.Kind != "implement" {
 			return nil, domain.Fail("invalid_input", "native intent disposition requires an implementation Run")
 		}
@@ -453,6 +518,7 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 		}
 		r.Quiescent = req.Quiescent
 		r.Detail = req.Detail
+		r.FailureKind = req.ExecutionFailureCode
 		r.SessionID = req.SessionID
 		now := s.Now()
 		r.FinishedAt = &now
@@ -515,6 +581,7 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 					return nil, e
 				}
 				t.CurrentCandidateID = c.ID
+				t.ScopeContinuation = nil
 				t.State = "awaiting_integration"
 				r.Head = req.Head
 			} else if r.Kind == "review" {
@@ -535,7 +602,9 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 			r.State = "succeeded"
 		} else if valid && req.Status != "stopped" {
 			r.State = "failed"
-			if req.Status == "transient_failure" && t.Retries < t.MaxRetries {
+			if t.ScopeContinuation != nil || req.ExecutionFailureCode != "" && req.ExecutionFailureCode != "execution_failed" {
+				t.HoldReason = "human_decision"
+			} else if req.Status == "transient_failure" && t.Retries < t.MaxRetries {
 				t.Retries++
 				if r.Kind == "implement" {
 					t.State = "ready"
@@ -553,7 +622,7 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 			// An explicit native disposition needs Owner attention even if
 			// authority expired or a stop receipt is missing. Preserve stronger
 			// holds and require independent evidence of process shutdown.
-			noReplay := req.IntentStatus != "" || req.Status == domain.CompletionTerminalFailure
+			noReplay := t.ScopeContinuation != nil || req.IntentStatus != "" || req.Status == domain.CompletionTerminalFailure || req.ExecutionFailureCode != "" && req.ExecutionFailureCode != "execution_failed"
 			if noReplay && t.State != "cancelled" && (t.HoldReason == "" || t.HoldReason == "offline") {
 				t.HoldReason = "human_decision"
 			}

@@ -288,7 +288,7 @@ func (w *InitializationWorker) apply(ctx context.Context, r initializationReceip
 			result, err := decodeInitialization(r.Outcome.Output, v)
 			cancelled := op.State == "cancel_requested"
 			op.TimedOut = !cancelled && (r.TimedOut || !s.Now().Before(op.Deadline))
-			valid := initializationIssuer(tx, op) == nil && err == nil && r.Outcome.Error == "" && r.InputUnchanged && v.OperationID == op.ID && v.Version == r.Version && p.Paused && initializationPolicy(p) == v.PolicyDigest && !op.TimedOut && op.State != "cancel_requested"
+			valid := initializationIssuer(tx, op) == nil && err == nil && r.Outcome.Error == "" && r.Outcome.FailureCode == "" && r.InputUnchanged && v.OperationID == op.ID && v.Version == r.Version && p.Paused && initializationPolicy(p) == v.PolicyDigest && !op.TimedOut && op.State != "cancel_requested"
 			_, sourceErr := boundInitializationRequirement(tx, v.SourceRequirement)
 			if sourceErr != nil && !errors.Is(sourceErr, errInitializationRequirement) {
 				return sourceErr
@@ -321,13 +321,15 @@ func (w *InitializationWorker) apply(ctx context.Context, r initializationReceip
 				op.State = "completed"
 			} else {
 				v.Status = "draft"
-				op.FailureCode, op.FailureStage = initFailureCode(r, op.TimedOut, cancelled, err != nil, initializationIssuer(tx, op) == nil, r.InputUnchanged)
+				op.FailureCode, op.FailureStage = initFailureCode(r, op.TimedOut, cancelled, err, initializationIssuer(tx, op) == nil, r.InputUnchanged)
 				v.Detail = "分析未通过；未授予项目权限"
 				op.State = "failed"
 				if op.TimedOut {
 					v.Detail = "分析达到本轮时限，原执行已停止并结算。请调整时限后显式重试。"
-				} else if r.Outcome.FailureCode == "windows_sandbox_unverified" {
-					v.Detail = "Windows Codex 原生只读沙箱预检未通过。请核对 CLI 版本及已安装的原生沙箱配置，再重新分析。"
+				} else if op.FailureStage == "leader" && initializationEnvironmentCode(r.Outcome.FailureCode) == op.FailureCode {
+					v.Detail = "Windows Leader 实际执行环境未通过核验。请按分类排查，保留只读限制，明确重试。"
+				} else if op.FailureCode == "missing_read_evidence" {
+					v.Detail = "未获得所需源码读取证据，不能确认项目约定。请核对实际只读执行环境后明确重试。"
 				}
 				// Only a stopped transient model failure may retry, bounded to three
 				// attempts (900 seconds reserved maximum); malformed/replayed input

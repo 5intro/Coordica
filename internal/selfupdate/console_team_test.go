@@ -38,6 +38,7 @@ func TestConsoleTeamUpdate(t *testing.T) {
 	t.Run("P2SupervisorDirectTLS", func(t *testing.T) { exerciseTeamUpdate(t, p2, current, false) })
 	t.Run("P2RelayKeepsUnretiredClaim", func(t *testing.T) { exerciseTeamUpdate(t, p2, current, true) })
 	t.Run("CurrentSupervisorRelayAndRollback", func(t *testing.T) { exerciseTeamUpdate(t, current, next, true) })
+	t.Run("RunnerRollbackThenForeground", func(t *testing.T) { runnerRollbackThenForeground(t, current, next) })
 }
 
 func fixtureRelay(t *testing.T) string {
@@ -151,7 +152,7 @@ func exerciseTeamUpdate(t *testing.T, old, next consoleBuild, relayed bool) {
 	before := fixtureBytes(t, claim)
 	stopCenter()
 	stopNode()
-	node.start(t)
+	stopNode = node.start(t)
 	node.update(t, "stage", next)
 	assertClaimBlocked(t, node, old, before)
 	center.start(t)
@@ -209,6 +210,40 @@ func exerciseTeamUpdate(t *testing.T, old, next consoleBuild, relayed bool) {
 	if retired != 1 || ch.downloads.Load() != want {
 		t.Fatalf("retirements=%d downloads=%d", retired, ch.downloads.Load())
 	}
+	// Confirm the actual app revision and distinct launching supervisor. Old
+	// P2 supervisors do not emit diagnostic metadata; do not infer revision.
+	var status Status
+	if node.call("local/update", nil, &status) != 200 || status.Build.Commit != next.Commit || status.Trust.Source != "configured" || status.Trust.Fingerprint == "" {
+		t.Fatal("updated Runner did not report actual trust and revision")
+	}
+	if old.tag == "vFixtureP2" {
+		if status.Supervisor.State != "legacy_or_unknown" || status.Supervisor.Build != nil {
+			t.Fatal("older supervisor version was invented")
+		}
+	} else {
+		if status.Supervisor.State != "managed" || status.Supervisor.Build == nil || !status.Supervisor.Build.Clean ||
+			status.Supervisor.Build.Commit == status.Build.Commit || status.Supervisor.Trust == nil ||
+			status.Supervisor.Trust.Source != "configured" || status.Supervisor.Trust.Fingerprint != status.Trust.Fingerprint {
+			t.Fatal("actual supervisor identity or trust handoff missing")
+		}
+	}
+	// A normal cold restart keeps identity, credential bytes and relay
+	// registration, obtains a genuinely newer heartbeat, and still reports
+	// the surviving supervisor. No automatic startup or re-pair.
+	oldHeartbeat := snapshot.Nodes[0].LastSeen
+	stopNode()
+	node.start(t)
+	verifyNode(t, node, registration)
+	waitFixture(t, "new Runner heartbeat after cold restart", func() bool {
+		var current domain.Snapshot
+		return center.call("state", nil, &current) == 200 && len(current.Nodes) == 1 &&
+			current.Nodes[0].ID == snapshot.Nodes[0].ID && current.Nodes[0].LastSeen.After(oldHeartbeat)
+	})
+	var restarted Status
+	if node.call("local/update", nil, &restarted) != 200 || restarted.Build.Commit != next.Commit ||
+		restarted.Supervisor.State != status.Supervisor.State || restarted.Trust.Fingerprint != status.Trust.Fingerprint {
+		t.Fatal("cold restart changed build/supervisor/trust unexpectedly")
+	}
 }
 
 func assertClaimBlocked(t *testing.T, node *testConsole, old consoleBuild, before []byte) {
@@ -225,4 +260,41 @@ func assertClaimBlocked(t *testing.T, node *testConsole, old consoleBuild, befor
 	if _, err := os.Stat(node.target + ".update.pending"); !os.IsNotExist(err) {
 		t.Fatal("unexpected activation with an unsettled claim")
 	}
+}
+
+func runnerRollbackThenForeground(t *testing.T, old, next consoleBuild) {
+	t.Helper()
+	ch := newFixtureChannel(t, next, false)
+	center, node := newTestConsole(t, ch, old, "serve"), newTestConsole(t, ch, old, "runner")
+	_, _, registration := pairFixture(t, center, node, true)
+	stopNode := node.start(t)
+	verifyNode(t, node, registration)
+	rollbackFixture(t, node, old, next)
+	verifyNode(t, node, registration)
+	var state domain.NodeSnapshot
+	if node.call("local/state", nil, &state) != 200 {
+		t.Fatal("no state after rollback")
+	}
+	heartbeat := state.Node.LastSeen
+	stopNode()
+	stopForeground := node.startForeground(t)
+	verifyNode(t, node, registration)
+	waitFixture(t, "new heartbeat following Runner rollback and cold launch", func() bool {
+		var current domain.NodeSnapshot
+		return node.call("local/state", nil, &current) == 200 && current.Node.ID == state.Node.ID && current.Node.LastSeen.After(heartbeat)
+	})
+	var s Status
+	waitFixture(t, "foreground signed offer", func() bool { return node.call("local/update", nil, &s) == 200 && s.State == "available" })
+	if s.Build.Commit != old.Commit || s.CanActivate || s.Supervisor.State != "foreground" || s.Trust.Source != "configured" {
+		t.Fatalf("unexpected foreground diagnostics %+v", s)
+	}
+	if node.call("local/update/stage", map[string]string{"offer_id": s.Offer.ID}, &Status{}) != 202 {
+		t.Fatal("foreground download failed")
+	}
+	waitFixture(t, "foreground verified staging", func() bool { return node.call("local/update", nil, &s) == 200 && s.State == "staged" })
+	if s.RestartConfirmed || s.CanActivate || s.Build.Commit != old.Commit || node.call("local/update/install", map[string]string{"offer_id": s.Offer.ID}, &Status{}) != 409 {
+		t.Fatal("ordinary foreground allowed activation")
+	}
+	verifyNode(t, node, registration)
+	stopForeground()
 }

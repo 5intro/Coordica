@@ -150,3 +150,40 @@ func assertWindowsLeaderFixtureRejected(t *testing.T, registry *Registry, req Re
 		t.Fatalf("unreported selection was not rejected before model launch: %v (started=%t)", err, started)
 	}
 }
+
+func TestWindowsCodexPreflightDevelopmentReviewAndProxyPresence(t *testing.T) {
+	t.Setenv(windowsLeaderSandboxEnv, "elevated")
+	t.Setenv("HTTPS_PROXY", "http://fixture-only-proxy.invalid")
+	req := fixtureRequest(t, "codex", "args")
+	req.WorkDir = filepath.Join(t.TempDir(), "中文 Runner Worktree")
+	if err := os.MkdirAll(req.WorkDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	registry := DefaultRegistry()
+	for _, tc := range []struct{ role, profile, sandbox string }{{"implement", ":workspace", "workspace-write"}, {"review", ":read-only", "read-only"}} {
+		t.Run(tc.role, func(t *testing.T) {
+			selected := req
+			selected.Role = tc.role
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			report := registry.Preflight(ctx, selected)
+			if !report.Applicable || !report.Ready || report.Profile != tc.profile || !report.ProxyConfigured || !report.ProxyVisible ||
+				strings.Contains(report.Detail, "fixture-only") {
+				t.Fatal(report)
+			}
+			result, err := registry.Execute(ctx, selected, nil)
+			if err != nil || !result.TreeStopped || !strings.Contains(result.OutputText, tc.sandbox) {
+				t.Fatal(result, err)
+			}
+			files, e := os.ReadDir(selected.WorkDir)
+			if e != nil || len(files) != 0 {
+				t.Fatal(files, e)
+			}
+		})
+	}
+	t.Setenv(windowsLeaderSandboxEnv, "danger-full-access")
+	invalid := registry.Preflight(context.Background(), req)
+	if invalid.Ready || invalid.Code != "windows_sandbox_config" || !invalid.TreeStopped {
+		t.Fatal(invalid)
+	}
+}

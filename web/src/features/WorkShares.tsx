@@ -21,6 +21,7 @@ const waitLabels: Record<string, string> = {
   unassigned_share: '尚未分配工作份额', unconfirmed_share: '等待 Owner 确认份额',
   unbound_node: '份额尚未绑定主责节点', revoked_node: '主责节点授权已撤销',
   offline_node: '等待主责节点上线', incompatible_node: '主责节点能力或配置不满足任务要求',
+  execution_preflight_required: '主责节点执行预检未通过，等待节点核验',
   node_delivery_unavailable: '主责节点缺少与项目匹配的自主交付配置，等待核验',
   dependency_pending: '等待前置任务完成', node_disabled: '主责节点暂停领取',
 };

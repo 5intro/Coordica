@@ -216,11 +216,20 @@ type GoalContext struct {
 
 // RunScopeRequest is bound to the authenticated Run transport, never an owner grant.
 type RunScopeRequest struct {
+	Preservation *ScopePreservationReceipt `json:"preservation,omitempty"`
+
 	Generation int64    `json:"generation"`
 	Reason     string   `json:"reason"`
 	Paths      []string `json:"paths"`
 }
 type ScopeAssessment struct {
+	PreservationRequired bool                      `json:"preservation_required,omitempty"`
+	Preservation         *ScopePreservationReceipt `json:"preservation,omitempty"`
+
+	NodeID        string   `json:"node_id,omitempty"`
+	ProposedPaths []string `json:"proposed_paths,omitempty"`
+	Resolution    string   `json:"resolution,omitempty"`
+
 	ID                       string   `json:"id"`
 	Version                  int64    `json:"version"`
 	RunID                    string   `json:"run_id"`
@@ -235,4 +244,12 @@ type ScopeAssessment struct {
 	Reason                   string   `json:"reason"`
 	Paths                    []string `json:"paths"`
 	State                    string   `json:"state"`
+}
+
+// ScopeResolutionRequest names one proposed scope and current task version.
+type ScopeResolutionRequest struct {
+	ExpectedVersion     int64  `json:"expected_version"`
+	ExpectedTaskVersion int64  `json:"expected_task_version"`
+	Action              string `json:"action"`
+	Reason              string `json:"reason"`
 }

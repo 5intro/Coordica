@@ -674,11 +674,17 @@ export interface ExecutionIntent {
   summary: string;
 }
 export interface RunScopeRequest {
+  preservation?: ScopePreservationReceipt | null;
   generation: number;
   reason: string;
   paths: (string)[] | null;
 }
 export interface ScopeAssessment {
+  preservation_required?: boolean;
+  preservation?: ScopePreservationReceipt | null;
+  node_id?: string;
+  proposed_paths?: (string)[] | null;
+  resolution?: string;
   id: string;
   version: number;
   run_id: string;
@@ -693,6 +699,72 @@ export interface ScopeAssessment {
   reason: string;
   paths: (string)[] | null;
   state: string;
+}
+export interface ScopeResolutionRequest {
+  expected_version: number;
+  expected_task_version: number;
+  action: string;
+  reason: string;
+}
+export interface ScopePreservationReceipt {
+  run_id: string;
+  generation: number;
+  base: string;
+  state: string;
+  manifest_sha256: string;
+  changes: (ScopePreservedChange)[] | null;
+  omitted_count?: number;
+  existing_checks?: (CheckResult)[] | null;
+}
+export interface ScopePreservedChange {
+  path: string;
+  status: string;
+  sha256?: string;
+  size?: number;
+}
+export interface ScopeContinuation {
+  scope_id: string;
+  original_run_id: string;
+  original_generation: number;
+  base: string;
+  manifest_sha256: string;
+  node_id: string;
+  original_authorization_version: number;
+  authorization_version: number;
+  preservation: ScopePreservationReceipt | null;
+}
+export interface TaskScopePreviewRequest {
+  task_id?: string;
+  expected_version?: number;
+  allowed_paths: (string)[] | null;
+}
+export interface TaskScopePreview {
+  paths: (string)[] | null;
+  warnings: (ScopeImpactWarning)[] | null;
+  blocked_paths: (string)[] | null;
+  complete: boolean;
+  issues?: (ScopePathIssue)[] | null;
+  added_paths?: (string)[] | null;
+  removed_paths?: (string)[] | null;
+  check_matches?: (ScopeCheckMatch)[] | null;
+  conflicts?: (ScopeConflict)[] | null;
+  base_commit?: string;
+}
+export interface ScopeImpactWarning {
+  kind: string;
+  path: string;
+  detail: string;
+}
+export interface ScopeCheckMatch {
+  name: string;
+  paths: (string)[] | null;
+  matched: boolean;
+  detail: string;
+}
+export interface ScopeConflict {
+  path: string;
+  task_id: string;
+  detail: string;
 }
 export interface AutomationSettings {
   enforce_time_limits?: boolean;
@@ -1033,6 +1105,10 @@ export interface RunnerTestReceipt {
   failed: number;
 }
 export interface Task {
+  scope_continuation?: ScopeContinuation | null;
+  development_node_id?: string;
+  review_node_id?: string;
+  merge_node_id?: string;
   work_share_id?: string;
   parent_task_id?: string;
   assigned_node_id?: string;
@@ -1076,6 +1152,13 @@ export interface Task {
   current_run_id: string;
   current_candidate_id: string;
   created_at: string;
+}
+export interface TaskRoutingRequest {
+  expected_version: number;
+  development_node_id: string;
+  review_node_id: string;
+  merge_node_id: string;
+  reason: string;
 }
 export interface WorkShare {
   id: string;
@@ -1128,6 +1211,8 @@ export interface Capability {
   detail: string;
 }
 export interface Node {
+  execution_preflight_version?: number;
+  execution_preflights?: (ExecutionPreflightReceipt)[] | null;
   node_delivery_repository?: string;
   draining: boolean;
   disabled_new_work: boolean;
@@ -1155,6 +1240,8 @@ export interface RunProgress {
   state: string;
 }
 export interface Run {
+  scope_preservation_required?: boolean;
+  scope_preservation?: ScopePreservationReceipt | null;
   failure_kind?: string;
   check_results?: (CheckResult)[] | null;
   review_contract_version?: number;
@@ -1405,6 +1492,8 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  scope_preview_supported?: boolean;
+  task_lifecycle_routing?: boolean;
   task_scope_issues?: Record<string, ScopePathIssue>;
   node_delivery_supported?: boolean;
   work_share_routing?: boolean;
@@ -1481,6 +1570,9 @@ export interface RegisterResponse {
   token: string;
 }
 export interface ClaimRequest {
+  scope_continuation_version?: number;
+  execution_preflight_version?: number;
+  execution_preflights?: (ExecutionPreflightReceipt)[] | null;
   node_delivery_repository?: string;
   review_contract_version?: number;
   progress_version?: number;
@@ -1488,7 +1580,14 @@ export interface ClaimRequest {
   assignment_context_version?: number;
   execution_intent_version?: number;
 }
+export interface ExecutionPreflightReceipt {
+  tool: string;
+  role: string;
+  code: string;
+  ready: boolean;
+}
 export interface Assignment {
+  scope_continuation?: ScopeContinuation | null;
   review_context?: ReviewContext | null;
   failure_recovery_version?: number;
   failure_context?: FailureContext | null;
@@ -1514,6 +1613,8 @@ export interface HeartbeatResponse {
   lease_until: string;
 }
 export interface CompleteRequest {
+  scope_preservation?: ScopePreservationReceipt | null;
+  execution_failure_code?: string;
   generation: number;
   elapsed_seconds: number;
   status: string;

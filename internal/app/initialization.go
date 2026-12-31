@@ -571,6 +571,9 @@ func (s *Service) ConfirmInitialization(ctx context.Context, a Actor, key string
 		return current, s.audit(tx, a, "initialization.confirmed", "project", current.Digest)
 	})
 }
+
+var errInitializationReadEvidence = errors.New("existing repository analysis needs tracked read evidence")
+
 func decodeInitialization(text string, v domain.Initialization) (domain.InitializationResult, error) {
 	var r domain.InitializationResult
 	if e := jsoninput.Decode([]byte(text), &r, 128<<10); e != nil {
@@ -590,6 +593,9 @@ func decodeInitialization(text string, v domain.Initialization) (domain.Initiali
 	}
 	if r.InspectedPaths == nil || r.Facts == nil || r.Questions == nil || r.Suggestions == nil || len(r.Questions) > 20 || len(r.Facts) > 200 || len(r.Suggestions) > 50 {
 		return r, errors.New("missing or oversize structured analysis")
+	}
+	if v.Kind == "existing" && (len(r.Facts) == 0 || len(r.InspectedPaths) == 0) {
+		return r, errInitializationReadEvidence
 	}
 	if r.Ready && (len(r.Questions) != 0 || len(b.AllowedRoots) == 0 || len(b.Checks) == 0 || b.ProtectedPaths == nil) {
 		return r, errors.New("ready result has unresolved decisions or missing policy")
@@ -640,12 +646,9 @@ func decodeInitialization(text string, v domain.Initialization) (domain.Initiali
 		}
 		for dir, read := range modules {
 			if !read {
-				return r, fmt.Errorf("unresolved source coverage for %s", dir)
+				return r, fmt.Errorf("%w: unresolved source coverage for %s", errInitializationReadEvidence, dir)
 			}
 		}
-	}
-	if v.Kind == "existing" && (len(r.Facts) == 0 || len(r.InspectedPaths) == 0) {
-		return r, errors.New("existing repository analysis needs tracked evidence")
 	}
 	for _, fact := range r.Facts {
 		if !boundedText(fact.Fact, 4096, true) || v.Kind == "existing" && !inspected[fact.Path] {

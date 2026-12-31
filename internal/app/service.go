@@ -26,6 +26,7 @@ type Service struct {
 	CodexPilotRouting bool
 	LeaderCatalog     LeaderCatalog
 	Source            AnalysisSource
+	scopeVerifier     ScopeTreeVerifier
 	initMu            sync.Mutex
 	initCancels       map[string]context.CancelFunc
 	DB                *store.Store
@@ -149,7 +150,7 @@ func (s *Service) Export(ctx context.Context, a Actor) (domain.Snapshot, error) 
 	return s.snapshot(ctx, a, -1)
 }
 func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain.Snapshot, error) {
-	v := domain.Snapshot{APIVersion: domain.APIVersion, WorkShareRouting: true, NodeDeliverySupported: true, CodexPilotRouting: s.CodexPilotRouting}
+	v := domain.Snapshot{APIVersion: domain.APIVersion, TaskLifecycleRouting: true, ScopePreviewSupported: true, WorkShareRouting: true, NodeDeliverySupported: true, CodexPilotRouting: s.CodexPilotRouting}
 	if err := owner(a); err != nil {
 		return v, err
 	}
@@ -352,7 +353,10 @@ func (s *Service) CreateTask(ctx context.Context, a Actor, key string, t domain.
 		if err := inheritWorkShare(tx, &t); err != nil {
 			return nil, err
 		}
-		clean := domain.Task{WorkShareID: t.WorkShareID, ParentTaskID: t.ParentTaskID, CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
+		if err := validTaskRouting(tx, p, t); err != nil {
+			return nil, err
+		}
+		clean := domain.Task{DevelopmentNodeID: t.DevelopmentNodeID, ReviewNodeID: t.ReviewNodeID, MergeNodeID: t.MergeNodeID, WorkShareID: t.WorkShareID, ParentTaskID: t.ParentTaskID, CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
 		var bindingErr error
 		clean.RequirementRevisions, bindingErr = requirementBindings(tx, clean.RequirementIDs)
 		if bindingErr != nil {
@@ -415,6 +419,20 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			}
 			if e := requireQuiescence(tx, t.ID); e != nil {
 				return nil, e
+			}
+			if e := requirePreflightResume(tx, t); e != nil {
+				return nil, e
+			}
+			if t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" {
+				requests, e := store.List[domain.ScopeAssessment](tx, "scope_request")
+				if e != nil {
+					return nil, e
+				}
+				for _, v := range requests {
+					if v.TaskID == t.ID && (v.State == "waiting_stop" || v.State == "queued" || v.State == "awaiting_owner" || v.State == "denied" && v.PreservationRequired && t.ScopeContinuation == nil) {
+						return nil, domain.Fail("conflict", "请先确认或拒绝原范围申请")
+					}
+				}
 			}
 			if e := verifyLegacyBudgetResume(tx, &t); e != nil {
 				return nil, e
@@ -606,6 +624,9 @@ func (s *Service) Scope(ctx context.Context, a Actor, key, id string, req domain
 			if c.State == "landing" || c.State == "reconciling" {
 				return nil, domain.Fail("conflict", "外部更新尚在对账，不能替换授权")
 			}
+		}
+		if t.ScopeContinuation != nil || t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" {
+			return nil, domain.Fail("conflict", "请使用原范围申请的明确审批/补授，不能绕过保全核对")
 		}
 		t.AllowedPaths = req.AllowedPaths
 		if e := validateTaskScope(tx, t.AllowedPaths); e != nil {

@@ -229,11 +229,15 @@ func intentHTTPTransport(t *testing.T, f *intentFixture, bundle, runID string) h
 			req.RemoteAddr = "127.0.0.1:12345"
 			handler.ServeHTTP(w, req)
 		default:
-			raw, err := io.ReadAll(req.Body)
-			if err != nil {
-				t.Fatal(err)
+			var raw []byte
+			if req.Body != nil {
+				var err error
+				raw, err = io.ReadAll(req.Body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Body = io.NopCloser(bytes.NewReader(raw))
 			}
-			req.Body = io.NopCloser(bytes.NewReader(raw))
 			req.RemoteAddr = "127.0.0.1:12345"
 			if strings.HasSuffix(req.URL.Path, "/request_scope") {
 				f.scopeCalls++

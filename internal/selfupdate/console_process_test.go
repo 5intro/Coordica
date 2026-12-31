@@ -63,7 +63,17 @@ func (c *testConsole) command(t *testing.T, args ...string) {
 func (c *testConsole) start(t *testing.T) func() {
 	t.Helper()
 	args := []string{"--target", c.target, "--data", c.data, "--role", c.role, "--"}
-	cmd := exec.Command(c.updater, append(args, c.args...)...)
+	return c.startCommand(t, exec.Command(c.updater, append(args, c.args...)...))
+}
+
+func (c *testConsole) startForeground(t *testing.T) func() {
+	t.Helper()
+	args := []string{c.role, "--data", c.data}
+	return c.startCommand(t, exec.Command(c.target, append(args, c.args...)...))
+}
+
+func (c *testConsole) startCommand(t *testing.T, cmd *exec.Cmd) func() {
+	t.Helper()
 	cmd.Dir, cmd.Env = c.home, c.env
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log

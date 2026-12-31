@@ -21,6 +21,9 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 	if err := domain.ValidateCapabilities(req.Capabilities); err != nil {
 		return nil, err
 	}
+	if err := validatePreflights(req); err != nil {
+		return nil, err
+	}
 	var readyTask *domain.Task
 	e := w.Service.DB.View(ctx, func(tx *store.Tx) error {
 		p, e := getProject(tx)
@@ -48,6 +51,7 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 			return domain.Fail("forbidden", "节点已撤销")
 		}
 		n.Capabilities = req.Capabilities
+		copyPreflightReceipt(&n, req)
 		n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
 		runs, e := store.List[domain.Run](tx, "run")
 		if e != nil {
@@ -83,7 +87,7 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 				continue
 			}
 			_, _, optionsValid := taskExecution(n, t.Tool, settings)
-			if optionsValid && nodeDeliveryEligible(p, n) && (!domain.NodePublication(p) || t.WorkShareID != "") && t.State == "ready" && t.ApprovedVersion > 0 && t.HoldReason == "" && t.CurrentRunID == "" && available(req.Capabilities, t.Tool) {
+			if optionsValid && executionPreflightReady(n, t.Tool, "implement") && nodeDeliveryEligible(p, n) && (!domain.NodePublication(p) || taskDirected(t)) && t.State == "ready" && t.ApprovedVersion > 0 && t.HoldReason == "" && t.CurrentRunID == "" && available(req.Capabilities, t.Tool) {
 				if goalGate(tx, &t, false) != nil || !nodeAllows(n, t.Tool, "implement") {
 					continue
 				}

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 
 	"coordica/internal/domain"
@@ -24,11 +25,12 @@ const maxIntentAttempts = 3
 // Its completion is not submitted until the receipt is settled. Neither a
 // receipt nor this record is a grant; only the application's assessment grants.
 type intentHandoff struct {
-	Intent     domain.ExecutionIntent `json:"outcome"`
-	Key        string                 `json:"key"`
-	Attempts   int                    `json:"attempts"`
-	Settled    bool                   `json:"settled"`
-	Completion domain.CompleteRequest `json:"completion"`
+	Preservation *domain.ScopePreservationReceipt `json:"preservation,omitempty"`
+	Intent       domain.ExecutionIntent           `json:"outcome"`
+	Key          string                           `json:"key"`
+	Attempts     int                              `json:"attempts"`
+	Settled      bool                             `json:"settled"`
+	Completion   domain.CompleteRequest           `json:"completion"`
 }
 
 func intentKey(run domain.Run) string {
@@ -53,15 +55,25 @@ func (r *Runner) attemptIntent(ctx context.Context, record *spool) error {
 		if _, err := gitops.NewScope(intent.RequestedPaths, nil); err != nil {
 			return err
 		}
-		base, err := gitops.ParseOID(record.Assignment.Run.Base)
-		if err == nil {
-			err = r.git.VerifyClean(ctx, record.WorkDir, base)
+		var err error
+		if p.Preservation != nil {
+			err = r.verifyScopePreservation(*record, p.Preservation)
+			if err == nil && (p.Preservation.State == "partial" || !reflect.DeepEqual(p.Preservation, p.Completion.ScopePreservation)) {
+				err = errors.New("scope preservation is incomplete or changed")
+			}
+		} else {
+			// Old durable clean-workspace receipts retain their original semantics.
+			var base gitops.OID
+			base, err = gitops.ParseOID(record.Assignment.Run.Base)
+			if err == nil {
+				err = r.git.VerifyClean(ctx, record.WorkDir, base)
+			}
 		}
 		if err != nil {
 			// Recheck physical inputs before every replay, not merely before
 			// persisting the original receipt. Never snapshot to make it clean.
 			p.Settled = true
-			p.Completion.Detail = r.safeText("native scope receipt suppressed; fixed workspace cannot be verified unchanged: " + shortDetail(err))
+			p.Completion.Detail = r.safeText("native scope receipt suppressed; original preservation cannot be verified: " + shortDetail(err))
 			if errors.Is(err, process.ErrTreeNotStopped) {
 				p.Completion.Quiescent = false
 				record.PID = 0 // Agent PID cannot prove a later Git tree stopped.
@@ -94,7 +106,7 @@ func (r *Runner) attemptIntent(ctx context.Context, record *spool) error {
 	switch p.Intent.Status {
 	case "scope_requested":
 		var receipt domain.ScopeAssessment
-		_, err = r.json(ctx, "POST", "/api/v1/runs/"+run.ID+"/request_scope", p.Key, domain.RunScopeRequest{Generation: run.Generation, Paths: p.Intent.RequestedPaths, Reason: p.Intent.Reason}, &receipt)
+		_, err = r.json(ctx, "POST", "/api/v1/runs/"+run.ID+"/request_scope", p.Key, domain.RunScopeRequest{Generation: run.Generation, Paths: p.Intent.RequestedPaths, Reason: p.Intent.Reason, Preservation: p.Preservation}, &receipt)
 		if err == nil && (receipt.ID == "" || receipt.Version != 1 || receipt.RunID != run.ID || receipt.Generation != run.Generation || receipt.TaskID != record.Assignment.Task.ID || receipt.State != "waiting_stop" || receipt.Reason != p.Intent.Reason || !slices.Equal(receipt.Paths, p.Intent.RequestedPaths)) {
 			err = errors.New("scope receipt does not match the original Run and task")
 		}

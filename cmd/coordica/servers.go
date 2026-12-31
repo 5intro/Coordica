@@ -251,6 +251,7 @@ func runRunner(ctx context.Context, args []string) error {
 		defer api.CloseIdleConnections()
 		view := &nodeconsole.Server{API: api, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
 		if child != nil {
+			view.Updates.SetSupervisedChild(child)
 			view.Updates.EnableActivation(func(id string, signed []byte, staged string) error {
 				if cfg.Relay != nil {
 					if e := updateRelayPreflight(cfg.Relay.ConfigFile, false); e != nil {

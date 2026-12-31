@@ -70,6 +70,12 @@ type RequirementProposal struct {
 	Body          string `json:"body"`
 }
 type Task struct {
+	ScopeContinuation *ScopeContinuation `json:"scope_continuation,omitempty"`
+
+	DevelopmentNodeID string `json:"development_node_id,omitempty"`
+	ReviewNodeID      string `json:"review_node_id,omitempty"`
+	MergeNodeID       string `json:"merge_node_id,omitempty"`
+
 	WorkShareID              string            `json:"work_share_id,omitempty"`
 	ParentTaskID             string            `json:"parent_task_id,omitempty"`
 	AssignedNodeID           string            `json:"assigned_node_id,omitempty"`
@@ -134,6 +140,9 @@ type Capability struct {
 	Detail     string `json:"detail"`
 }
 type Node struct {
+	ExecutionPreflightVersion int                         `json:"execution_preflight_version,omitempty"`
+	ExecutionPreflights       []ExecutionPreflightReceipt `json:"execution_preflights,omitempty"`
+
 	NodeDeliveryRepository string           `json:"node_delivery_repository,omitempty"`
 	Draining               bool             `json:"draining"`
 	DisabledNewWork        bool             `json:"disabled_new_work"`
@@ -150,6 +159,10 @@ type Node struct {
 	TokenHash              string           `json:"-"`
 }
 type Run struct {
+	ScopePreservationRequired bool `json:"scope_preservation_required,omitempty"`
+
+	ScopePreservation *ScopePreservationReceipt `json:"scope_preservation,omitempty"`
+
 	FailureKind              string           `json:"failure_kind,omitempty"`
 	CheckResults             []CheckResult    `json:"check_results,omitempty"`
 	ReviewContractVersion    int              `json:"review_contract_version,omitempty"`
@@ -254,6 +267,10 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
+	ScopePreviewSupported bool `json:"scope_preview_supported,omitempty"`
+
+	TaskLifecycleRouting bool `json:"task_lifecycle_routing,omitempty"`
+
 	TaskScopeIssues       map[string]ScopePathIssue `json:"task_scope_issues,omitempty"`
 	NodeDeliverySupported bool                      `json:"node_delivery_supported,omitempty"`
 	WorkShareRouting      bool                      `json:"work_share_routing,omitempty"`
@@ -356,14 +373,20 @@ type RegisterResponse struct {
 const AssignmentContextVersion = 1
 
 type ClaimRequest struct {
-	NodeDeliveryRepository   string       `json:"node_delivery_repository,omitempty"`
-	ReviewContractVersion    int          `json:"review_contract_version,omitempty"`
-	ProgressVersion          int          `json:"progress_version,omitempty"`
-	Capabilities             []Capability `json:"capabilities"`
-	AssignmentContextVersion int          `json:"assignment_context_version,omitempty"`
-	ExecutionIntentVersion   int          `json:"execution_intent_version,omitempty"`
+	ScopeContinuationVersion int `json:"scope_continuation_version,omitempty"`
+
+	ExecutionPreflightVersion int                         `json:"execution_preflight_version,omitempty"`
+	ExecutionPreflights       []ExecutionPreflightReceipt `json:"execution_preflights,omitempty"`
+	NodeDeliveryRepository    string                      `json:"node_delivery_repository,omitempty"`
+	ReviewContractVersion     int                         `json:"review_contract_version,omitempty"`
+	ProgressVersion           int                         `json:"progress_version,omitempty"`
+	Capabilities              []Capability                `json:"capabilities"`
+	AssignmentContextVersion  int                         `json:"assignment_context_version,omitempty"`
+	ExecutionIntentVersion    int                         `json:"execution_intent_version,omitempty"`
 }
 type Assignment struct {
+	ScopeContinuation *ScopeContinuation `json:"scope_continuation,omitempty"`
+
 	ReviewContext          *ReviewContext       `json:"review_context,omitempty"`
 	FailureRecoveryVersion int                  `json:"failure_recovery_version,omitempty"`
 	FailureContext         *FailureContext      `json:"failure_context,omitempty"`
@@ -394,14 +417,17 @@ type HeartbeatResponse struct {
 const CompletionTerminalFailure = "terminal_failure"
 
 type CompleteRequest struct {
-	Generation     int64  `json:"generation"`
-	ElapsedSeconds int64  `json:"elapsed_seconds"`
-	Status         string `json:"status"`
-	Head           string `json:"head"`
-	ArtifactID     string `json:"artifact_id"`
-	SessionID      string `json:"session_id"`
-	Detail         string `json:"detail"`
-	Quiescent      bool   `json:"quiescent"`
+	ScopePreservation *ScopePreservationReceipt `json:"scope_preservation,omitempty"`
+
+	ExecutionFailureCode string `json:"execution_failure_code,omitempty"`
+	Generation           int64  `json:"generation"`
+	ElapsedSeconds       int64  `json:"elapsed_seconds"`
+	Status               string `json:"status"`
+	Head                 string `json:"head"`
+	ArtifactID           string `json:"artifact_id"`
+	SessionID            string `json:"session_id"`
+	Detail               string `json:"detail"`
+	Quiescent            bool   `json:"quiescent"`
 	// IntentStatus is a no-grant native stop disposition. It prevents an
 	// unavailable scope/block receipt from becoming an ordinary offline retry.
 	IntentStatus string  `json:"intent_status,omitempty"`

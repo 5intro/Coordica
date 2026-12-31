@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sync"
 	"time"
@@ -43,6 +44,14 @@ type Config struct {
 	PollInterval           time.Duration      `json:"poll_interval,omitempty"`
 }
 type Runner struct {
+	preflightUnknown  bool
+	preflightRunning  bool
+	preflightDone     chan executionPreflightResult
+	preflightWorkers  sync.WaitGroup
+	windowsPreflight  bool
+	preflight         func(context.Context, agent.Request) agent.ExecutionPreflight
+	preflightCache    map[string]cachedExecutionPreflight
+	preflightReceipts []domain.ExecutionPreflightReceipt
 	// OnEvent may be set before Run to connect diagnostics to a local UI.
 	// The default emits concise local stderr logs; callbacks must return promptly.
 	OnEvent func(Event)
@@ -148,6 +157,10 @@ func New(config Config) (*Runner, error) {
 		active: map[string]bool{}, lastLog: map[string]string{}, maintenance: make(chan maintenanceRequest),
 	}
 	r.readReviewInput = r.reviewInput
+	r.windowsPreflight = localWindowsPreflight()
+	r.preflight = registry.Preflight
+	r.preflightCache = map[string]cachedExecutionPreflight{}
+	r.preflightDone = make(chan executionPreflightResult, 1)
 	return r, nil
 }
 func (r *Runner) Config() Config { return r.config }
@@ -222,7 +235,19 @@ func (r *Runner) Run(ctx context.Context) error {
 	var workers sync.WaitGroup
 	var nextDeliveryPoll, nextStopPoll time.Time
 	ctx, cancel := context.WithCancel(ctx)
-	defer func() { cancel(); workers.Wait() }()
+	defer func() {
+		cancel()
+		workers.Wait()
+		r.preflightWorkers.Wait()
+		if r.preflightRunning {
+			done := <-r.preflightDone
+			r.preflightRunning = false
+			if done.result.Applicable && !done.result.TreeStopped {
+				r.preflightUnknown = true
+			}
+		}
+		r.preflightCache = map[string]cachedExecutionPreflight{}
+	}()
 	for {
 		if ctx.Err() != nil {
 			return nil
@@ -250,6 +275,12 @@ func (r *Runner) Run(ctx context.Context) error {
 		// Presence describes the Runner, not a free execution slot. Uncertain
 		// recovery records retain capacity without hiding this live process.
 		capabilities := r.capabilities(ctx)
+		unsettledBeforeProbe, err := r.hasUnsettledHandoff()
+		if err != nil {
+			return err
+		}
+		_, dshMarkerErr := os.Lstat(filepath.Join(r.config.DataDir, DSHWorkbenchResumeMarker))
+		r.preflightReceipts = r.collectExecutionPreflights(ctx, capabilities, count == 0 && !deliveryUnsettled && !unsettledBeforeProbe && errors.Is(dshMarkerErr, os.ErrNotExist))
 		presenceErr := r.presence(ctx, capabilities)
 		if presenceErr != nil {
 			r.report("presence.failed", "", shortDetail(presenceErr))
@@ -265,7 +296,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.report("recovery.failed", "", shortDetail(err))
 			return err
 		}
-		if presenceErr == nil && !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
+		if presenceErr == nil && !r.preflightBlocked() && !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
 			if r.deliveryRepository() != "" && time.Now().After(nextDeliveryPoll) {
 				nextDeliveryPoll = time.Now().Add(5 * time.Second)
 				if r.startNodeDelivery(ctx, &workers) {
@@ -293,7 +324,7 @@ func (r *Runner) Run(ctx context.Context) error {
 				} else if !errors.Is(e, os.ErrNotExist) {
 					return e
 				}
-				record := spool{Assignment: *assignment, Key: randomKey(), StartedAt: time.Now(), WorkDir: AssignmentWorkspace(r.config.DataDir, assignment.Run.ID)}
+				record := spool{ScopeHandoffVersion: 1, Assignment: *assignment, Key: randomKey(), StartedAt: time.Now(), WorkDir: AssignmentWorkspace(r.config.DataDir, assignment.Run.ID)}
 				if err = writePrivateJSON(r.spoolPath(assignment.Run.ID), record); err != nil {
 					return err
 				}
@@ -335,7 +366,8 @@ func (r *Runner) pendingClaim(ctx context.Context, capabilities []domain.Capabil
 	var pending claimPending
 	if err := readJSON(path, &pending); errors.Is(err, os.ErrNotExist) {
 		pending = claimPending{Key: randomKey(), Request: domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities,
-			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository()}}
+			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), ScopeContinuationVersion: 1}}
+		r.attachExecutionPreflight(&pending.Request)
 		if err := writePrivateJSON(path, pending); err != nil {
 			return claimPending{}, err
 		}
@@ -349,7 +381,8 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 	// Presence uses current cached discovery, independently of durable claims.
 	// It never creates claim.json while recovery holds every execution slot.
 	request := domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities, AssignmentContextVersion: domain.AssignmentContextVersion,
-		ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository()}
+		ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), ScopeContinuationVersion: 1}
+	r.attachExecutionPreflight(&request)
 	_, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, nil)
 	return err
 }
@@ -528,6 +561,15 @@ func (r *Runner) deliver(ctx context.Context, record spool) error {
 	if record.Request == nil {
 		return errors.New("handoff has no fixed completion request")
 	}
+	if err := r.prepareStoppedScope(ctx, &record); err != nil {
+		return err
+	}
+	if !record.CompletionAttempted {
+		record.CompletionAttempted = true
+		if err := writePrivateJSON(r.spoolPath(record.Assignment.Run.ID), record); err != nil {
+			return err
+		}
+	}
 	var remote domain.Run
 	_, err := r.json(ctx, "POST", "/api/v1/runs/"+record.Assignment.Run.ID+"/complete", record.Key, record.Request, &remote)
 	if err != nil {
@@ -535,6 +577,19 @@ func (r *Runner) deliver(ctx context.Context, record spool) error {
 	}
 	if remote.ID != record.Assignment.Run.ID || remote.Generation != record.Assignment.Run.Generation {
 		return errors.New("completion acknowledgement names another Run")
+	}
+	preservation := record.Request.ScopePreservation
+	if preservation == nil {
+		preservation = record.LateScopePreservation
+	}
+	if preservation != nil && remote.ScopePreservationRequired && (!reflect.DeepEqual(remote.ScopePreservation, preservation)) {
+		var attached domain.Run
+		if _, err = r.json(ctx, "POST", "/api/v1/runs/"+record.Assignment.Run.ID+"/scope-preservation", "scope-preservation-v1-"+preservation.ManifestSHA256, preservation, &attached); err != nil {
+			return err
+		}
+		if attached.ID != remote.ID || attached.Generation != remote.Generation || attached.NodeID != record.Assignment.Run.NodeID || attached.Base != record.Assignment.Run.Base || !reflect.DeepEqual(attached.ScopePreservation, preservation) {
+			return errors.New("scope preservation acknowledgement mismatch")
+		}
 	}
 	if record.Request.Quiescent {
 		r.report("handoff.acknowledged", record.Assignment.Run.ID, "state="+remote.State)

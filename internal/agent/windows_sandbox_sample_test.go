@@ -1,0 +1,96 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestWindowsSandboxProbeRequiresActualFileAndReadWriteEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name, profile, scriptReceipt, issue          string
+		create, overwrite, wrongMarker, proxyMissing bool
+	}{
+		{"write", ":workspace", "COORDICA_CREATE_OK\nCOORDICA_OVERWRITE_OK", "", true, true, false, false},
+		{"write-spoof", ":workspace", "COORDICA_CREATE_OK\nCOORDICA_OVERWRITE_OK", "windows_sandbox_write_failed", false, false, false, false},
+		{"read-only", ":read-only", "COORDICA_CREATE_DENIED\nCOORDICA_OVERWRITE_DENIED", "", false, false, false, false},
+		{"read-only-create", ":read-only", "COORDICA_CREATE_DENIED\nCOORDICA_OVERWRITE_DENIED", "windows_sandbox_readonly_violation", true, false, false, false},
+		{"read-only-overwrite", ":read-only", "COORDICA_CREATE_DENIED\nCOORDICA_OVERWRITE_DENIED", "windows_sandbox_readonly_violation", false, true, false, false},
+		{"wrong-random", ":read-only", "COORDICA_CREATE_DENIED\nCOORDICA_OVERWRITE_DENIED", "windows_sandbox_read_failed", false, false, true, false},
+		{"proxy-missing", ":read-only", "COORDICA_CREATE_DENIED\nCOORDICA_OVERWRITE_DENIED", "windows_network", false, false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sample, err := createWindowsSandboxSample(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := []byte(sample.Marker)
+			if tc.create {
+				if e := os.WriteFile(filepath.Join(sample.Dir, "output.txt"), data, 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+			if tc.overwrite {
+				if e := os.WriteFile(filepath.Join(sample.Dir, "existing.txt"), data, 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+			marker := sample.Marker
+			if tc.wrongMarker {
+				marker = "not-the-current-random-file\r\n"
+			}
+			proxy := "COORDICA_PROXY_HTTPS_PROXY\r\n"
+			if tc.proxyMissing {
+				proxy = ""
+			}
+			wanted := configuredProxyKeys([]string{"HTTPS_PROXY=http://fixture-secret.invalid", "COORDICA_TOKEN=ignored"})
+			report := assessWindowsProbe(sample, tc.profile, wanted, []byte(marker+proxy+tc.scriptReceipt), nil, true, nil)
+			if tc.issue == "" {
+				if !report.Ready || report.Code != "ready" || !report.ProxyVisible || !report.ProxyConfigured {
+					t.Fatal(report)
+				}
+			} else if report.Ready || report.Code != tc.issue {
+				t.Fatal(report)
+			}
+			if strings.Contains(report.Detail, "fixture-secret") {
+				t.Fatal("raw proxy escaped")
+			}
+		})
+	}
+}
+func TestWindowsSandboxProbeFailureClassificationsAndStopFence(t *testing.T) {
+	sample, err := createWindowsSandboxSample(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ stderr, code string }{
+		{"Windows firewall requires interactive configuration: fixture-secret", "windows_network"},
+		{"invalid script encoding: fixture-secret", "windows_startup_encoding"},
+		{"unknown native failure: fixture-secret", "windows_sandbox_probe_failed"},
+	} {
+		got := assessWindowsProbe(sample, ":read-only", nil, nil, []byte(tc.stderr), false, errors.New("failed"))
+		if got.Ready || !got.TreeStopped || got.Code != tc.code || strings.Contains(got.Detail, "fixture-secret") {
+			t.Fatal(got)
+		}
+	}
+	report := preflightFailure("windows_sandbox_probe_failed", false)
+	err = report.executionError()
+	var typed *ExecutionPreflightError
+	if !errors.As(err, &typed) || typed.TreeStopped || !errors.Is(err, ErrExecutionPreflight) || ExecutionFailureCode(err) != report.Code {
+		t.Fatal(err)
+	}
+}
+func TestCodexStructuredApprovalFailureCannotBecomeZeroExitSuccess(t *testing.T) {
+	req := fixtureRequest(t, "codex", "approval-denied")
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	result, err := Execute(ctx, req, nil)
+	if result.ExitCode != 0 || !result.TreeStopped || !errors.Is(err, ErrExecutionCommandDenied) ||
+		ExecutionFailureCode(err) != "windows_command_denied" || strings.Contains(err.Error(), "fixture private detail") {
+		t.Fatalf("tool denial masked as ordinary no-op: %+v %v", result, err)
+	}
+}

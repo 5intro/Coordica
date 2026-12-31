@@ -258,6 +258,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	}
 	api := &httpapi.Server{Service: s, Integration: integration, UI: web.FS(), Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(absolute, "updates"))}
 	if child != nil {
+		api.Updates.SetSupervisedChild(child)
 		api.Updates.EnableActivation(func(id string, signed []byte, stagedPath string) error {
 			if *relayFile != "" {
 				if err := updateRelayPreflight(*relayFile, true); err != nil {

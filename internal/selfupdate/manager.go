@@ -21,15 +21,17 @@ type Offer struct {
 	Artifact Artifact `json:"artifact"`
 }
 type Status struct {
-	Build            Build     `json:"build"`
-	State            string    `json:"state"`
-	Message          string    `json:"message"`
-	CheckedAt        time.Time `json:"checked_at,omitempty"`
-	Offer            *Offer    `json:"offer,omitempty"`
-	CanActivate      bool      `json:"can_activate,omitempty"`
-	RestartConfirmed bool      `json:"restart_confirmed,omitempty"`
-	FailureCode      string    `json:"failure_code,omitempty"`
-	StagedOffer      *Offer    `json:"staged_offer,omitempty"`
+	Build            Build            `json:"build"`
+	State            string           `json:"state"`
+	Message          string           `json:"message"`
+	CheckedAt        time.Time        `json:"checked_at,omitempty"`
+	Offer            *Offer           `json:"offer,omitempty"`
+	CanActivate      bool             `json:"can_activate,omitempty"`
+	RestartConfirmed bool             `json:"restart_confirmed,omitempty"`
+	FailureCode      string           `json:"failure_code,omitempty"`
+	StagedOffer      *Offer           `json:"staged_offer,omitempty"`
+	Trust            TrustReport      `json:"trust"`
+	Supervisor       SupervisorReport `json:"supervisor"`
 }
 
 // Manager owns one machine-local release check and one explicit download at a
@@ -54,13 +56,20 @@ type Manager struct {
 }
 
 func NewManager(ctx context.Context, apiVersion, dir string) *Manager {
-	return newManager(ctx, Client(), ConfiguredKey(), CurrentBuild(), apiVersion, dir, time.Now)
+	key, trust := ConfiguredTrust()
+	m := newManager(ctx, Client(), key, CurrentBuild(), apiVersion, dir, time.Now)
+	m.status.Trust = trust
+	if len(key) != ed25519.PublicKeySize {
+		m.status.FailureCode, m.status.Message = trustProblem(trust)
+	}
+	return m
 }
 func newManager(ctx context.Context, client *http.Client, key ed25519.PublicKey, b Build, apiVersion, dir string, now func() time.Time) *Manager {
-	m := &Manager{ctx: ctx, client: client, key: append(ed25519.PublicKey(nil), key...), build: b, apiVersion: apiVersion, dir: dir, now: now, status: Status{Build: b, State: "idle"}}
+	m := &Manager{ctx: ctx, client: client, key: append(ed25519.PublicKey(nil), key...), build: b, apiVersion: apiVersion, dir: dir, now: now, status: Status{Build: b, State: "idle", Trust: TrustReport{Source: "locally_provided", Fingerprint: keyFingerprint(key)}, Supervisor: SupervisorReport{State: "foreground"}}}
 	if len(m.key) != ed25519.PublicKeySize {
 		m.status.State = "unconfigured"
-		m.status.Message = "尚未配置可信发布公钥，不会检查或安装更新。"
+		m.status.Trust = TrustReport{Source: "missing_builtin"}
+		m.status.FailureCode, m.status.Message = trustProblem(m.status.Trust)
 	}
 	return m
 }
@@ -82,6 +91,14 @@ func (m *Manager) Refresh() Status {
 }
 func (m *Manager) copyStatus() Status {
 	s := m.status
+	if s.Supervisor.Build != nil {
+		build := *s.Supervisor.Build
+		s.Supervisor.Build = &build
+	}
+	if s.Supervisor.Trust != nil {
+		trust := *s.Supervisor.Trust
+		s.Supervisor.Trust = &trust
+	}
 	if s.StagedOffer != nil {
 		copy := *s.StagedOffer
 		s.StagedOffer = &copy
@@ -226,6 +243,14 @@ func (m *Manager) stage(raw []byte) {
 
 // EnableActivation is called once by the trusted supervised local startup.
 // The ordinary and remote consoles cannot configure a stop or install action.
+// SetSupervisedChild is called from local startup only; it adds diagnostics,
+// never authority over an installation.
+func (m *Manager) SetSupervisedChild(c *SupervisedChild) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.status.Supervisor = c.supervisorReport()
+}
+
 func (m *Manager) EnableActivation(fn func(string, []byte, string) error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

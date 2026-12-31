@@ -44,24 +44,10 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 		if os.Args[1] == "--config" && slices.Contains(os.Args, "sandbox") {
-			// Verify the actual Windows sandbox probe argv in the fixture.
-			// Accept the two supported TOML quoting styles without rewriting them.
-			if len(os.Args) != 13 || !slices.Contains([]string{
-				`windows.sandbox="elevated"`, `windows.sandbox="unelevated"`,
-				"windows.sandbox='elevated'", "windows.sandbox='unelevated'",
-			}, os.Args[2]) || !slices.Equal(os.Args[3:8], []string{"sandbox", "-P", ":read-only", "--include-managed-config", "--"}) ||
-				!strings.EqualFold(filepath.Base(os.Args[8]), "cmd.exe") ||
-				!slices.Equal(os.Args[9:12], []string{"/d", "/c", "type"}) ||
-				filepath.Base(os.Args[12]) != os.Args[12] {
-				os.Exit(2)
-			}
-			raw, err := os.ReadFile(os.Args[len(os.Args)-1])
-			if err != nil {
-				os.Exit(2)
-			}
-			fmt.Print(string(raw))
+			fakeWindowsSandboxProbe()
 			os.Exit(0)
 		}
+
 		if os.Args[1] == "--ask-for-approval" {
 			prompt, _ := io.ReadAll(os.Stdin)
 			fakeCodex(string(prompt))
@@ -113,6 +99,9 @@ func fakeCodex(scenario string) {
 	}
 	if scenario == "incomplete" {
 		return
+	}
+	if scenario == "approval-denied" {
+		printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"type": "command_execution", "status": "completed", "exit_code": 0, "aggregated_output": "approval request failed: fixture private detail"}})
 	}
 	if scenario == "failed" {
 		printJSON(map[string]string{"type": "turn.failed"})

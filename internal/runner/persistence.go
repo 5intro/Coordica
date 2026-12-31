@@ -15,14 +15,18 @@ import (
 )
 
 type spool struct {
-	Assignment   domain.Assignment       `json:"assignment"`
-	Key          string                  `json:"key"`
-	PID          int                     `json:"pid"`
-	WorkDir      string                  `json:"work_dir"`
-	StartedAt    time.Time               `json:"started_at"`
-	Request      *domain.CompleteRequest `json:"request,omitempty"`
-	Intent       *intentHandoff          `json:"intent,omitempty"`
-	Acknowledged bool                    `json:"acknowledged"`
+	ScopePreservationBlocked bool                             `json:"scope_preservation_blocked,omitempty"`
+	ScopeHandoffVersion      int                              `json:"scope_handoff_version,omitempty"`
+	CompletionAttempted      bool                             `json:"completion_attempted,omitempty"`
+	LateScopePreservation    *domain.ScopePreservationReceipt `json:"late_scope_preservation,omitempty"`
+	Assignment               domain.Assignment                `json:"assignment"`
+	Key                      string                           `json:"key"`
+	PID                      int                              `json:"pid"`
+	WorkDir                  string                           `json:"work_dir"`
+	StartedAt                time.Time                        `json:"started_at"`
+	Request                  *domain.CompleteRequest          `json:"request,omitempty"`
+	Intent                   *intentHandoff                   `json:"intent,omitempty"`
+	Acknowledged             bool                             `json:"acknowledged"`
 }
 type claimPending struct {
 	Key     string              `json:"key"`

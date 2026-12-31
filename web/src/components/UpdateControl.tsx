@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiClient, messageOf } from '../api/client';
+import { UpdateTrustDetails, type SupervisorTrust } from './UpdateTrustDetails';
 
 export type UpdateBuild = { commit: string; clean: boolean; platform: string; tag?: string };
 export type UpdateObservation = { build?: UpdateBuild; restart?: 'pending' | 'target' | 'old' | 'timeout' };
@@ -10,6 +11,8 @@ type UpdateStatus = {
   restart_confirmed?: boolean;
   message: string;
   failure_code?: string;
+  trust?: { source: string; fingerprint?: string };
+  supervisor?: SupervisorTrust;
   staged_offer?: { id: string; tag: string; commit: string };
   offer?: { id: string; tag: string; commit: string };
 };
@@ -102,6 +105,7 @@ export function UpdateControl({ client, onObservation }: { client: ApiClient; on
       {requestedCommit && status?.build.clean && status.build.commit === requestedCommit && <small>如需显示新版页面资源，请刷新网页。</small>}
       {status?.staged_offer && status.staged_offer.id !== status.offer?.id && <small>保留已暂存 {status.staged_offer.tag}，直至新制品核验成功。</small>}
       {(status?.state === 'unconfigured' || status?.state === 'staged' && !status.can_activate || status?.failure_code === 'network' || status?.failure_code === 'tls' || status?.failure_code === 'timeout' || status?.failure_code === 'relay_preflight' || status?.failure_code === 'platform_unpublished') && <a href="https://github.com/5intro/Coordica/blob/main/examples/acceptance/UPDATE-CHANNEL.md" target="_blank" rel="noreferrer">更新配置与网络排查说明 ↗</a>}
+      {status && <UpdateTrustDetails trust={status.trust} supervisor={status.supervisor} canActivate={status.can_activate}/>}
       <div className="actions">
         <button type="button" className="secondary" disabled={!canCheck} onClick={() => void action('check')}>检查更新</button>
         {status?.state === 'available' && !error && <button type="button" className="primary" disabled={busy} onClick={() => void action('stage')}>{status.can_activate ? '更新并重启' : '下载并校验'}</button>}

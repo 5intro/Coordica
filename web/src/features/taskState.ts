@@ -1,3 +1,4 @@
+import type { RoutingFields } from './TaskRouting';
 import type { Node, Run, Task } from '../api.generated';
 
 // Verification completes without creating or integrating a code candidate.
@@ -24,9 +25,10 @@ export function currentTaskRun(task: Task, runs: SnapshotRuns): Run | undefined 
   return runs?.find((run) => run.id === task.current_run_id && matchesRunAuthorization(task, run));
 }
 
-export function firstClaimLabel(task: Task, nodes: readonly Node[] | null): string {
-  const id = task.codex_pilot_node_id;
-  if (task.hold_reason || task.tool !== 'codex' || !id) return '已批准，尚未领取';
+export function firstClaimLabel(task: Task & RoutingFields, nodes: readonly Node[] | null): string {
+  const directed = task.development_node_id || task.assigned_node_id;
+  const id = directed || (task.tool === 'codex' ? task.codex_pilot_node_id : undefined);
+  if (task.hold_reason || !id) return '已批准，尚未领取';
   const name = nodes?.find((node) => node.id === id)?.name || id;
   return `等待指定节点 ${name} 领取`;
 }

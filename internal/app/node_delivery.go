@@ -426,21 +426,17 @@ func deliveryPresentation(tx *store.Tx, p domain.Project, c *domain.Candidate, n
 		c.NodeDelivery = &domain.NodeDeliverySummary{Phase: "waiting", Head: c.Commit}
 	}
 	v := c.NodeDelivery
-	var sh domain.WorkShare
-	if t.WorkShareID == "" {
-		v.WaitReason = "unassigned_share"
-		return nil
-	}
-	if err := tx.Get("work_share", t.WorkShareID, &sh); err != nil {
+	nodeID, err := developmentNode(tx, t)
+	if err != nil {
 		return err
 	}
-	if !sh.Confirmed || sh.NodeID == "" {
+	if nodeID == "" {
 		v.WaitReason = "unbound_node"
 		return nil
 	}
-	v.NodeID = sh.NodeID
+	v.NodeID = nodeID
 	var n domain.Node
-	if err := tx.Get("node", sh.NodeID, &n); err != nil {
+	if err = tx.Get("node", nodeID, &n); err != nil {
 		return err
 	}
 	switch {

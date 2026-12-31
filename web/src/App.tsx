@@ -164,7 +164,7 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
                 {visited.has('blocks') && <div hidden={page !== 'blocks'}>
                   <Blocks snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} />
                 </div>}
-                {page === 'agents' && <Agents snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} />}
+                {page === 'agents' && <Agents snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} navigate={navigate} />}
                 {page === 'runs' && <Runs snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
                 {visited.has('candidates') && <div hidden={page !== 'candidates'}><Candidates snapshot={snapshot} client={client} refresh={refresh} /></div>}
                 {visited.has('testing') && <div hidden={page !== 'testing'}>

@@ -293,24 +293,10 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 		}
 	}
 	for _, q := range result.Scopes {
-		if auto {
-			var t domain.Task
-			if e = tx.Get("task", q.TaskID, &t); e != nil {
-				return e
-			}
-			t.AllowedPaths = q.Paths
-			t.AuthorizationVersion++
-			t.Version++
-			if e = tx.Put("task", t.ID, t); e != nil {
-				return e
-			}
-			if e = s.audit(tx, Actor{ID: "leader"}, "task.scope", t.ID, q.Reason); e != nil {
-				return e
-			}
-		} else {
-			if e = s.decision(tx, "planning_run", r.ID, r.Version, *d, "scope", q.Reason, []string{"dismiss", "edit_scope"}); e != nil {
-				return e
-			}
+		// A planning suggestion cannot widen a committed work contract.
+		// Owner reviews exact paths through the versioned task scope operation.
+		if e = s.decision(tx, "planning_run", r.ID, r.Version, *d, "scope", q.Reason, []string{"dismiss", "edit_scope"}); e != nil {
+			return e
 		}
 	}
 	for _, q := range result.MajorDecisions {

@@ -61,6 +61,17 @@ func (s *Service) ConfigurePublication(ctx context.Context, a Actor, key string,
 			}
 		}
 		p.Publication = &in.Policy
+		tasks, err := store.List[domain.Task](tx, "task")
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range tasks {
+			if !domain.TaskFinished(t) && t.MergeNodeID != "" {
+				if domain.NodePublication(p) == (t.MergeNodeID == "center") {
+					return nil, domain.Fail("conflict", "未结束任务有明确合并责任，请先核对任务配置再切换交付模式")
+				}
+			}
+		}
 		if e = domain.ValidatePublication(p); e != nil {
 			return nil, e
 		}

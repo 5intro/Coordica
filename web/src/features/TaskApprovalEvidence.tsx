@@ -1,4 +1,6 @@
 import type { Capability, Node, ScopePathIssue, Task, ToolScheduling } from '../api.generated';
+import type { RoutingFields } from './TaskRouting';
+import { nodeIdentity, dispatchWaitLabel } from './WorkShares';
 import { time } from '../components/ui';
 
 export function TaskAllowedPaths({ paths }: { paths: Task['allowed_paths'] }) {
@@ -67,8 +69,10 @@ function RunnerToolReports({ tool, nodes, stale }: { tool: string; nodes: Node[]
 }
 
 export function TaskApprovalEvidence({ task, runner, nodes, snapshotStale, scopeIssue }: {
-  task: Task; runner?: Node; nodes: Node[]; snapshotStale: boolean; scopeIssue?: ScopePathIssue;
+  task: Task & RoutingFields; runner?: Node; nodes: Node[]; snapshotStale: boolean; scopeIssue?: ScopePathIssue;
 }) {
+  const directedNodeID = task.development_node_id || task.assigned_node_id;
+  const directed = nodes.find(n => n.id === directedNodeID);
   return <section className="task-approval-evidence" aria-label="批准前核对">
     <h3>批准前核对</h3>
     <div className="task-approval-facts">
@@ -90,7 +94,12 @@ export function TaskApprovalEvidence({ task, runner, nodes, snapshotStale, scope
             </p>}
             {runner && <a href={`#agents?nodeFilter=${encodeURIComponent(runner.id)}`}>查看该主机的 Agent 报告</a>}
           </>
-          : task.verification ? <p>未指定 Runner，按现有规则分配</p>
+          : directedNodeID ? <>
+              <p>指定开发 Runner · {nodeIdentity(directedNodeID, nodes)}</p>
+              <p>{directed ? reportedCapability(directed.capabilities?.find(cap => cap.tool === task.tool)) : '未找到节点报告'}。中心领取时重新核验。</p>
+              {task.dispatch_wait_reason && <p className="hold">{dispatchWaitLabel(task.dispatch_wait_reason)}</p>}
+              {directed && <a href={`#agents?nodeFilter=${encodeURIComponent(directed.id)}`}>查看该主机的 Agent 报告</a>}
+            </> : task.verification ? <p>未指定 Runner，按现有规则分配</p>
             : <RunnerToolReports tool={task.tool} nodes={nodes} stale={snapshotStale} />}
       </div>
     </div>

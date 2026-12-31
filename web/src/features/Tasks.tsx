@@ -1,13 +1,14 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
 import type { Snapshot, Task } from '../api.generated';
 import { ApiClient } from '../api/client';
 import { PoolInspection } from '../components/material/PoolInspection';
 import { Glass } from '../components/material/Glass';
-import { Budget, Empty, Feedback, Field, SectionTitle, Status, duration, time } from '../components/ui';
+import { Budget, Empty, Feedback, SectionTitle, Status, duration, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
+import { TaskScopeEditor } from './TaskScopeEditor';
+import type { ScopePreviewSnapshot } from './ScopePreview';
+import { TaskRouting } from './TaskRouting';
 import { TaskForm } from './TaskForm';
-import { scopeLines, scopeInputHint } from './taskScopeInput';
 import { WorkShares, TaskWorkShare, dispatchWaitLabel, workShareSupported, nodeIdentity, type SharedTask, type ShareSnapshot } from './WorkShares';
 import { TaskAllowedPaths, TaskApprovalEvidence } from './TaskApprovalEvidence';
 import { usePoolSearch } from '../hooks/usePoolSearch';
@@ -160,11 +161,8 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   function transition(command: string, message: string) {
     void action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/${command}`, { expected_version: task.version }), message);
   }
-  async function expand(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const data = new FormData(event.currentTarget);
-    if (await action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/scope`, { expected_version: scopeDraft?.version, allowed_paths: scopeLines(String(data.get('paths'))), reason: String(data.get('reason')).trim() }), '范围新版本已提交。')) setScopeDraft(undefined);
-  }
   return <article className="panel task-detail"><div className="record-meta"><Status value={taskDisplayState(task, runs)} /></div>{!pendingApproval && task.codex_pilot_node_id && <p>Codex 内测执行主机 {pilotNode?.name ?? task.codex_pilot_node_id}</p>}<details><summary>技术详情</summary><p>任务：<code>{task.id}</code> · v{task.version}</p><p>候选：<code>{task.current_candidate_id || '无'}</code></p><p>运行：<code>{task.current_run_id || '无'}</code></p><p>阻断原因原始值：<code>{task.hold_reason || '无'}</code></p></details><h2>{task.title}</h2><a className="pool-detail-link" href={`#tasks?id=${encodeURIComponent(task.id)}`}>任务永久链接</a><details><summary>技术详情：授权版本</summary><div className="contract-meta"><span>契约 v{task.version}</span><span>授权 v{task.authorization_version}</span><span>分配代次 {task.generation}</span></div></details>
+    <TaskRouting key={`roles:${task.version}`} task={task} snapshot={snapshot} stale={snapshotStale} client={client} refresh={refresh} />
     <TaskWorkShare key={task.version} task={task} snapshot={snapshot} snapshotStale={snapshotStale} client={client} refresh={refresh} />
     {(linkedRun || candidate) && <nav className="task-record-links" aria-label="任务记录">
       {linkedRun && <a href={`#runs?id=${encodeURIComponent(linkedRun.id)}`}>
@@ -174,6 +172,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     </nav>}
     {task.hold_reason && <p className="hold">
       阻断原因：{reasonLabel(task.hold_reason)}
+      {task.hold_reason === 'execution_preflight_failed' && <>。请在 Agent 管理核对主责节点实际预检；修复并重新上报后由 Owner 点击「恢复」，中心重新校验，不换机或降低隔离。</>}
       {approvedAfterGoalChange && `。任务已批准，请点击「${resumeLabel}」后再等待领取。`}
     </p>}
     {explainPausedResources && <p className="muted">进程确认静止后，暂停任务仍保留已取得的排他资源。</p>}
@@ -203,11 +202,11 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     <Feedback {...action} />
     {dshRun && <DSHResume key={`${dshRun.id}:${dshRun.version}:${task.version}`} task={task} run={dshRun}
       client={client} nodeName={dshNode?.name} workbenchResume={workbenchResume} sendFollowup={workbenchResume && dshNode?.capabilities?.some((cap) => cap.tool === 'dsh' && cap.available && cap.dsh_followup_execution)} prepareFollowup={workbenchResume && dshNode?.capabilities?.some((cap) => cap.tool === 'dsh' && cap.available && cap.dsh_workbench_resume && cap.dsh_followup_preparation)} />}
-    {!terminal && budgetDraft && <BudgetEditor task={budgetDraft} client={client} refresh={refresh} onClose={() => setBudgetDraft(undefined)} />}{!terminal && scopeDraft && <form className="scope-form form-stack" onSubmit={expand}><Field label="完整允许路径" hint={scopeInputHint + (pendingApproval ? " 保存草稿范围不会批准任务。" : " 提交新范围版本，不修改已发生的授权事实。")}><textarea name="paths" rows={4} required defaultValue={scopeDraft.paths.join('\n')} /></Field><Field label="变更理由"><textarea name="reason" rows={2} required /></Field><button className="primary align-end" disabled={action.busy}>{pendingApproval ? "保存草稿范围" : "批准新范围"}</button></form>}<WorkHistory client={client} anchor={{ kind: 'task', id: task.id }} />
+    {!terminal && budgetDraft && <BudgetEditor task={budgetDraft} client={client} refresh={refresh} onClose={() => setBudgetDraft(undefined)} />}{!terminal && scopeDraft && <TaskScopeEditor task={task} version={scopeDraft.version} initialPaths={scopeDraft.paths} supported={(snapshot as Snapshot & ScopePreviewSnapshot).scope_preview_supported} stale={snapshotStale} client={client} refresh={refresh} close={() => setScopeDraft(undefined)} />}<WorkHistory client={client} anchor={{ kind: 'task', id: task.id }} />
     {!pendingApproval && <>
       <section className="detail-section"><h3>目标与非目标</h3><p className="preserve-lines">{task.description}</p></section>
       <section className="detail-section"><h3>验收</h3><p className="preserve-lines">{task.acceptance}</p></section>
     </>}
-    <section className="detail-section"><h3>累计用时</h3><Budget used={task.used_seconds} reserved={task.reserved_seconds} total={snapshot.automation.enforce_time_limits ? task.budget_seconds : 0} /><dl className="facts"><dt>单 Run 上限</dt><dd>{snapshot.automation.enforce_time_limits && task.max_run_seconds > 0 ? duration(task.max_run_seconds) : '进度监管 · 无固定限时'}</dd><dt>修复 / 重试</dt><dd>{task.repairs} / {task.max_repairs} 轮 · {task.retries} / {task.max_retries} 次</dd></dl></section><section className="detail-section"><h3>{pendingApproval ? '需求与依赖' : '授权范围'}</h3>{!pendingApproval && <TaskAllowedPaths paths={task.allowed_paths} />}{(task.hot_resources ?? []).length > 0 && <p className="muted">热点：{(task.hot_resources ?? []).join('、')}</p>}<div>前置：{task.dependencies?.length ? task.dependencies.map((id) => <a className="work-link" key={id} href={`#tasks?id=${encodeURIComponent(id)}`} onClick={(event) => { event.preventDefault(); onSelect(id); }}>{snapshot.tasks?.find((t) => t.id === id)?.title ?? '未命名任务'} →</a>) : '无前置任务'}</div><p className="muted">创建于 {time(task.created_at)}</p><div>需求：{(task.requirement_ids ?? []).map((id) => <a className="data-row" key={id} href={`#requirements?id=${encodeURIComponent(id)}`}>{(snapshot.requirements ?? []).find((r) => r.id === id)?.title ?? '关联需求'} →</a>)}{!task.requirement_ids?.length && '未关联'}</div></section>{snapshot.scope_requests?.some((request) => request.task_id === task.id) && <ScopeRequests snapshot={snapshot} taskId={task.id} />}<PreparationRecovery task={task} snapshot={snapshot} client={client} refresh={refresh} />{task.test_run_id && <p>失败测试修复：<a href={`#testing?run=${encodeURIComponent(task.test_run_id)}`}>查看关联失败报告</a></p>}
+    <section className="detail-section"><h3>累计用时</h3><Budget used={task.used_seconds} reserved={task.reserved_seconds} total={snapshot.automation.enforce_time_limits ? task.budget_seconds : 0} /><dl className="facts"><dt>单 Run 上限</dt><dd>{snapshot.automation.enforce_time_limits && task.max_run_seconds > 0 ? duration(task.max_run_seconds) : '进度监管 · 无固定限时'}</dd><dt>修复 / 重试</dt><dd>{task.repairs} / {task.max_repairs} 轮 · {task.retries} / {task.max_retries} 次</dd></dl></section><section className="detail-section"><h3>{pendingApproval ? '需求与依赖' : '授权范围'}</h3>{!pendingApproval && <TaskAllowedPaths paths={task.allowed_paths} />}{(task.hot_resources ?? []).length > 0 && <p className="muted">热点：{(task.hot_resources ?? []).join('、')}</p>}<div>前置：{task.dependencies?.length ? task.dependencies.map((id) => <a className="work-link" key={id} href={`#tasks?id=${encodeURIComponent(id)}`} onClick={(event) => { event.preventDefault(); onSelect(id); }}>{snapshot.tasks?.find((t) => t.id === id)?.title ?? '未命名任务'} →</a>) : '无前置任务'}</div><p className="muted">创建于 {time(task.created_at)}</p><div>需求：{(task.requirement_ids ?? []).map((id) => <a className="data-row" key={id} href={`#requirements?id=${encodeURIComponent(id)}`}>{(snapshot.requirements ?? []).find((r) => r.id === id)?.title ?? '关联需求'} →</a>)}{!task.requirement_ids?.length && '未关联'}</div></section>{snapshot.scope_requests?.some((request) => request.task_id === task.id) && <ScopeRequests snapshot={snapshot} taskId={task.id} client={client} refresh={refresh} stale={snapshotStale} />}<PreparationRecovery task={task} snapshot={snapshot} client={client} refresh={refresh} />{task.test_run_id && <p>失败测试修复：<a href={`#testing?run=${encodeURIComponent(task.test_run_id)}`}>查看关联失败报告</a></p>}
     <TaskRunHistory task={task} runs={runs} snapshot={snapshot} approvedAfterGoalChange={approvedAfterGoalChange} /></article>;
 }

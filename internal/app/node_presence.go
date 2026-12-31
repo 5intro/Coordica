@@ -14,6 +14,9 @@ func (s *Service) ReportNodePresence(ctx context.Context, a Actor, in domain.Cla
 	if err := domain.ValidateCapabilities(in.Capabilities); err != nil {
 		return err
 	}
+	if err := validatePreflights(in); err != nil {
+		return err
+	}
 	return s.DB.Update(ctx, func(tx *store.Tx) error {
 		if _, err := nodeConsoleActor(tx, a); err != nil {
 			return err
@@ -26,6 +29,7 @@ func (s *Service) ReportNodePresence(ctx context.Context, a Actor, in domain.Cla
 		}
 		node.LastSeen = s.Now()
 		node.Capabilities = in.Capabilities
+		copyPreflightReceipt(&node, in)
 		node.NodeDeliveryRepository = validDeliveryRepository(in.NodeDeliveryRepository)
 		return tx.Put("node", node.ID, node)
 	})

@@ -69,7 +69,7 @@ func allowed(r *http.Request) bool {
 			return !extra || action == "context" || action == "input.bundle"
 		}
 		switch action {
-		case "heartbeat", "complete", "artifacts", "block", "request_scope":
+		case "heartbeat", "complete", "artifacts", "block", "request_scope", "scope-preservation":
 			return true
 		}
 		return false

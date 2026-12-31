@@ -46,7 +46,7 @@ func (s *Service) CreateWorkShare(ctx context.Context, a Actor, key string, in d
 }
 
 func shareTaskMutable(tx *store.Tx, t domain.Task) error {
-	if domain.TaskFinished(t) || t.CurrentRunID != "" || t.CurrentCandidateID != "" || t.CodexPilotNodeID != "" {
+	if domain.TaskFinished(t) || t.CurrentRunID != "" || t.CurrentCandidateID != "" || t.CodexPilotNodeID != "" || t.ScopeContinuation != nil || t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" {
 		return domain.Fail("conflict", "任务必须无当前执行或候选，且未结束")
 	}
 	return requireShareStop(tx, t)
@@ -106,6 +106,18 @@ func (s *Service) BindWorkShare(ctx context.Context, a Actor, key, id string, in
 				if err = shareTaskMutable(tx, t); err != nil {
 					return nil, err
 				}
+				if t.DevelopmentNodeID != "" && t.DevelopmentNodeID == sh.NodeID {
+					if in.NodeID == "" {
+						return nil, domain.Fail("conflict", "不得解除已固定任务主机；请先显式指定目标")
+					}
+					if t.MergeNodeID == t.DevelopmentNodeID {
+						t.MergeNodeID = in.NodeID
+					}
+					t.DevelopmentNodeID = in.NodeID
+					if err = s.audit(tx, a, "task.routing_changed", t.ID, fmt.Sprintf("development=%s -> %s; share handoff: %s", sh.NodeID, in.NodeID, in.Reason)); err != nil {
+						return nil, err
+					}
+				}
 				t.Version++
 				t.AuthorizationVersion++
 				if err = tx.Put("task", t.ID, t); err != nil {
@@ -156,6 +168,9 @@ func (s *Service) BindTaskWorkShare(ctx context.Context, a Actor, key, id string
 		// Explicit reassignment is a task-local override; future children inherit it.
 		old := t.WorkShareID
 		t.WorkShareID = in.WorkShareID
+		// A task already pinned to a host remains pinned. Reassign that
+		// persistent host with the explicit task routing operation.
+
 		t.Version++
 		t.AuthorizationVersion++
 		if err := tx.Put("task", id, t); err != nil {
@@ -173,6 +188,9 @@ func inheritWorkShare(tx *store.Tx, t *domain.Task) error {
 		}
 		if t.WorkShareID == "" {
 			t.WorkShareID = parent.WorkShareID
+			if t.DevelopmentNodeID == "" {
+				t.DevelopmentNodeID = parent.DevelopmentNodeID
+			}
 		}
 	}
 	if t.WorkShareID != "" {
@@ -189,8 +207,14 @@ func inheritWorkShare(tx *store.Tx, t *domain.Task) error {
 
 // Apply to implementation and repair, but retain independent review routing.
 func shareClaimEligible(tx *store.Tx, t domain.Task, n domain.Node) (bool, error) {
+	if t.State == "awaiting_integration" {
+		return reviewEligible(t, n), nil
+	}
 	if t.State != "ready" || t.CodexPilotNodeID != "" || t.Verification != nil {
 		return true, nil
+	}
+	if t.DevelopmentNodeID != "" {
+		return n.ID == t.DevelopmentNodeID && !n.Revoked, nil
 	}
 	if t.WorkShareID == "" {
 		shares, err := store.List[domain.WorkShare](tx, "work_share")
@@ -208,33 +232,48 @@ func sharePresentation(tx *store.Tx, t *domain.Task, shares []domain.WorkShare, 
 	if err != nil && !errors.Is(err, domain.ErrNotFound) {
 		return err
 	}
-	if len(shares) == 0 && !domain.NodePublication(p) || t.CodexPilotNodeID != "" || t.Verification != nil {
+	if t.CodexPilotNodeID != "" || t.Verification != nil {
 		return nil
 	}
-	if t.WorkShareID == "" {
-		if !domain.TaskFinished(*t) {
+	if len(shares) == 0 && !domain.NodePublication(p) && !taskDirected(*t) && t.ReviewNodeID == "" {
+		return nil
+	}
+	nodeID, err := developmentNode(tx, *t)
+	if err != nil {
+		return err
+	}
+	t.AssignedNodeID = nodeID
+	if domain.TaskFinished(*t) || t.CurrentRunID != "" {
+		return nil
+	}
+	review := t.State == "awaiting_integration"
+	if review {
+		if t.ReviewNodeID == "" {
+			return nil
+		}
+		var c domain.Candidate
+		if err = tx.Get("candidate", t.CurrentCandidateID, &c); err != nil || c.State != "reviewing" || c.Review != nil {
+			return nil
+		}
+		nodeID = t.ReviewNodeID
+	} else if nodeID == "" {
+		if t.WorkShareID == "" {
 			t.DispatchWaitReason = "unassigned_share"
+			return nil
+		}
+		var sh domain.WorkShare
+		if err = tx.Get("work_share", t.WorkShareID, &sh); err != nil {
+			return err
+		}
+		if !sh.Confirmed {
+			t.DispatchWaitReason = "unconfirmed_share"
+		} else {
+			t.DispatchWaitReason = "unbound_node"
 		}
 		return nil
 	}
-	var sh domain.WorkShare
-	if err := tx.Get("work_share", t.WorkShareID, &sh); err != nil {
-		return err
-	}
-	t.AssignedNodeID = sh.NodeID
-	if domain.TaskFinished(*t) || t.CurrentRunID != "" || t.State == "awaiting_integration" {
-		return nil
-	}
-	if !sh.Confirmed {
-		t.DispatchWaitReason = "unconfirmed_share"
-		return nil
-	}
-	if sh.NodeID == "" {
-		t.DispatchWaitReason = "unbound_node"
-		return nil
-	}
 	var n domain.Node
-	if err := tx.Get("node", sh.NodeID, &n); err != nil {
+	if err = tx.Get("node", nodeID, &n); err != nil {
 		return err
 	}
 	if n.Revoked {
@@ -249,7 +288,7 @@ func sharePresentation(tx *store.Tx, t *domain.Task, shares []domain.WorkShare, 
 		t.DispatchWaitReason = "offline_node"
 		return nil
 	}
-	if !nodeDeliveryEligible(p, n) {
+	if !review && !nodeDeliveryEligible(p, n) {
 		t.DispatchWaitReason = "node_delivery_unavailable"
 		return nil
 	}
@@ -257,14 +296,29 @@ func sharePresentation(tx *store.Tx, t *domain.Task, shares []domain.WorkShare, 
 	if err != nil {
 		return err
 	}
+	if review {
+		compatible := false
+		for _, cap := range n.Capabilities {
+			_, _, valid := taskExecution(n, cap.Tool, settings)
+			compatible = compatible || valid && cap.Review && available(n.Capabilities, cap.Tool) && nodeAllows(n, cap.Tool, "review") && executionPreflightReady(n, cap.Tool, "review")
+		}
+		if !compatible {
+			t.DispatchWaitReason = "incompatible_node"
+		}
+		return nil
+	}
 	_, _, compatible := taskExecution(n, t.Tool, settings)
+	if !executionPreflightReady(n, t.Tool, "implement") {
+		t.DispatchWaitReason = "execution_preflight_required"
+		return nil
+	}
 	if !compatible || !available(n.Capabilities, t.Tool) || !nodeAllows(n, t.Tool, "implement") {
 		t.DispatchWaitReason = "incompatible_node"
 		return nil
 	}
 	for _, id := range t.Dependencies {
 		var dep domain.Task
-		if err := tx.Get("task", id, &dep); err != nil {
+		if err = tx.Get("task", id, &dep); err != nil {
 			return err
 		}
 		if dep.State != "integrated" && dep.State != "verified" {
@@ -276,6 +330,9 @@ func sharePresentation(tx *store.Tx, t *domain.Task, shares []domain.WorkShare, 
 }
 
 func assignedShareTask(tx *store.Tx, t domain.Task, nodeID string) (bool, error) {
+	if t.DevelopmentNodeID != "" {
+		return t.DevelopmentNodeID == nodeID, nil
+	}
 	if t.WorkShareID == "" {
 		return false, nil
 	}

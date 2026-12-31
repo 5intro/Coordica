@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"coordica/internal/domain"
+	"coordica/internal/gitops"
 	"coordica/internal/store"
 	"encoding/json"
 	"reflect"
@@ -15,6 +16,7 @@ func scopeFixture(t *testing.T) (*serviceFixture, *PlanningWorker, domain.Assign
 	t.Helper()
 	ctx := context.Background()
 	f, d, result := planningFixture(t, true)
+	f.s.scopeVerifier = scopeFixtureVerifier{}
 	result.Tasks[0].Paths = []string{"src/old/**"}
 	result.Tasks[0].MaxRetries = 2
 	result.Tasks[0].MaxRepairs = 2
@@ -38,7 +40,7 @@ func scopeFixture(t *testing.T) (*serviceFixture, *PlanningWorker, domain.Assign
 }
 func stopScope(t *testing.T, f *serviceFixture, a domain.Assignment) domain.Task {
 	t.Helper()
-	if _, e := f.s.Complete(context.Background(), f.node, "scope-stopped", a.Run.ID, domain.CompleteRequest{Generation: a.Run.Generation, Status: "stopped", Quiescent: true, ElapsedSeconds: 3}); e != nil {
+	if _, e := f.s.Complete(context.Background(), f.node, "scope-stopped", a.Run.ID, domain.CompleteRequest{Generation: a.Run.Generation, Status: "stopped", Quiescent: true, ElapsedSeconds: 3, ScopePreservation: fixtureScopeReceipt(a.Run)}); e != nil {
 		t.Fatal(e)
 	}
 	for _, task := range f.snapshot(t).Tasks {
@@ -87,6 +89,22 @@ func TestRunScopeAutomaticallyAssessedOnlyAfterExactStop(t *testing.T) {
 		t.Fatal(e)
 	}
 	snap := f.snapshot(t)
+	proposal := snap.ScopeRequests[0]
+	if proposal.State != "awaiting_owner" || !reflect.DeepEqual(proposal.ProposedPaths, append(append([]string{}, task.AllowedPaths...), v.Paths...)) {
+		t.Fatal("missing exact proposed scope")
+	}
+	for _, q := range snap.Tasks {
+		if q.ID == task.ID && (q.AuthorizationVersion != task.AuthorizationVersion || !reflect.DeepEqual(q.AllowedPaths, task.AllowedPaths) || q.HoldReason != "scope_requested") {
+			t.Fatal("Leader expanded scope without Owner")
+		}
+	}
+	if _, e := f.s.ResolveScopeRequest(ctx, f.node, "unauthorized", proposal.ID, domain.ScopeResolutionRequest{ExpectedVersion: proposal.Version, ExpectedTaskVersion: task.Version, Action: "approve", Reason: "forged"}); e == nil {
+		t.Fatal("Runner approved its scope")
+	}
+	if _, e := f.s.ResolveScopeRequest(ctx, f.owner, "owner approval", proposal.ID, domain.ScopeResolutionRequest{ExpectedVersion: proposal.Version, ExpectedTaskVersion: task.Version, Action: "approve", Reason: "Owner reviewed"}); e != nil {
+		t.Fatal(e)
+	}
+	snap = f.snapshot(t)
 	var got domain.Task
 	for _, q := range snap.Tasks {
 		if q.ID == task.ID {
@@ -294,10 +312,26 @@ func TestRunScopeUnknownOldTreeRequiresOwnerEvidenceThenAutomaticallyProgresses(
 		}
 	}
 	w.Executor = resultExecutor(scopeResult(task, v))
+	f.s.scopeVerifier = scopeFixtureVerifier{}
 	if e := w.Tick(ctx); e != nil {
 		t.Fatal(e)
 	}
 	after := f.snapshot(t)
+	proposal := after.ScopeRequests[0]
+	if proposal.State != "awaiting_owner" {
+		t.Fatal("stopped request did not await Owner")
+	}
+	if _, e := f.s.ResolveScopeRequest(ctx, f.owner, "missing actual preservation", proposal.ID, domain.ScopeResolutionRequest{ExpectedVersion: proposal.Version, ExpectedTaskVersion: task.Version, Action: "approve", Reason: "Only stop evidence"}); e == nil {
+		t.Fatal("stop confirmation fabricated original diff")
+	}
+	if _, e := f.s.RecordScopePreservation(ctx, f.node, "reconnected receipt", old.ID, *fixtureScopeReceipt(old)); e != nil {
+		t.Fatal(e)
+	}
+	proposal = f.snapshot(t).ScopeRequests[0]
+	if _, e := f.s.ResolveScopeRequest(ctx, f.owner, "owner exact scope", proposal.ID, domain.ScopeResolutionRequest{ExpectedVersion: proposal.Version, ExpectedTaskVersion: task.Version, Action: "approve", Reason: "Owner reviewed actual stopped source"}); e != nil {
+		t.Fatal(e)
+	}
+	after = f.snapshot(t)
 	if after.ScopeRequests[0].State != "consumed" {
 		t.Fatal("actual stop did not trigger ordinary assessment", after.Decisions)
 	}
@@ -317,4 +351,65 @@ func TestRunScopeUnknownOldTreeRequiresOwnerEvidenceThenAutomaticallyProgresses(
 	if len(f.snapshot(t).Candidates) != 0 {
 		t.Fatal("old uncertain output gained authority after stop proof")
 	}
+}
+
+func TestScopeDenialPreservesBoundNodeAndExplicitRetry(t *testing.T) {
+	f, w, a, v := scopeFixture(t)
+	ctx := context.Background()
+	other := f.recoveryNode(t, "Node", 1)
+	stopped := stopScope(t, f, a)
+	w.Executor = resultExecutor(scopeResult(stopped, v))
+	if err := w.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	snap := f.snapshot(t)
+	proposal := snap.ScopeRequests[0]
+	if proposal.State != "awaiting_owner" {
+		t.Fatal("missing owner proposal")
+	}
+	raw, err := f.s.ResolveScopeRequest(ctx, f.owner, "deny", proposal.ID, domain.ScopeResolutionRequest{ExpectedVersion: proposal.Version, ExpectedTaskVersion: stopped.Version, Action: "deny", Reason: "Owner denied new authority"})
+	denied := decodeTest[domain.ScopeAssessment](t, raw, err)
+	if denied.State != "denied" {
+		t.Fatal("request not denied")
+	}
+	snap = f.snapshot(t)
+	var task domain.Task
+	for _, q := range snap.Tasks {
+		if q.ID == stopped.ID {
+			task = q
+		}
+	}
+	if task.HoldReason != "scope_denied" || task.DevelopmentNodeID != f.node.NodeID || task.AuthorizationVersion != stopped.AuthorizationVersion || !reflect.DeepEqual(task.AllowedPaths, stopped.AllowedPaths) {
+		t.Fatalf("denial changed authority %+v", task)
+	}
+	if f.recoveryClaim(t, other, "bad before resume", recoveryCapabilities("codex")) != nil || f.recoveryClaim(t, f.node, "old scope before resume", recoveryCapabilities("codex")) != nil {
+		t.Fatal("denial silently resumed")
+	}
+	if _, err = f.s.TaskAction(ctx, f.owner, "resume denied", task.ID, "resume", domain.VersionRequest{ExpectedVersion: task.Version}); err != nil {
+		t.Fatal(err)
+	}
+	req := domain.ClaimRequest{Capabilities: recoveryCapabilities("codex"), AssignmentContextVersion: domain.AssignmentContextVersion, ScopeContinuationVersion: 1}
+	raw, err = f.s.Claim(ctx, other, "wrong node after denial", req, strings.Repeat("a", 40))
+	if a := decodeTest[*domain.Assignment](t, raw, err); a != nil {
+		t.Fatal("other node stole directed task")
+	}
+	raw, err = f.s.Claim(ctx, f.node, "same node after denial", req, strings.Repeat("a", 40))
+	next := decodeTest[*domain.Assignment](t, raw, err)
+	if next == nil || next.Run.NodeID != a.Run.NodeID || next.Run.Generation != a.Run.Generation+1 || next.Task.ID != a.Task.ID || !reflect.DeepEqual(next.Task.AllowedPaths, stopped.AllowedPaths) {
+		t.Fatalf("incorrect retry %+v", next)
+	}
+}
+
+// Deliberate injected fixture verifier: real immutable tree enumeration is
+// separately tested by gitops and the HTTP integration, never bypass in production.
+type scopeFixtureVerifier struct{}
+
+func (scopeFixtureVerifier) VerifyScopeTree(_ context.Context, p domain.Project, base string, paths []string) (gitops.ScopePreview, error) {
+	if p.ID != "project" || base == "" || len(paths) == 0 {
+		return gitops.ScopePreview{}, domain.Fail("scope", "fixture inputs invalid")
+	}
+	return gitops.ScopePreview{Complete: true, BaseCommit: base, Paths: append([]string{}, paths...)}, nil
+}
+func fixtureScopeReceipt(r domain.Run) *domain.ScopePreservationReceipt {
+	return &domain.ScopePreservationReceipt{RunID: r.ID, Generation: r.Generation, Base: r.Base, State: "clean", ManifestSHA256: strings.Repeat("a", 64), Changes: []domain.ScopePreservedChange{}}
 }

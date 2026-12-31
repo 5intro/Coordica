@@ -451,6 +451,16 @@
         "run": {
           "$ref": "#/$defs/Run"
         },
+        "scope_continuation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopeContinuation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "task": {
           "$ref": "#/$defs/Task"
         }
@@ -1819,6 +1829,18 @@
         "execution_intent_version": {
           "type": "integer"
         },
+        "execution_preflight_version": {
+          "type": "integer"
+        },
+        "execution_preflights": {
+          "items": {
+            "$ref": "#/$defs/ExecutionPreflightReceipt"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "node_delivery_repository": {
           "type": "string"
         },
@@ -1826,6 +1848,9 @@
           "type": "integer"
         },
         "review_contract_version": {
+          "type": "integer"
+        },
+        "scope_continuation_version": {
           "type": "integer"
         }
       },
@@ -1846,6 +1871,9 @@
         "elapsed_seconds": {
           "type": "integer"
         },
+        "execution_failure_code": {
+          "type": "string"
+        },
         "generation": {
           "type": "integer"
         },
@@ -1862,6 +1890,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Review"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope_preservation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePreservationReceipt"
             },
             {
               "type": "null"
@@ -3180,6 +3218,30 @@
         "requested_paths",
         "reason",
         "summary"
+      ],
+      "type": "object"
+    },
+    "ExecutionPreflightReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "role": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "role",
+        "code",
+        "ready"
       ],
       "type": "object"
     },
@@ -4695,6 +4757,18 @@
         },
         "draining": {
           "type": "boolean"
+        },
+        "execution_preflight_version": {
+          "type": "integer"
+        },
+        "execution_preflights": {
+          "items": {
+            "$ref": "#/$defs/ExecutionPreflightReceipt"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "id": {
           "type": "string"
@@ -6792,6 +6866,19 @@
         "review_rules_digest": {
           "type": "string"
         },
+        "scope_preservation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePreservationReceipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope_preservation_required": {
+          "type": "boolean"
+        },
         "session_id": {
           "type": "string"
         },
@@ -6885,6 +6972,16 @@
           "type": [
             "array",
             "null"
+          ]
+        },
+        "preservation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePreservationReceipt"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "reason": {
@@ -7045,6 +7142,9 @@
         "id": {
           "type": "string"
         },
+        "node_id": {
+          "type": "string"
+        },
         "paths": {
           "items": {
             "type": "string"
@@ -7057,7 +7157,32 @@
         "policy_version": {
           "type": "integer"
         },
+        "preservation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePreservationReceipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preservation_required": {
+          "type": "boolean"
+        },
+        "proposed_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "reason": {
+          "type": "string"
+        },
+        "resolution": {
           "type": "string"
         },
         "run_id": {
@@ -7094,6 +7219,127 @@
       ],
       "type": "object"
     },
+    "ScopeCheckMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "matched": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "paths",
+        "matched",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "ScopeConflict": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "task_id",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "ScopeContinuation": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_version": {
+          "type": "integer"
+        },
+        "base": {
+          "type": "string"
+        },
+        "manifest_sha256": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "original_authorization_version": {
+          "type": "integer"
+        },
+        "original_generation": {
+          "type": "integer"
+        },
+        "original_run_id": {
+          "type": "string"
+        },
+        "preservation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePreservationReceipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope_id",
+        "original_run_id",
+        "original_generation",
+        "base",
+        "manifest_sha256",
+        "node_id",
+        "original_authorization_version",
+        "authorization_version",
+        "preservation"
+      ],
+      "type": "object"
+    },
+    "ScopeImpactWarning": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "path",
+        "detail"
+      ],
+      "type": "object"
+    },
     "ScopePathIssue": {
       "additionalProperties": false,
       "properties": {
@@ -7115,6 +7361,78 @@
         "line",
         "path",
         "message"
+      ],
+      "type": "object"
+    },
+    "ScopePreservationReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ScopePreservedChange"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "existing_checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "manifest_sha256": {
+          "type": "string"
+        },
+        "omitted_count": {
+          "type": "integer"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "generation",
+        "base",
+        "state",
+        "manifest_sha256",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "ScopePreservedChange": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "status"
       ],
       "type": "object"
     },
@@ -7170,6 +7488,30 @@
       "required": [
         "expected_version",
         "allowed_paths",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ScopeResolutionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "expected_task_version": {
+          "type": "integer"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "expected_task_version",
+        "action",
         "reason"
       ],
       "type": "object"
@@ -7361,6 +7703,9 @@
             "null"
           ]
         },
+        "scope_preview_supported": {
+          "type": "boolean"
+        },
         "scope_requests": {
           "items": {
             "$ref": "#/$defs/ScopeAssessment"
@@ -7369,6 +7714,9 @@
             "array",
             "null"
           ]
+        },
+        "task_lifecycle_routing": {
+          "type": "boolean"
         },
         "task_scope_issues": {
           "additionalProperties": {
@@ -7503,6 +7851,9 @@
         "description": {
           "type": "string"
         },
+        "development_node_id": {
+          "type": "string"
+        },
         "dispatch_wait_reason": {
           "type": "string"
         },
@@ -7555,6 +7906,9 @@
           "minimum": 0,
           "type": "integer"
         },
+        "merge_node_id": {
+          "type": "string"
+        },
         "parent_task_id": {
           "type": "string"
         },
@@ -7587,6 +7941,19 @@
         },
         "retries": {
           "type": "integer"
+        },
+        "review_node_id": {
+          "type": "string"
+        },
+        "scope_continuation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopeContinuation"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "state": {
           "type": "string"
@@ -7787,6 +8154,148 @@
         "max_run_seconds",
         "max_repairs",
         "max_retries"
+      ],
+      "type": "object"
+    },
+    "TaskRoutingRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "development_node_id": {
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "merge_node_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "review_node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "development_node_id",
+        "review_node_id",
+        "merge_node_id",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "TaskScopePreview": {
+      "additionalProperties": false,
+      "properties": {
+        "added_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "base_commit": {
+          "type": "string"
+        },
+        "blocked_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "check_matches": {
+          "items": {
+            "$ref": "#/$defs/ScopeCheckMatch"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/ScopeConflict"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/ScopePathIssue"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "removed_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/ScopeImpactWarning"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "paths",
+        "warnings",
+        "blocked_paths",
+        "complete"
+      ],
+      "type": "object"
+    },
+    "TaskScopePreviewRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed_paths"
       ],
       "type": "object"
     },

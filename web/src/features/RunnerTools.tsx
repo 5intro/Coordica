@@ -1,4 +1,5 @@
 import type { Capability, Node } from '../api.generated';
+import { RunnerPreflightStatus } from './RunnerPreflightStatus';
 import { Icon } from '../components/material/icons';
 import { platformLabel, time } from '../components/ui';
 
@@ -28,6 +29,7 @@ export function RunnerTools({ node, stale, openTools }: Props) {
       <h2><Icon name="agents" size={18} />{label} <span>{tools.length ? `${passed} / ${tools.length} 通过` : '未上报'}</span></h2>
       {openTools && <button className="text-button" onClick={openTools}>详情 →</button>}
     </header>
+    {!openTools && <RunnerPreflightStatus node={node} stale={stale} />}
     {!openTools && <p className="muted">本机配置只读，变更请联系 Owner。实际执行参数以每次执行记录为准。</p>}
     {(node.draining || node.disabled_new_work) && <p className="hold">本机已暂停领取新任务，原执行仍需核对停止回执。</p>}
     {tools.length === 0 && <p className="overview-empty">尚未报告 Agent 工具能力。</p>}

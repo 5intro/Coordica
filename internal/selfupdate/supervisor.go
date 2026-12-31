@@ -44,16 +44,8 @@ const officialReleasePublicKey = "1ODV1G58zyEU+OeskSo6QfcxiOXm9doV/s6uLCsUuTA="
 
 // ConfiguredKey is shared by the local launcher and ordinary update manager.
 func ConfiguredKey() ed25519.PublicKey {
-	encoded, configured := os.LookupEnv("COORDICA_UPDATE_PUBLIC_KEY")
-	if !configured {
-		encoded = officialReleasePublicKey
-	}
-	encoded = strings.TrimSpace(encoded)
-	key, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return nil
-	}
-	return ed25519.PublicKey(key)
+	key, _ := ConfiguredTrust()
+	return key
 }
 
 // Validate the launch configuration before creating a lock, starting a child
@@ -286,6 +278,11 @@ func launchManaged(c SupervisorConfig, root string, expected Build) (*managedPro
 		return nil, err
 	}
 	nonce := hex.EncodeToString(bytes[:])
+	// Separate optional diagnostic file; older children strictly decode the
+	// existing readiness receipts and must not receive extra receipt fields.
+	if err = writeControl(dir, supervisorDiagnosticFile, supervisorDiagnostic{Nonce: nonce, Build: CurrentBuild(), Trust: launchTrust(c.Key)}); err != nil {
+		return nil, err
+	}
 	cmd := exec.Command(c.Target, c.Args...)
 	cmd.Stdout, cmd.Stderr = c.Stdout, c.Stderr
 	cmd.Env = managedEnvironment(os.Environ(), dir, nonce, c.Key)

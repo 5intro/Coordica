@@ -60,7 +60,7 @@ func nodeDeliveryContract(tx *store.Tx, a Actor, candidateID string) (nodedelive
 	if err != nil {
 		return g, err
 	}
-	if !bound || !candidateAuthority(tx, t, p, c) || t.State != "awaiting_integration" ||
+	if (t.MergeNodeID != "" && t.MergeNodeID != a.NodeID) || !bound || !candidateAuthority(tx, t, p, c) || t.State != "awaiting_integration" ||
 		(c.State != "reviewing" && c.State != "ready_to_land" && c.State != "landing") {
 		return g, domain.Fail("forbidden", "候选、项目或主责节点授权不符")
 	}

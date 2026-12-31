@@ -179,7 +179,6 @@ func TestNativeIntentCannotDiscoverOrGrantScopeFromUnsafeResults(t *testing.T) {
 		{name: "expired center lease", output: scopeIntentText(), quiet: true, expire: true},
 		{name: "stale current generation", output: scopeIntentText(), quiet: true, stale: true},
 		{name: "unauthorized edits", output: scopeIntentText(), quiet: true, change: "src/greeting.mjs"},
-		{name: "authorized partial edits", output: scopeIntentText(), quiet: true, change: "test/greeting.test.mjs"},
 		{name: "ignored edits", output: scopeIntentText(), quiet: true, change: "cache/ignored.mjs"},
 		{name: "failed native exit", output: scopeIntentText(), quiet: true, exit: 1},
 	} {
@@ -428,5 +427,33 @@ func TestPendingScopeReplayRechecksUnchangedPhysicalWorkspace(t *testing.T) {
 	head, err := f.r.git.Head(context.Background(), f.record.WorkDir)
 	if err != nil || head != f.base {
 		t.Fatal("restart changed fixed base", err)
+	}
+}
+
+func TestNativeScopePreservesAuthorizedPartialEdits(t *testing.T) {
+	f := newIntentFixture(t)
+	f.r.execute = func(_ context.Context, req agent.Request, _ func(agent.Event)) (agent.Result, error) {
+		if err := os.WriteFile(filepath.Join(req.WorkDir, "test/greeting.test.mjs"), []byte("// retained authorized work\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return agent.Result{TreeStopped: true, OutputText: scopeIntentText()}, nil
+	}
+	f.perform(context.Background())
+	if f.scopeCalls != 1 || f.artifactCalls != 0 || f.completeCalls != 1 {
+		t.Fatal("preserved scope request did not stop without candidate")
+	}
+	var in domain.RunScopeRequest
+	if err := json.Unmarshal([]byte(f.scopeBodies[0]), &in); err != nil {
+		t.Fatal(err)
+	}
+	if in.Preservation == nil || in.Preservation.State != "preserved" || len(in.Preservation.Changes) != 1 || in.Preservation.Changes[0].Path != "test/greeting.test.mjs" {
+		t.Fatal("missing exact preservation metadata", in.Preservation)
+	}
+	saved, err := loadScopeRecord(scopePreservationDir(f.r.config.DataDir, f.record.Assignment.Run.ID))
+	if err != nil || saved.Receipt.ManifestSHA256 != in.Preservation.ManifestSHA256 {
+		t.Fatal("original private receipt unavailable", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(f.record.WorkDir, "test/greeting.test.mjs")); err != nil || string(got) != "// retained authorized work\n" {
+		t.Fatal("original authorized work was lost")
 	}
 }
