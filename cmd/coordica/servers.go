@@ -249,7 +249,7 @@ func runRunner(ctx context.Context, args []string) error {
 			return err
 		}
 		defer api.CloseIdleConnections()
-		view := &nodeconsole.Server{API: api, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
+		view := &nodeconsole.Server{API: api, DSHCLI: r, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
 		if child != nil {
 			view.Updates.SetSupervisedChild(child)
 			view.Updates.EnableActivation(func(id string, signed []byte, staged string) error {

@@ -96,20 +96,26 @@ func (s *Service) AuthorizeNodeDelivery(ctx context.Context, a Actor, in NodeDel
 
 func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelivery.Receipt) error {
 	return s.DB.Update(ctx, func(tx *store.Tx) error {
-		var b nodeDeliveryBinding
-		if err := tx.Get("node_delivery", r.Grant.TaskID, &b); err != nil {
-			return err
-		}
-		if !reflect.DeepEqual(b.Grant, r.Grant) || a.NodeID != r.Grant.NodeID {
-			return domain.Fail("forbidden", "节点交付回执身份不符")
-		}
 		if _, err := nodeConsoleActor(tx, a); err != nil {
 			return err
+		}
+		if a.NodeID != r.Grant.NodeID {
+			return domain.Fail("forbidden", "节点交付回执身份不符")
 		}
 		r.Acknowledged = false
 		if r.PullRequest != nil {
 			f := r.PullRequest
 			r.PullRequest = &domain.PullRequestStatus{Number: f.Number, Branch: f.Branch, Head: f.Head, Base: f.Base, State: f.State, MergeCommit: f.MergeCommit}
+		}
+		var b nodeDeliveryBinding
+		if err := tx.Get("node_delivery", r.Grant.TaskID, &b); err != nil {
+			if !errors.Is(err, domain.ErrNotFound) {
+				return err
+			}
+			return acknowledgeHistoricalTestReceipt(tx, r)
+		}
+		if !reflect.DeepEqual(b.Grant, r.Grant) {
+			return acknowledgeHistoricalTestReceipt(tx, r)
 		}
 		// Lost response of the identical receipt does not change state.
 		if b.LastReceipt != nil && reflect.DeepEqual(*b.LastReceipt, r) {

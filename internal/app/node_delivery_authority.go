@@ -217,3 +217,26 @@ func authorizeNodeDelivery(tx *store.Tx, a Actor, g nodedelivery.Grant, action s
 		return domain.Fail("invalid_input", "未知节点交付操作")
 	}
 }
+
+// Explicit Owner test retry archives the accepted, stopped failure before
+// issuing new authority. A lost HTTP acknowledgement may arrive after this
+// transaction, when the old grant is no longer active. Only the immutable
+// archived receipt can be acknowledged, with no state or authority changes.
+// ReceiveNodeDelivery has already authenticated the original non-revoked node
+// and normalized the receipt exactly as for its first submission.
+func acknowledgeHistoricalTestReceipt(tx *store.Tx, r nodedelivery.Receipt) error {
+	var prior nodeDeliveryBinding
+	if err := tx.Get("node_delivery_history", r.Grant.DeliveryID, &prior); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.Fail("forbidden", "节点交付回执身份不符")
+		}
+		return err
+	}
+	if !reflect.DeepEqual(prior.Grant, r.Grant) || prior.Phase != "failed" || prior.MergeIntentID != "" ||
+		prior.LastReceipt == nil || prior.LastReceipt.Stage != "test_failed" || prior.LastReceipt.Evidence == nil ||
+		!prior.LastReceipt.Evidence.Quiescent || prior.LastReceipt.PullRequest != nil ||
+		!reflect.DeepEqual(*prior.LastReceipt, r) {
+		return domain.Fail("forbidden", "节点历史交付回执不符")
+	}
+	return nil
+}

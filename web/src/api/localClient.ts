@@ -1,6 +1,20 @@
 import type { LocalInfo as ProtocolLocalInfo, NodeSnapshot, Requirement, RequirementProposal } from '../api.generated';
 import { ApiClient, ApiError, isWriteReceiptUnconfirmed } from './client';
 
+export interface LocalDSHCLI {
+  override: string;
+  resolved_path: string;
+  source: string;
+  code: string;
+  status: 'ready' | 'unavailable' | 'pending';
+  can_configure: boolean;
+}
+function validDSHCLI(value: LocalDSHCLI): boolean {
+  return !!value && typeof value.override === 'string' && typeof value.resolved_path === 'string'
+    && typeof value.source === 'string' && typeof value.code === 'string'
+    && ['ready','unavailable','pending'].includes(value.status) && typeof value.can_configure === 'boolean';
+}
+
 export interface LocalInfo extends Omit<ProtocolLocalInfo, 'mode'> {
   mode: 'center' | 'runner';
 }
@@ -90,6 +104,17 @@ export class LocalClient {
       throw new ApiError('incompatible_response', '本机回执包含不属于此节点的记录，已停止显示。');
     }
     return snapshot;
+  }
+
+  async dshCli(): Promise<LocalDSHCLI> {
+    const result = await this.transport.read<LocalDSHCLI>('/local/dsh-cli');
+    if (!validDSHCLI(result)) throw new ApiError('incompatible_response', '本机 CLI 配置回执格式不兼容。');
+    return result;
+  }
+
+  async configureDSHCLI(executable: string): Promise<LocalDSHCLI> {
+    return this.transport.write<LocalDSHCLI>('/local/dsh-cli', { executable }, undefined,
+      { 'X-Coordica-Local': '1' }, result => validDSHCLI(result) && result.override === executable);
   }
 
   async submitRequirement(proposal: RequirementProposal, expectedNodeID: string): Promise<Requirement> {

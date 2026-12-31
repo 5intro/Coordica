@@ -124,7 +124,7 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, cause, updatedA
         <RunnerActivity snapshot={snapshot} stale={stale} taskID={focus} showHistory={() => navigate('history')} />
       </div>}
       {page === 'agents' && <div className="overview-layout">
-        <RunnerTools node={snapshot.node} stale={stale} />
+        <RunnerTools node={snapshot.node} stale={stale} localClient={client} refresh={refresh} />
         <RunnerIdentity node={snapshot.node} stale={stale} />
       </div>}
       <RunnerPools key={page} focus={focus} snapshot={snapshot} stale={stale} page={page} navigate={navigate} />

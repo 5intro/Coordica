@@ -76,3 +76,31 @@ func TestPresenceLegacyRetryRejectsUnrelatedErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyPresenceRejectsNewDSHMetadataWithoutClaimDowngrade(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/api/v1/runner/presence" {
+			t.Error("unexpected claim downgrade")
+			return
+		}
+		var in domain.ClaimRequest
+		if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		for _, c := range in.Capabilities {
+			if c.Tool == "dsh" && (c.Available || c.Structured || c.DiscoveryCode != "" || c.ExecutableSource != "") {
+				t.Error("new DSH metadata leaked to legacy presence")
+			}
+		}
+		respond(w, nil)
+	}))
+	defer server.Close()
+	r := testRunner(t, server)
+	for _, field := range []string{"executable_source", "discovery_code"} {
+		failure := &apiError{Status: 400, Problem: domain.Problem{Code: "invalid_input", Message: `无效JSON: json: unknown field "` + field + `"`}}
+		err := r.legacyPresence(t.Context(), []domain.Capability{{Tool: "dsh", Available: true, Structured: true, ExecutableSource: "desktop", DiscoveryCode: "ready"}}, failure)
+		if err == nil || errors.Is(err, failure) {
+			t.Fatal("legacy presence was not recognized as diagnostic only", err)
+		}
+	}
+}

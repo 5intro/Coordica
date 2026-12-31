@@ -134,6 +134,8 @@ func publicRuntimeTypes() []any {
 		domain.ConnectionInfo{},
 		domain.CenterEntry{},
 		domain.LocalInfo{},
+		domain.LocalDSHCLIStatus{},
+		domain.LocalDSHCLIRequest{},
 		domain.Check{},
 		domain.Project{},
 		domain.Requirement{},

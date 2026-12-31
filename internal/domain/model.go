@@ -121,6 +121,8 @@ type Task struct {
 	CreatedAt                time.Time         `json:"created_at"`
 }
 type Capability struct {
+	ExecutableSource       string        `json:"executable_source,omitempty"`
+	DiscoveryCode          string        `json:"discovery_code,omitempty"`
 	DSHFollowupExecution   bool          `json:"dsh_followup_execution,omitempty"`
 	DSHFollowupPreparation bool          `json:"dsh_followup_preparation,omitempty"`
 	DSHWorkbenchResume     bool          `json:"dsh_workbench_resume,omitempty"`
@@ -576,6 +578,11 @@ func ValidateCapabilities(caps []Capability) error {
 			return Fail("invalid_input", "节点工具 ID 不可重复")
 		}
 		seen[c.Tool] = true
+		if c.ExecutableSource != "" || c.DiscoveryCode != "" {
+			if !validateDSHReport(c) {
+				return Fail("invalid_input", "DSH 探测来源或类别无效")
+			}
+		}
 		if err := ValidateModelOptions(c.Models); err != nil {
 			return err
 		}

@@ -992,6 +992,17 @@ export interface LocalInfo {
   center_console_url?: string;
   update_supported?: boolean;
 }
+export interface LocalDSHCLIStatus {
+  override: string;
+  resolved_path: string;
+  source: string;
+  code: string;
+  status: string;
+  can_configure: boolean;
+}
+export interface LocalDSHCLIRequest {
+  executable: string;
+}
 export interface Check {
   required_paths?: (string)[] | null;
   output_paths?: (string)[] | null;
@@ -1193,6 +1204,8 @@ export interface TaskWorkShareRequest {
   reason: string;
 }
 export interface Capability {
+  executable_source?: string;
+  discovery_code?: string;
   dsh_followup_execution?: boolean;
   dsh_followup_preparation?: boolean;
   dsh_workbench_resume?: boolean;

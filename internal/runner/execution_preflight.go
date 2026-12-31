@@ -27,6 +27,9 @@ type executionPreflightTarget struct {
 type executionPreflightResult struct {
 	target executionPreflightTarget
 	result agent.ExecutionPreflight
+	// The outer admission loop ended. Its result must not become a
+	// negative cached capability on a different admission context.
+	callerInterrupted bool
 }
 
 // Evidence belongs to the observed executable/version and effective local
@@ -100,7 +103,7 @@ func (r *Runner) collectExecutionPreflights(ctx context.Context, capabilities []
 			finished = true
 			if done.result.Applicable && !done.result.TreeStopped {
 				r.preflightUnknown = true
-			} else if keys[done.target.key] && ctx.Err() == nil {
+			} else if !done.callerInterrupted && keys[done.target.key] && ctx.Err() == nil {
 				result := done.result
 				receipt := domain.ExecutionPreflightReceipt{Tool: done.target.tool, Role: done.target.role, Code: result.Code, Ready: result.Applicable && result.Ready && result.Code == "ready"}
 				if !receipt.Ready && (receipt.Code == "" || receipt.Code == "ready") {
@@ -153,7 +156,7 @@ func (r *Runner) collectExecutionPreflights(ctx context.Context, capabilities []
 			probeCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
 			defer cancel()
 			result := r.probeExecutionPreflight(probeCtx, target.tool, target.role)
-			r.preflightDone <- executionPreflightResult{target: target, result: result}
+			r.preflightDone <- executionPreflightResult{target: target, result: result, callerInterrupted: ctx.Err() != nil}
 		}()
 	}
 	return results

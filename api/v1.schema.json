@@ -838,6 +838,9 @@
         "detail": {
           "type": "string"
         },
+        "discovery_code": {
+          "type": "string"
+        },
         "dsh_followup_execution": {
           "type": "boolean"
         },
@@ -846,6 +849,9 @@
         },
         "dsh_workbench_resume": {
           "type": "boolean"
+        },
+        "executable_source": {
+          "type": "string"
         },
         "installed": {
           "type": "boolean"
@@ -4656,6 +4662,50 @@
       "required": [
         "tool",
         "model"
+      ],
+      "type": "object"
+    },
+    "LocalDSHCLIRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "executable": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "executable"
+      ],
+      "type": "object"
+    },
+    "LocalDSHCLIStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "can_configure": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "override": {
+          "type": "string"
+        },
+        "resolved_path": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "override",
+        "resolved_path",
+        "source",
+        "code",
+        "status",
+        "can_configure"
       ],
       "type": "object"
     },

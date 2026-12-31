@@ -219,3 +219,51 @@ func TestRunnerPreflightDeniedCompletionInvalidatesCachedSuccess(t *testing.T) {
 		t.Fatal("failed handoff did not fence admission")
 	}
 }
+
+// A canceled background probe may settle after a new admission context is
+// supplied. Known stop clears only its barrier, not a capability receipt.
+func TestRunnerPreflightCallerCancellationDoesNotPoisonFreshAdmission(t *testing.T) {
+	for _, stopped := range []bool{true, false} {
+		t.Run(map[bool]string{true: "stopped", false: "unknown"}[stopped], func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { respond(w, nil) }))
+			defer server.Close()
+			r := testRunner(t, server)
+			r.windowsPreflight = true
+			started := make(chan struct{})
+			calls := 0
+			r.preflight = func(ctx context.Context, req agent.Request) agent.ExecutionPreflight {
+				calls++
+				if calls == 1 {
+					close(started)
+					<-ctx.Done()
+					return agent.ExecutionPreflight{Applicable: true, TreeStopped: stopped}
+				}
+				return agent.ExecutionPreflight{Applicable: true, Ready: true, TreeStopped: true, Code: "ready"}
+			}
+			caps := []domain.Capability{{Tool: "codex", Version: "fixture", Available: true}}
+			old, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			r.collectExecutionPreflights(old, caps, true)
+			select {
+			case <-started:
+			case <-time.After(time.Second):
+				t.Fatal("probe did not start")
+			}
+			cancel()
+			r.preflightWorkers.Wait()
+			if got := r.collectExecutionPreflights(t.Context(), caps, true); len(got) != 0 || len(r.preflightCache) != 0 || r.preflightBlocked() == stopped {
+				t.Fatal("canceled probe poisoned readiness or lost stop fence", got, r.preflightCache)
+			}
+			r.collectExecutionPreflights(t.Context(), caps, true)
+			r.preflightWorkers.Wait()
+			got := r.collectExecutionPreflights(t.Context(), caps, true)
+			if stopped {
+				if len(got) != 1 || !got[0].Ready || calls != 2 {
+					t.Fatal("known-stopped cancellation prevented fresh probe", got, calls)
+				}
+			} else if len(got) != 0 || calls != 1 || !r.preflightBlocked() {
+				t.Fatal("unknown tree allowed fresh probe", got, calls)
+			}
+		})
+	}
+}

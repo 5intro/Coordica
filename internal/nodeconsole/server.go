@@ -32,6 +32,7 @@ type Server struct {
 	UI         fs.FS
 	CenterURL  string
 	DshResults DshResultsReader
+	DSHCLI     DSHCLIConfigurator
 	Updates    *selfupdate.Manager
 }
 
@@ -47,6 +48,10 @@ func (s *Server) Handler() http.Handler {
 		}
 	}
 	mux.HandleFunc("GET /api/v1/local/state", s.state)
+	if s.DSHCLI != nil {
+		mux.HandleFunc("GET /api/v1/local/dsh-cli", s.dshCLIStatus)
+		mux.HandleFunc("POST /api/v1/local/dsh-cli", s.dshCLIChange)
+	}
 	if s.DshResults != nil {
 		mux.HandleFunc("GET /api/v1/local/dsh-results", s.dshResults)
 	}

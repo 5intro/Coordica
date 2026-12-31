@@ -4,7 +4,6 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -22,6 +21,9 @@ func probeWindowsLeaderSandbox(ctx context.Context, req Request, mode string) er
 	return report.executionError()
 }
 func probeWindowsExecutionSandbox(ctx context.Context, req Request, mode string) ExecutionPreflight {
+	if err := ctx.Err(); err != nil {
+		return canceledPreflight(err, true)
+	}
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
 		return preflightFailure("windows_execution_unready", true)
@@ -43,13 +45,12 @@ func probeWindowsExecutionSandbox(ctx context.Context, req Request, mode string)
 	args := []string{"--config", "windows.sandbox=" + codexEffortValue(req.Executable, mode), "sandbox", "-P", profile,
 		"--include-managed-config", "--", filepath.Join(system, "cmd.exe"), "/d", "/c", filepath.Join(filepath.Base(probe.Dir), windowsProbeScriptName)}
 	out, stderr, result, runErr := process.CollectRaw(probeCtx, process.Spec{Executable: req.Executable, Args: args, Dir: req.WorkDir, Env: env}, 16<<10, 16<<10)
-	stopped := !errors.Is(runErr, process.ErrTreeNotStopped) && (result.TreeStopped || result.ExitCode == -1 && runErr != nil)
-	if !stopped {
-		return preflightFailure("windows_sandbox_probe_failed", false)
-	}
 	// Start failures have no live tree unless process supervision explicitly
 	// returned ErrTreeNotStopped. Stop evidence is otherwise required on success.
-	report := assessWindowsProbe(probe, profile, wantProxy, out, stderr, result.TreeStopped && result.ExitCode == 0, runErr)
+	report := finishWindowsProbe(ctx, probe, profile, wantProxy, out, stderr, result, runErr)
+	if !report.TreeStopped {
+		return report
+	}
 	if cleanupErr := os.RemoveAll(probe.Dir); cleanupErr != nil && report.Ready {
 		report = preflightFailure("windows_execution_unready", true)
 	}

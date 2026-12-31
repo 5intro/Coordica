@@ -50,12 +50,11 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 			Result           string          `json:"result"`
 			Message          string          `json:"message"`
 			StructuredOutput json.RawMessage `json:"structured_output"`
+			Error            json.RawMessage `json:"error"`
 			Item             struct {
-				Type             string `json:"type"`
-				Text             string `json:"text"`
-				AggregatedOutput string `json:"aggregated_output"`
-				Status           string `json:"status"`
-				ExitCode         *int   `json:"exit_code"`
+				Type    string `json:"type"`
+				Text    string `json:"text"`
+				Message string `json:"message"`
 			} `json:"item"`
 		}
 		if json.Unmarshal(output.Line, &envelope) != nil || envelope.Type == "" {
@@ -72,27 +71,28 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 			case "item.completed":
 				if envelope.Item.Type == "agent_message" {
 					result.OutputText = envelope.Item.Text
-				} else if envelope.Item.Type == "command_execution" &&
-					(envelope.Item.Status == "failed" || envelope.Item.ExitCode != nil && *envelope.Item.ExitCode != 0) {
-					// Command output is application-controlled text. Only an
-					// authoritative failed tool status or nonzero exit allows
-					// it to classify the failure. Successful output may quote
-					// any diagnostic (for example, a regression-test fixture).
-					diagnostic := executionDiagnostic(windowsDiagnosticCode(envelope.Item.AggregatedOutput))
-					commandDiagnostic = mergeExecutionDiagnostic(commandDiagnostic, diagnostic)
+				} else if envelope.Item.Type == "error" {
+					commandDiagnostic, transientDiagnostic = classifyCodexError(envelope.Item.Message, commandDiagnostic, transientDiagnostic)
 				}
+				// command_execution.aggregated_output is application-controlled
+				// even when its command failed. An agent may fix a failed test,
+				// encoding error, or connection problem and finish normally.
 			case "error":
-				diagnostic := executionDiagnostic(windowsDiagnosticCode(envelope.Message))
-				if errors.Is(diagnostic, ErrExecutionCommandDenied) || errors.Is(diagnostic, ErrExecutionStartupEncoding) {
-					commandDiagnostic = mergeExecutionDiagnostic(commandDiagnostic, diagnostic)
-				} else {
-					transientDiagnostic = mergeExecutionDiagnostic(transientDiagnostic, diagnostic)
-				}
+				commandDiagnostic, transientDiagnostic = classifyCodexError(envelope.Message, commandDiagnostic, transientDiagnostic)
 			case "turn.completed":
 				complete = true
 			case "turn.failed":
 				protocolErr = errors.New("JSONL turn failed")
 				complete = false
+				var terminal struct {
+					Message string `json:"message"`
+				}
+				if json.Unmarshal(envelope.Error, &terminal) == nil {
+					// The protocol itself reports this terminal error, rather
+					// than a command printing application-controlled text.
+					diagnostic := executionDiagnostic(windowsDiagnosticCode(terminal.Message))
+					commandDiagnostic = mergeExecutionDiagnostic(commandDiagnostic, diagnostic)
+				}
 				// Reconnection diagnostics are not terminal outcomes.
 			}
 		case ProtocolClaude:
@@ -127,15 +127,33 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 	status, waitErr := s.Wait()
 	result.ExitCode, result.TreeStopped = status.ExitCode, status.TreeStopped
 	if !complete || result.SessionID == "" {
-		protocolErr = errors.Join(protocolErr, ErrProtocol, transientDiagnostic)
+		protocolErr = errors.Join(protocolErr, ErrProtocol)
 	}
 	inputErr := <-inputDone
 	if waitErr != nil || protocolErr != nil || inputErr != nil || result.ExitCode != 0 {
-		commandDiagnostic = mergeExecutionDiagnostic(commandDiagnostic, stderrDiagnostic)
+		// A transient structured host error may explain an independently
+		// failed process/turn, but not a completed successful recovery.
+		// An authoritative terminal error wins over plain stderr.
+		if commandDiagnostic == nil {
+			commandDiagnostic = transientDiagnostic
+		}
+		if commandDiagnostic == nil {
+			commandDiagnostic = stderrDiagnostic
+		}
 	}
 	// A recovered reconnection notice is not failure, but confirmed tool
 	// denial cannot become an ordinary business no-op or successful Run.
 	return result, errors.Join(waitErr, protocolErr, commandDiagnostic, inputErr)
+}
+
+// Host/approval classification requires the Codex protocol's error envelope,
+// not stdout/stderr embedded inside a workspace command item.
+func classifyCodexError(message string, terminal, transient error) (error, error) {
+	diagnostic := executionDiagnostic(windowsDiagnosticCode(message))
+	if errors.Is(diagnostic, ErrExecutionCommandDenied) || errors.Is(diagnostic, ErrExecutionStartupEncoding) {
+		return mergeExecutionDiagnostic(terminal, diagnostic), transient
+	}
+	return terminal, mergeExecutionDiagnostic(transient, diagnostic)
 }
 
 func writeJSONLPrompt(ctx context.Context, prompt string, write func([]byte) error) error {

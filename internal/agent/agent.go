@@ -35,22 +35,25 @@ type Result struct {
 	TreeStopped bool   `json:"tree_stopped"`
 }
 type Capability struct {
-	Models         []ModelOption `json:"models,omitempty"`
-	ModelDiscovery string        `json:"model_discovery,omitempty"`
-	Tool           string        `json:"tool"`
-	Version        string        `json:"version"`
-	Executable     string        `json:"executable,omitempty"`
-	Protocol       string        `json:"protocol"`
-	Installed      bool          `json:"installed,omitempty"`
-	Available      bool          `json:"available"`
-	Structured     bool          `json:"structured"`
-	Resume         bool          `json:"resume"`
-	Cancel         bool          `json:"cancel"`
-	Review         bool          `json:"review"`
-	ReadOnly       bool          `json:"read_only"`
-	Verified       bool          `json:"verified"`
-	Approvals      string        `json:"approvals"`
-	Detail         string        `json:"detail"`
+	ExecutableSource     string        `json:"executable_source,omitempty"`
+	DiscoveryCode        string        `json:"discovery_code,omitempty"`
+	DiscoveryTreeUnknown bool          `json:"discovery_tree_unknown,omitempty"`
+	Models               []ModelOption `json:"models,omitempty"`
+	ModelDiscovery       string        `json:"model_discovery,omitempty"`
+	Tool                 string        `json:"tool"`
+	Version              string        `json:"version"`
+	Executable           string        `json:"executable,omitempty"`
+	Protocol             string        `json:"protocol"`
+	Installed            bool          `json:"installed,omitempty"`
+	Available            bool          `json:"available"`
+	Structured           bool          `json:"structured"`
+	Resume               bool          `json:"resume"`
+	Cancel               bool          `json:"cancel"`
+	Review               bool          `json:"review"`
+	ReadOnly             bool          `json:"read_only"`
+	Verified             bool          `json:"verified"`
+	Approvals            string        `json:"approvals"`
+	Detail               string        `json:"detail"`
 }
 
 func Probe(ctx context.Context, tool, executable string) Capability {

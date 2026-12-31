@@ -63,6 +63,9 @@ func (r *Runner) maintenanceReady() error {
 	return nil
 }
 func (r *Runner) maintenanceReadyExceptClaim() error {
+	if r.dshProbeBlocksAdmission() {
+		return errors.New("Runner has an unresolved DSH discovery receipt")
+	}
 	if r.preflightBlocked() {
 		return errors.New("Runner has an unresolved execution preflight stop receipt")
 	}

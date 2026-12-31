@@ -1,9 +1,12 @@
 import type { Capability, Node } from '../api.generated';
+import type { LocalClient } from '../api/localClient';
+import { DSHDiscovery, dshWindows } from './DSHDiscovery';
+import { LocalDSHConfig } from './LocalDSHConfig';
 import { RunnerPreflightStatus, preflightStale } from './RunnerPreflightStatus';
 import { Icon } from '../components/material/icons';
 import { platformLabel, time } from '../components/ui';
 
-type Props = { node: Node; stale: boolean; openTools?: () => void };
+type Props = { node: Node; stale: boolean; openTools?: () => void; localClient?: LocalClient; refresh?: () => void };
 
 function ToolSettings({ node, tool, capability }: { node: Node; tool: string; capability?: Capability }) {
   const saved = node.tools?.find(item => item.tool === tool);
@@ -20,9 +23,10 @@ function ToolSettings({ node, tool, capability }: { node: Node; tool: string; ca
   </div>;
 }
 
-export function RunnerTools({ node, stale, openTools }: Props) {
+export function RunnerTools({ node, stale, openTools, localClient, refresh }: Props) {
   const tools = node.capabilities ?? [];
   const passed = tools.filter(item => item.available).length;
+  const reportStale = preflightStale(node, stale);
   const label = stale ? '上次工具探测' : '工具能力与诊断';
   return <section className="overview-hosts runner-tools">
     <header>
@@ -30,14 +34,14 @@ export function RunnerTools({ node, stale, openTools }: Props) {
       {openTools && <button className="text-button" onClick={openTools}>详情 →</button>}
     </header>
     {!openTools && <RunnerPreflightStatus node={node} stale={preflightStale(node, stale)} />}
-    {!openTools && <p className="muted">本机配置只读，变更请联系 Owner。实际执行参数以每次执行记录为准。</p>}
+    {!openTools && <p className="muted">调度和模型配置由 Owner 管理；本机 CLI 路径可在支持的本机 Runner 单独配置。实际执行参数以每次记录为准。</p>}
     {(node.draining || node.disabled_new_work) && <p className="hold">本机已暂停领取新任务，原执行仍需核对停止回执。</p>}
     {tools.length === 0 && <p className="overview-empty">尚未报告 Agent 工具能力。</p>}
     {(openTools ? tools.slice(0, 4) : tools).map(capability => <div className="runner-tool" key={capability.tool}>
       <div className="overview-host-title">
         <strong>{capability.tool}</strong>
         <small>{capability.protocol}</small>
-        <span className={capability.available ? 'available' : 'muted'}>{capability.available ? '探测可用' : '探测不可用'}</span>
+        <span className={capability.available && !(capability.tool === 'dsh' && reportStale) ? 'available' : 'muted'}>{capability.tool === 'dsh' && reportStale ? '上次报告 · 待核对' : capability.available ? '探测可用' : '探测不可用'}</span>
       </div>
       {!openTools && <ToolSettings node={node} tool={capability.tool} capability={capability} />}
       {!openTools && <details className="run-detail">
@@ -47,7 +51,7 @@ export function RunnerTools({ node, stale, openTools }: Props) {
           {capability.protocol && <small>协议：{capability.protocol}</small>}
           <small>结构化输出：{capability.structured ? '支持' : '未声明'} · 取消：{capability.cancel ? '支持' : '未声明'} · 独立评审：{capability.review ? '支持' : '未声明'}</small>
           <small>只读：{capability.read_only ? '支持' : '未声明'} · 恢复：{capability.resume ? '支持' : '未声明'}</small>
-          {capability.detail && <small>{capability.detail}</small>}
+          {capability.tool === 'dsh' ? <DSHDiscovery node={node} capability={capability} stale={reportStale}/> : capability.detail && <small>{capability.detail}</small>}
         </div>
       </details>}
     </div>)}
@@ -56,6 +60,7 @@ export function RunnerTools({ node, stale, openTools }: Props) {
         <strong>{saved.tool}</strong> <small>未收到工具报告</small>
         <ToolSettings node={node} tool={saved.tool} />
       </div>)}
+    {!openTools && dshWindows(node) && localClient && refresh && <LocalDSHConfig client={localClient} refresh={refresh}/>}
     {!passed && !openTools && <p className="hold">请检查本机工具安装、启动路径和登录状态，再核对最新探测报告。</p>}
     {openTools && tools.length > 4 && <button className="text-button" onClick={openTools}>另有 {tools.length - 4} 个工具 →</button>}
     <p className="runner-caption">版本探测无法确认登录、执行权限或任务分配。</p>

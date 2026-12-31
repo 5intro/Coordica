@@ -56,12 +56,12 @@ func replaceStopped(target, candidate, expectedOldSHA string, a Artifact, probe 
 	if err = checkDigest(target, expectedOldSHA, maxArtifact); err != nil {
 		return result, fmt.Errorf("installed binary changed: %w", err)
 	}
-	if err = localfile.Replace(next, target); err != nil {
+	if err = replaceVerifiedStoppedBinary(next, target, a.SHA256, expectedOldSHA, a.Size, maxArtifact); err != nil {
 		return result, fmt.Errorf("replace stopped binary: %w", err)
 	}
 	result.State = "replaced"
 	if err = checkDigest(target, a.SHA256, a.Size); err != nil {
-		return result, rollbackStopped(target, backup, expectedOldSHA, oldInfo.Mode().Perm(), &result, err)
+		return result, rollbackStopped(target, backup, expectedOldSHA, "", oldInfo.Mode().Perm(), &result, err)
 	}
 	stopped, err := probe()
 	if err == nil {
@@ -72,17 +72,17 @@ func replaceStopped(target, candidate, expectedOldSHA string, a Artifact, probe 
 		result.State = "rollback_blocked"
 		return result, fmt.Errorf("new process stop or safe data rollback not confirmed; keep binary backup: %w", err)
 	}
-	return result, rollbackStopped(target, backup, expectedOldSHA, oldInfo.Mode().Perm(), &result, err)
+	return result, rollbackStopped(target, backup, expectedOldSHA, a.SHA256, oldInfo.Mode().Perm(), &result, err)
 }
 
-func rollbackStopped(target, backup, digest string, mode os.FileMode, result *ActivationResult, reason error) error {
+func rollbackStopped(target, backup, digest, currentSHA string, mode os.FileMode, result *ActivationResult, reason error) error {
 	result.State = "rollback_blocked"
 	restored, err := copyForReplace(backup, filepath.Dir(target), ".coordica-restore-*", mode, func(r io.Reader, w io.Writer) error { return copyDigest(r, w, digest, maxArtifact) })
 	if err != nil {
 		return errors.Join(reason, fmt.Errorf("restore previous binary: %w", err))
 	}
 	defer os.Remove(restored)
-	if err = localfile.Replace(restored, target); err != nil {
+	if err = replaceVerifiedStoppedBinary(restored, target, digest, currentSHA, maxArtifact, maxArtifact); err != nil {
 		return errors.Join(reason, fmt.Errorf("rollback binary: %w", err))
 	}
 	if err = checkDigest(target, digest, maxArtifact); err != nil {

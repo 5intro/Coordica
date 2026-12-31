@@ -177,9 +177,10 @@ describe('local Runner workbench', () => {
     vi.spyOn(client, 'snapshot').mockResolvedValueOnce({
       ...nodeSnapshot, node: { ...nodeSnapshot.node, capabilities: [] },
     }).mockResolvedValueOnce({
-      ...nodeSnapshot, node: { ...nodeSnapshot.node, capabilities: [{
+      ...nodeSnapshot, node: { ...nodeSnapshot.node, last_seen: new Date().toISOString(), capabilities: [{
         ...nodeSnapshot.node.capabilities![0], available: false, version: '', protocol: '',
         detail: 'probe failed: executable missing',
+        ...{discovery_code: 'entry_not_found'},
       }] },
     });
     render(<RunnerWorkspace client={client} />);
@@ -188,7 +189,8 @@ describe('local Runner workbench', () => {
     const details = screen.getByText('尚未报告 Agent 工具能力。').closest('section')!;
     expect(within(details).getByText('尚未报告 Agent 工具能力。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
-    await screen.findByText('probe failed: executable missing');
+    await screen.findByText(/未找到 DSH CLI 入口/);
+    expect(within(details).queryByText('probe failed: executable missing')).toBeNull();
     expect(within(details).getByText('探测不可用')).toBeTruthy();
     expect(within(details).queryByText('版本未知')).toBeNull();
     expect(within(details).queryByText(/协议未报告/)).toBeNull();

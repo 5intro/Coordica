@@ -33,7 +33,9 @@ func newMetadataPeer(parent context.Context, executable string, args []string) (
 	rpc, err := startRPCSpec(process.Spec{Executable: executable, Args: args, Dir: dir, Env: developmentEnv(), MaxLineBytes: 1 << 20}, nil)
 	if err != nil {
 		cancel()
-		os.RemoveAll(dir)
+		if !errors.Is(err, process.ErrTreeNotStopped) {
+			_ = os.RemoveAll(dir)
+		}
 		return nil, err
 	}
 	return &metadataPeer{ctx: ctx, cancel: cancel, rpc: rpc, dir: dir, tempDir: dir}, nil
@@ -41,7 +43,6 @@ func newMetadataPeer(parent context.Context, executable string, args []string) (
 func (p *metadataPeer) close() error {
 	defer p.cancel()
 	defer p.rpc.stopWriter()
-	defer os.RemoveAll(p.tempDir)
 	p.rpc.process.Stop()
 	for range p.rpc.process.Output() {
 	}
@@ -49,6 +50,7 @@ func (p *metadataPeer) close() error {
 	if !status.TreeStopped {
 		return errors.Join(err, process.ErrTreeNotStopped)
 	}
+	_ = os.RemoveAll(p.tempDir)
 	return nil
 }
 func (p *metadataPeer) read() (json.RawMessage, error) {
@@ -259,6 +261,9 @@ func configContains(option *acpConfigOption, value string) bool {
 	}
 	return false
 }
+
+var errACPHandshake = errors.New("ACP startup or initialize failed")
+
 func acpModels(ctx context.Context, def Definition, executable string) (models []ModelOption, err error) {
 	// Bound lock contention and protocol discovery together. A healthy peer
 	// normally releases its probe inside the per-connection metadata timeout.
@@ -274,7 +279,7 @@ func acpModels(ctx context.Context, def Definition, executable string) (models [
 	defer unlock()
 	p, err := newMetadataPeer(ctx, executable, def.StartArgs)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(errACPHandshake, err)
 	}
 	p.dir = owned.workDir
 	sessionID := ""
@@ -291,7 +296,7 @@ func acpModels(ctx context.Context, def Definition, executable string) (models [
 	}()
 	raw, err := p.call("initialize", map[string]any{"protocolVersion": 1, "clientInfo": map[string]string{"name": "coordica_catalog", "version": "1"}, "clientCapabilities": map[string]any{}})
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(errACPHandshake, err)
 	}
 	var init struct {
 		AgentCapabilities struct {
@@ -304,7 +309,7 @@ func acpModels(ctx context.Context, def Definition, executable string) (models [
 		} `json:"authMethods"`
 	}
 	if json.Unmarshal(raw, &init) != nil || init.ProtocolVersion != 1 {
-		return nil, ErrProtocol
+		return nil, errors.Join(errACPHandshake, ErrProtocol)
 	}
 	_, canClose = init.AgentCapabilities.Sessions["close"]
 	_, canResume := init.AgentCapabilities.Sessions["resume"]
@@ -312,7 +317,7 @@ func acpModels(ctx context.Context, def Definition, executable string) (models [
 		canResume = init.AgentCapabilities.LoadSession
 	}
 	if !canResume {
-		return nil, errors.New("ACP peer does not advertise reusable catalog sessions")
+		return nil, errors.Join(errACPHandshake, errors.New("ACP peer does not advertise reusable catalog sessions"))
 	}
 	if def.AuthMethod != "" {
 		advertised := false

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -52,13 +51,16 @@ type Definition struct {
 }
 
 type Registry struct {
-	mu          sync.RWMutex
-	definitions []Definition
-	names       map[string]int
-	modelMu     sync.Mutex
-	modelCache  map[string]modelCacheEntry
-	modelReads  map[string]chan struct{}
+	mu                   sync.RWMutex
+	definitions          []Definition
+	names                map[string]int
+	modelMu              sync.Mutex
+	modelCache           map[string]modelCacheEntry
+	modelReads           map[string]chan struct{}
+	dshDesktopCandidates func() []string
 }
+
+var windowsDSHVersion = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z ]{0,32} +)?v?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]{1,96})?)$`)
 
 var validID = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
@@ -193,59 +195,62 @@ func (r *Registry) Probe(ctx context.Context, tool, executable string) Capabilit
 		return c
 	}
 	c.Tool, c.Protocol, c.Resume, c.Cancel, c.Review, c.ReadOnly, c.Approvals = def.ID, def.Protocol, def.Resume, def.Cancel, def.Review, def.ReadOnly, def.Approvals
-	path, err := resolveExecutable(def, executable)
-	if err != nil {
-		c.Detail = "executable unavailable"
+	resolution := r.resolveLocalExecutable(def, executable)
+	c.ExecutableSource, c.DiscoveryCode = resolution.Source, resolution.Code
+	if resolution.Path == "" {
+		c.Detail = resolution.Detail
 		return c
 	}
+	path := resolution.Path
 	c.Executable = path
 	c.Installed = true
 	if ctx.Err() != nil {
+		c.DiscoveryCode = "version_failed"
 		c.Detail = "tool discovery canceled; catalog incomplete"
 		return c
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	out, result, err := process.Collect(probeCtx, process.Spec{Executable: path, Args: def.VersionArgs, Env: developmentEnv()}, 16<<10)
+	if errors.Is(err, process.ErrTreeNotStopped) {
+		c.DiscoveryTreeUnknown = true
+	}
 	if errors.Is(err, process.ErrUnsafeBatchCommand) {
+		c.DiscoveryCode = "path_unsupported"
 		c.Detail = "Windows batch installation path is unsupported; use a path without shell metacharacters or a native .exe"
 		return c
 	}
-	if err != nil || result.ExitCode != 0 {
+	if err != nil || result.ExitCode != 0 || !result.TreeStopped {
+		c.DiscoveryCode = "version_failed"
 		c.Detail = "version preflight failed"
 		return c
 	}
 	c.Version = redactText(strings.TrimSpace(string(out)), knownSecrets())
+	if runtime.GOOS == "windows" && def.ID == "dsh" {
+		// Retain only canonical version metadata, never arbitrary CLI output.
+		match := windowsDSHVersion.FindStringSubmatch(c.Version)
+		if len(match) != 2 {
+			c.Version = ""
+		} else {
+			c.Version = match[1]
+		}
+	}
 	if c.Version == "" {
+		c.DiscoveryCode = "version_failed"
 		c.Detail = "version preflight returned no version"
 		return c
 	}
 	if def.MinimumVersion != "" && !versionAtLeast(c.Version, def.MinimumVersion) {
+		c.DiscoveryCode = "version_failed"
 		c.Detail = "installed version is older than the registered protocol baseline " + def.MinimumVersion
 		return c
 	}
 	c.Available, c.Structured = true, true
 	c.Detail = "version detected; protocol/capabilities declared by local registration; authentication and OS/tool execution not certified"
+	if resolution.Code == "startup_environment_stale" {
+		c.Detail = resolution.Detail + "; version detected, ACP validation pending"
+	}
 	return c
-}
-
-func resolveExecutable(def Definition, executable string) (string, error) {
-	resolve := func(name string) (string, error) {
-		path, err := exec.LookPath(name)
-		if err != nil {
-			return "", err
-		}
-		return filepath.Abs(path)
-	}
-	if executable != "" {
-		return resolve(executable)
-	}
-	for _, name := range def.Executables {
-		if path, err := resolve(name); err == nil {
-			return path, nil
-		}
-	}
-	return "", exec.ErrNotFound
 }
 
 func launchArgs(def Definition, req Request) []string {

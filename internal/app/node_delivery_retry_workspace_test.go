@@ -101,9 +101,83 @@ func TestOwnerDeliveryRetryUsesFreshCheckoutAndRetainsFailedOutputs(t *testing.T
 	if _, err = f.s.RetryNodeDeliveryTest(ctx, f.owner, "owner-retry", candidate.ID, domain.VersionRequest{ExpectedVersion: candidate.Version}); err != nil {
 		t.Fatal(err)
 	}
+	// The first HTTP response was lost: the local journal still gates future
+	// admission even though Center has durably accepted the failed receipt.
+	pending, err := nodedelivery.PendingReceipts(data, true)
+	if err != nil || len(pending) != 1 || !reflect.DeepEqual(pending[0], first) {
+		t.Fatalf("lost response did not leave original receipt pending: %v", err)
+	}
+	afterRetry := f.candidate(t)
+	if err = f.s.ReceiveNodeDelivery(ctx, f.node, pending[0]); err != nil {
+		t.Fatal("archived receipt not acknowledged before next grant", err)
+	}
+	if !reflect.DeepEqual(afterRetry, f.candidate(t)) {
+		t.Fatal("historical acknowledgement changed candidate")
+	}
 	next, err := f.s.NextNodeDelivery(ctx, f.node)
 	if err != nil || next == nil || next.DeliveryID == initial.DeliveryID || next.Spec.Head != initial.Spec.Head || !reflect.DeepEqual(next.Checks, initial.Checks) {
 		t.Fatal("retry did not issue new grant for same fixed check contract", err)
+	}
+	// Another lost response, now with an active successor grant. Reject
+	// altered payload and unauthenticated/revoked actor; neither may seal
+	// the local journal nor modify either grant.
+	altered := pending[0]
+	altered.WaitReason = "timeout"
+	if reflect.DeepEqual(altered, pending[0]) {
+		altered.WaitReason = "network_or_operation"
+	}
+	if err = f.s.ReceiveNodeDelivery(ctx, f.node, altered); err == nil {
+		t.Fatal("altered archival receipt acknowledged")
+	}
+	if err = f.s.ReceiveNodeDelivery(ctx, f.owner, pending[0]); err == nil {
+		t.Fatal("wrong actor acknowledged archival receipt")
+	}
+	wrongGrant := pending[0]
+	wrongGrant.Grant.Generation++
+	if err = f.s.ReceiveNodeDelivery(ctx, f.node, wrongGrant); err == nil {
+		t.Fatal("altered historical grant acknowledged")
+	}
+	var originalNode domain.Node
+	if err = f.s.DB.Update(ctx, func(tx *store.Tx) error {
+		if err := tx.Get("node", f.node.NodeID, &originalNode); err != nil {
+			return err
+		}
+		revoked := originalNode
+		revoked.Revoked = true
+		return tx.Put("node", revoked.ID, revoked)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.s.ReceiveNodeDelivery(ctx, f.node, pending[0]); err == nil {
+		t.Fatal("revoked actor acknowledged archival receipt")
+	}
+	if err = f.s.DB.Update(ctx, func(tx *store.Tx) error {
+		return tx.Put("node", originalNode.ID, originalNode)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.s.AuthorizeNodeDelivery(ctx, f.node, NodeDeliveryOperation{Grant: *initial, Action: "test"}); err == nil {
+		t.Fatal("archival acknowledgement restored old authority")
+	}
+	var before, after nodeDeliveryBinding
+	if err = f.s.DB.View(ctx, func(tx *store.Tx) error {
+		return tx.Get("node_delivery", initial.TaskID, &before)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.s.ReceiveNodeDelivery(ctx, f.node, pending[0]); err != nil {
+		t.Fatal("archived receipt not acknowledged with successor active", err)
+	}
+	if err = nodedelivery.Acknowledge(data, pending[0]); err != nil {
+		t.Fatal("local journal not sealed", err)
+	}
+	if rest, err := nodedelivery.PendingReceipts(data, true); err != nil || len(rest) != 0 {
+		t.Fatal("old receipt still gates admission", err)
+	}
+	if err = f.s.DB.View(ctx, func(tx *store.Tx) error {
+		return tx.Get("node_delivery", initial.TaskID, &after)
+	}); err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("archival receipt changed active grant", err)
 	}
 	repeat, err := f.s.NextNodeDelivery(ctx, f.node)
 	if err != nil || repeat == nil || repeat.DeliveryID != next.DeliveryID || nodedelivery.Workspace(data, *repeat) != nodedelivery.Workspace(data, *next) {
@@ -137,7 +211,13 @@ func TestOwnerDeliveryRetryUsesFreshCheckoutAndRetainsFailedOutputs(t *testing.T
 	}
 	if err = f.s.DB.View(ctx, func(tx *store.Tx) error {
 		var old nodeDeliveryBinding
-		return tx.Get("node_delivery_history", initial.DeliveryID, &old)
+		if err := tx.Get("node_delivery_history", initial.DeliveryID, &old); err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(old.Grant, *initial) || old.LastReceipt == nil || !reflect.DeepEqual(*old.LastReceipt, first) {
+			t.Fatal("historical grant or exact accepted receipt mutated")
+		}
+		return nil
 	}); err != nil {
 		t.Fatal("Owner retry lost history", err)
 	}

@@ -25,9 +25,11 @@ type ModelOption struct {
 }
 
 type modelCacheEntry struct {
-	models []ModelOption
-	status string
-	until  time.Time
+	models      []ModelOption
+	status      string
+	until       time.Time
+	code        string
+	treeUnknown bool
 }
 
 func cloneModels(models []ModelOption) []ModelOption {
@@ -41,25 +43,29 @@ func cloneModels(models []ModelOption) []ModelOption {
 // Refresh is demand-driven and bounded. Idle claim polling reuses the report;
 // failures never reuse an earlier successful catalog or disable the whole tool.
 func (r *Registry) discoverModels(ctx context.Context, def Definition, cap Capability) ([]ModelOption, string) {
+	models, status, _, _ := r.discoverModelsWithCode(ctx, def, cap)
+	return models, status
+}
+func (r *Registry) discoverModelsWithCode(ctx context.Context, def Definition, cap Capability) ([]ModelOption, string, string, bool) {
 	info, err := os.Stat(cap.Executable)
 	if err != nil {
-		return nil, "unavailable"
+		return nil, "unavailable", "acp_catalog_failed", false
 	}
 	key := def.ID + "\x00" + cap.Executable + "\x00" + cap.Version + "\x00" + strconv.FormatInt(info.Size(), 10) + "\x00" + info.ModTime().String()
 	for {
 		if ctx.Err() != nil {
-			return nil, "unavailable"
+			return nil, "unavailable", "acp_catalog_failed", false
 		}
 		r.modelMu.Lock()
 		if cached, ok := r.modelCache[key]; ok && time.Now().Before(cached.until) {
 			r.modelMu.Unlock()
-			return cloneModels(cached.models), cached.status
+			return cloneModels(cached.models), cached.status, cached.code, cached.treeUnknown
 		}
 		if pending := r.modelReads[key]; pending != nil {
 			r.modelMu.Unlock()
 			select {
 			case <-ctx.Done():
-				return nil, "unavailable"
+				return nil, "unavailable", "acp_catalog_failed", false
 			case <-pending:
 				continue
 			}
@@ -80,20 +86,27 @@ func (r *Registry) discoverModels(ctx context.Context, def Definition, cap Capab
 	// Only callers for this exact catalog wait. Never hold the cache mutex
 	// during process/network I/O or while waiting for another caller.
 	models, err := readToolModels(ctx, def, cap.Executable)
-	status, ttl := "reported", 5*time.Minute
+	status, ttl, code := "reported", 5*time.Minute, "ready"
+	treeUnknown := errors.Is(err, process.ErrTreeNotStopped)
 	if err != nil {
-		models, status, ttl = nil, "unavailable", 30*time.Second
+		models, status, ttl, code = nil, "unavailable", 30*time.Second, "acp_catalog_failed"
+		if errors.Is(err, errACPHandshake) {
+			code = "acp_handshake_failed"
+		}
 	}
-	if ctx.Err() != nil {
-		return nil, "unavailable"
+	if ctx.Err() != nil && !treeUnknown {
+		if code == "ready" {
+			code = "acp_catalog_failed"
+		}
+		return nil, "unavailable", code, false
 	}
 	r.modelMu.Lock()
 	if r.modelCache == nil || len(r.modelCache) >= 64 {
 		r.modelCache = map[string]modelCacheEntry{}
 	}
-	r.modelCache[key] = modelCacheEntry{cloneModels(models), status, time.Now().Add(ttl)}
+	r.modelCache[key] = modelCacheEntry{models: cloneModels(models), status: status, until: time.Now().Add(ttl), code: code, treeUnknown: treeUnknown}
 	r.modelMu.Unlock()
-	return models, status
+	return models, status, code, treeUnknown
 }
 
 func (r *Registry) validateExecutionOptions(ctx context.Context, def Definition, req Request) error {

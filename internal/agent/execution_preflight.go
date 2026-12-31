@@ -22,6 +22,8 @@ type ExecutionPreflight struct {
 	Profile         string `json:"profile,omitempty"`
 	ProxyConfigured bool   `json:"proxy_configured"`
 	ProxyVisible    bool   `json:"proxy_visible"`
+	// Caller cancellation is not an environment failure and is never serialized.
+	callerErr error
 }
 
 var ErrExecutionPreflight = errors.New("execution environment preflight failed")
@@ -72,7 +74,10 @@ func (r *Registry) Preflight(ctx context.Context, req Request) ExecutionPrefligh
 	if !found {
 		return preflightFailure("windows_execution_unready", true)
 	}
-	if ctx.Err() != nil || req.WorkDir == "" {
+	if err := ctx.Err(); err != nil {
+		return canceledPreflight(err, true)
+	}
+	if req.WorkDir == "" {
 		return preflightFailure("windows_execution_unready", true)
 	}
 	dir, err := filepath.Abs(req.WorkDir)
@@ -118,7 +123,21 @@ func preflightFailure(code string, stopped bool) ExecutionPreflight {
 	return ExecutionPreflight{Applicable: true, TreeStopped: stopped, Code: code, Detail: detail}
 }
 
+func canceledPreflight(err error, stopped bool) ExecutionPreflight {
+	report := ExecutionPreflight{Applicable: true, TreeStopped: stopped, Detail: err.Error(), callerErr: err}
+	if !stopped {
+		report.Detail = "原预检进程树停止尚未确认；不要再次派发。"
+	}
+	return report
+}
+
 func (report ExecutionPreflight) executionError() error {
+	if report.callerErr != nil {
+		if !report.TreeStopped {
+			return errors.Join(report.callerErr, process.ErrTreeNotStopped)
+		}
+		return report.callerErr
+	}
 	if report.Ready {
 		return nil
 	}

@@ -155,3 +155,18 @@ describe('Runner scope in mixed versions', () => {
     await expect(new LocalClient().snapshot()).rejects.toHaveProperty('name', 'ApiError');
   });
 });
+
+it('uses only loopback DSH configuration endpoints and validates exact override receipt',async()=>{
+ const client=new LocalClient();
+ const executable='C:\\My Tools\\dsh.exe';
+ const status={override:executable,resolved_path:'',source:'explicit',code:'explicit_unavailable',status:'pending',can_configure:true};
+ const fetch=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(status),{status:200}))
+ .mockResolvedValueOnce(new Response(JSON.stringify(status),{status:200}));
+ vi.stubGlobal('fetch',fetch);
+ await client.dshCli();
+ await client.configureDSHCLI(executable);
+ expect(fetch.mock.calls[0][0]).toBe('/api/v1/local/dsh-cli');
+ expect(fetch.mock.calls[1][0]).toBe('/api/v1/local/dsh-cli');
+ expect(fetch.mock.calls[1][1]).toMatchObject({method:'POST',body:JSON.stringify({executable}),headers:{'X-Coordica-Local':'1'}});
+ expect(fetch.mock.calls[1][1].headers.Authorization).toBeUndefined();
+});

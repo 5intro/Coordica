@@ -45,6 +45,7 @@ type Config struct {
 }
 type Runner struct {
 	reprobeAfterFailure atomic.Bool
+	dshCLI              dshCLIState
 
 	preflightUnknown  bool
 	preflightRunning  bool
@@ -163,15 +164,35 @@ func New(config Config) (*Runner, error) {
 	r.preflight = registry.Preflight
 	r.preflightCache = map[string]cachedExecutionPreflight{}
 	r.preflightDone = make(chan executionPreflightResult, 1)
+	r.initDSHCLI()
 	return r, nil
 }
 func (r *Runner) Config() Config { return r.config }
 func (r *Runner) capabilities(ctx context.Context) []domain.Capability {
+	all := r.registry.Discover(ctx, r.config.Executables)
+	for _, cap := range all {
+		if cap.Tool == "dsh" {
+			r.observedDSH(cap)
+		}
+	}
+	return r.domainCapabilities(all)
+}
+func (r *Runner) domainCapabilities(all []agent.Capability) []domain.Capability {
 	var result []domain.Capability
-	for _, cap := range r.registry.Discover(ctx, r.config.Executables) {
+	for _, cap := range all {
 		tool := cap.Tool
+		if tool == "dsh" {
+			cap.Version = safeDSHVersion(cap.Version)
+			cap.Detail = cap.DiscoveryCode
+			cap.Approvals = ""
+		}
 		r.report("capability", tool, fmt.Sprintf("available=%t version=%s verified=%t %s; %s", cap.Available, cap.Version, cap.Verified, cap.Detail, cap.Approvals))
 		result = append(result, domain.Capability{Tool: cap.Tool, Version: cap.Version, Installed: cap.Installed, Available: cap.Available, Structured: cap.Structured, Protocol: cap.Protocol, Review: cap.Review, ReadOnly: cap.ReadOnly, Resume: cap.Resume, Cancel: cap.Cancel, Detail: cap.Detail + "; " + cap.Approvals})
+		if tool == "dsh" {
+			result[len(result)-1].ExecutableSource = cap.ExecutableSource
+			result[len(result)-1].DiscoveryCode = cap.DiscoveryCode
+			result[len(result)-1].Detail = cap.DiscoveryCode
+		}
 		result[len(result)-1].ModelDiscovery = cap.ModelDiscovery
 		result[len(result)-1].DSHWorkbenchResume = cap.Tool == "dsh" && r.DSHWorkbenchResume != nil
 		result[len(result)-1].DSHFollowupPreparation = result[len(result)-1].DSHWorkbenchResume
@@ -242,6 +263,14 @@ func (r *Runner) Run(ctx context.Context) error {
 		cancel()
 		workers.Wait()
 		r.preflightWorkers.Wait()
+		r.dshCLI.workers.Wait()
+		if r.dshCLI.probing {
+			<-r.dshCLI.done
+			r.dshCLI.probing = false
+		}
+		r.dshCLI.cached = nil
+		r.dshCLI.due = time.Time{}
+		r.setDSHCanConfigure(false)
 		if r.preflightRunning {
 			done := <-r.preflightDone
 			r.preflightRunning = false
@@ -260,6 +289,8 @@ func (r *Runner) Run(ctx context.Context) error {
 			if r.decideMaintenance(req) {
 				return nil
 			}
+		case req := <-r.dshCLI.requests:
+			r.decideDSHCLIChange(req)
 		default:
 		}
 		if unknown := r.flush(ctx); len(unknown) > 0 && time.Now().After(nextStopPoll) {
@@ -277,7 +308,6 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 		// Presence describes the Runner, not a free execution slot. Uncertain
 		// recovery records retain capacity without hiding this live process.
-		capabilities := r.capabilities(ctx)
 		unsettledBeforeProbe, err := r.hasUnsettledHandoff()
 		if err != nil {
 			return err
@@ -287,7 +317,10 @@ func (r *Runner) Run(ctx context.Context) error {
 			clear(r.preflightCache)
 			reportPending = true
 		}
-		r.preflightReceipts = r.collectExecutionPreflights(ctx, capabilities, count == 0 && !deliveryUnsettled && !unsettledBeforeProbe && errors.Is(dshMarkerErr, os.ErrNotExist))
+		idle := count == 0 && !deliveryUnsettled && !unsettledBeforeProbe && errors.Is(dshMarkerErr, os.ErrNotExist)
+		capabilities := r.runnerCapabilities(ctx, idle)
+		r.preflightReceipts = r.collectExecutionPreflights(ctx, capabilities, idle && !r.dshProbeBlocksAdmission())
+		r.setDSHCanConfigure(idle && !r.dshProbeBlocksAdmission() && r.maintenanceReady() == nil)
 		// Even if connectivity returns after the probe, the Center must
 		// observe pending before it can accept another positive receipt.
 		if reportPending {
@@ -310,7 +343,7 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.report("recovery.failed", "", shortDetail(err))
 			return err
 		}
-		if presenceErr == nil && !pendingOnly && !r.preflightBlocked() && !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
+		if presenceErr == nil && !pendingOnly && !r.dshProbeBlocksAdmission() && !r.preflightBlocked() && !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
 			if r.deliveryRepository() != "" && time.Now().After(nextDeliveryPoll) {
 				nextDeliveryPoll = time.Now().Add(5 * time.Second)
 				if r.startNodeDelivery(ctx, &workers) {
@@ -370,6 +403,9 @@ func (r *Runner) Run(ctx context.Context) error {
 			if r.decideMaintenance(req) {
 				return nil
 			}
+		case req := <-r.dshCLI.requests:
+			timer.Stop()
+			r.decideDSHCLIChange(req)
 		case <-timer.C:
 		}
 	}
