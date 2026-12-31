@@ -122,3 +122,60 @@ func TestCheckPrivateRejectsUnprotectedWindowsCredential(t *testing.T) {
 		t.Fatal("protected credential refused", err)
 	}
 }
+
+// Reproduce an ordinary user-owned file or folder on a secondary drive that
+// grants Modify, with WRITE_OWNER explicitly denied. The owner can still
+// tighten its DACL without requiring administrator privileges.
+func TestProtectWindowsOwnedObjectWithoutWriteOwner(t *testing.T) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, directory := range []bool{false, true} {
+		name := "file"
+		if directory {
+			name = "directory"
+		}
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "owned")
+			if directory {
+				err = os.Mkdir(path, 0700)
+			} else {
+				err = os.WriteFile(path, []byte("fixture"), 0600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := Protect(path); err != nil {
+				t.Fatal(err)
+			}
+			sid := user.User.Sid.String()
+			// Modify includes DELETE, read, write and execute, but not WRITE_OWNER.
+			// The deny ACE makes the precondition explicit even in elevated CI.
+			flags := ""
+			if directory {
+				flags = "OICI"
+			}
+			sd, err := windows.SecurityDescriptorFromString("D:P(D;;WO;;;" + sid + ")(A;" + flags + ";0x1301bf;;;" + sid + ")")
+			if err != nil {
+				t.Fatal(err)
+			}
+			dacl, _, err := sd.DACL()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION, nil, nil, dacl, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION, user.User.Sid, nil, nil, nil); err == nil {
+				t.Skip("test token can set ownership despite denied WRITE_OWNER")
+			} else if err != windows.ERROR_ACCESS_DENIED {
+				t.Fatalf("unexpected ownership operation error: %v", err)
+			}
+			if err := Protect(path); err != nil {
+				t.Fatalf("user-owned object should need only WRITE_DAC: %v", err)
+			}
+			assertWindowsPrivateSecurity(t, path, directory, true)
+		})
+	}
+}
