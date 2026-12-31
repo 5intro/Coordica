@@ -4,58 +4,56 @@ package agent
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"coordica/internal/process"
 	"golang.org/x/sys/windows"
 )
 
-// Native read-only sandbox smoke test before sending private snapshot content
-// to a model. It never runs a model or accepts any tool/approval request.
-// CLI 0.180's explicit read-only profile includes managed constraints.
-// A CLI that cannot prove this sample can be read fails closed.
+// Retain existing initialization operator diagnostics while routing every role
+// through the same native probe. Never invoke setup, elevation or firewall
+// actions; a local installation requiring them fails the bounded probe.
 func probeWindowsLeaderSandbox(ctx context.Context, req Request, mode string) error {
+	req.Role = "leader"
+	report := probeWindowsExecutionSandbox(ctx, req, mode)
+	return report.executionError()
+}
+func probeWindowsExecutionSandbox(ctx context.Context, req Request, mode string) ExecutionPreflight {
+	if err := ctx.Err(); err != nil {
+		return canceledPreflight(err, true)
+	}
 	system, err := windows.GetSystemDirectory()
 	if err != nil {
-		return ErrWindowsLeaderSandbox
+		return preflightFailure("windows_execution_unready", true)
 	}
-	token := make([]byte, 16)
-	if _, err = rand.Read(token); err != nil {
-		return ErrWindowsLeaderSandbox
-	}
-	marker := "coordica-sandbox-probe-" + hex.EncodeToString(token)
-	f, err := os.CreateTemp(req.WorkDir, "coordica-native-probe-*.txt")
+	// Probe actual cwd with an owned, uniquely named subdirectory. An execution
+	// with an unknown process tree retains its evidence rather than deleting it.
+	probe, err := createWindowsSandboxSample(req.WorkDir)
 	if err != nil {
-		return ErrWindowsLeaderSandbox
+		return preflightFailure("windows_execution_unready", true)
 	}
-	path := f.Name()
-	if _, err = f.WriteString(marker); err != nil {
-		_ = f.Close()
-		_ = os.Remove(path)
-		return ErrWindowsLeaderSandbox
+	profile := ":workspace"
+	if isReview(req) {
+		profile = ":read-only"
 	}
-	if err = f.Close(); err != nil {
-		_ = os.Remove(path)
-		return ErrWindowsLeaderSandbox
-	}
+	env := executionEnv(req)
+	wantProxy := configuredProxyKeys(env)
 	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	args := []string{"--config", "windows.sandbox=" + codexEffortValue(req.Executable, mode), "sandbox", "-P", ":read-only", "--include-managed-config", "--",
-		filepath.Join(system, "cmd.exe"), "/d", "/c", "type", filepath.Base(path)}
-	out, _, result, err := process.CollectRaw(probeCtx, process.Spec{Executable: req.Executable, Args: args, Dir: req.WorkDir, Env: executionEnv(req)}, 16<<10, 16<<10)
-	if errors.Is(err, process.ErrTreeNotStopped) {
-		return errors.Join(ErrWindowsLeaderSandbox, process.ErrTreeNotStopped)
+	args := []string{"--config", "windows.sandbox=" + codexEffortValue(req.Executable, mode), "sandbox", "-P", profile,
+		"--include-managed-config", "--", filepath.Join(system, "cmd.exe"), "/d", "/c", filepath.Join(filepath.Base(probe.Dir), windowsProbeScriptName)}
+	out, stderr, result, runErr := process.CollectRaw(probeCtx, process.Spec{Executable: req.Executable, Args: args, Dir: req.WorkDir, Env: env}, 16<<10, 16<<10)
+	// Start failures have no live tree unless process supervision explicitly
+	// returned ErrTreeNotStopped. Stop evidence is otherwise required on success.
+	report := finishWindowsProbe(ctx, probe, profile, wantProxy, out, stderr, result, runErr)
+	if !report.TreeStopped {
+		return report
 	}
-	// No live tree remains on a known pre-start error or verified exit.
-	_ = os.Remove(path)
-	if err != nil || result.ExitCode != 0 || !result.TreeStopped || strings.TrimSpace(string(out)) != marker {
-		return ErrWindowsLeaderSandbox
+	if cleanupErr := os.RemoveAll(probe.Dir); cleanupErr != nil && report.Ready {
+		report = preflightFailure("windows_execution_unready", true)
 	}
-	return nil
+	report.Mode, report.Profile = mode, profile
+	return report
 }

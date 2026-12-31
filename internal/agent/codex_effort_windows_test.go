@@ -15,6 +15,7 @@ import (
 )
 
 func TestCodexWindowsExplicitEffortThroughPATHShim(t *testing.T) {
+	t.Setenv(windowsLeaderSandboxEnv, "elevated")
 	req := fixtureRequest(t, "codex", "args")
 	req.Model, req.ReasoningEffort = "gpt-6.1-sol", "high"
 	exe := req.Executable
@@ -52,9 +53,18 @@ func TestCodexWindowsExplicitEffortThroughPATHShim(t *testing.T) {
 		if err := json.Unmarshal([]byte(result.OutputText), &args); err != nil {
 			t.Fatal(err)
 		}
-		index := slices.Index(args, "--config")
-		if index < 0 || index+1 == len(args) || args[index+1] != want || slices.Contains(args[index+2:], "--config") {
-			t.Fatalf("configuration argv = %q, want one --config followed by %q", args, want)
+		configs := []string{}
+		for i, arg := range args {
+			if arg == "--config" && i+1 < len(args) {
+				configs = append(configs, args[i+1])
+			}
+		}
+		expectedMode := "windows.sandbox=" + codexEffortValue(req.Executable, "elevated")
+		if req.Executable == "" {
+			expectedMode = "windows.sandbox='elevated'"
+		}
+		if !slices.Equal(configs, []string{expectedMode, want}) {
+			t.Fatalf("configuration argv = %q, want explicit sandbox %q and reasoning %q", args, expectedMode, want)
 		}
 		return args
 	}

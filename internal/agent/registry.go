@@ -215,7 +215,7 @@ func (r *Registry) Probe(ctx context.Context, tool, executable string) Capabilit
 		c.Detail = "version preflight failed"
 		return c
 	}
-	c.Version = strings.TrimSpace(string(out))
+	c.Version = redactText(strings.TrimSpace(string(out)), knownSecrets())
 	if c.Version == "" {
 		c.Detail = "version preflight returned no version"
 		return c
@@ -259,8 +259,12 @@ func launchArgs(def Definition, req Request) []string {
 			model = "gpt-6.1-sol"
 		}
 		args = append(args, "--ignore-user-config", "--disable", "multi_agent", "--model", model)
-		if runtime.GOOS == "windows" && req.Role == "leader" {
-			args = append(args, "--config", "windows.sandbox="+codexEffortValue(req.Executable, windowsLeaderSandbox()))
+		if runtime.GOOS == "windows" {
+			mode := req.nativeSandboxMode
+			if mode == "" {
+				mode = windowsLeaderSandbox()
+			}
+			args = append(args, "--config", "windows.sandbox="+codexEffortValue(req.Executable, mode))
 		}
 		if req.ReasoningEffort != "" {
 			args = append(args, "--config", "model_reasoning_effort="+codexEffortValue(req.Executable, req.ReasoningEffort))
