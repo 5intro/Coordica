@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -13,24 +14,25 @@ import (
 // only after all admitted mutations/calls returned; it never cancels work to
 // manufacture quiescence.
 type AdmissionGate struct {
-	mu               sync.RWMutex
-	starting, frozen bool
-	stopStreams      chan struct{}
+	mu          sync.RWMutex
+	opened      atomic.Bool
+	frozen      bool
+	stopStreams chan struct{}
 }
 
 func NewAdmissionGate() *AdmissionGate {
-	return &AdmissionGate{starting: true, stopStreams: make(chan struct{})}
+	return &AdmissionGate{stopStreams: make(chan struct{})}
 }
 func (g *AdmissionGate) Open() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if !g.frozen {
-		g.starting = false
+		g.opened.Store(true)
 	}
 }
 func (g *AdmissionGate) Enter() (func(), bool) {
 	g.mu.RLock()
-	if g.starting || g.frozen {
+	if !g.opened.Load() || g.frozen {
 		g.mu.RUnlock()
 		return nil, false
 	}
@@ -39,7 +41,11 @@ func (g *AdmissionGate) Enter() (func(), bool) {
 func (g *AdmissionGate) Wrap(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Public health is read-only and is required during initial probe.
-		if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+		// Once started, the exact status GET must also reach the normal
+		// console guards and Owner authentication while Freeze holds the
+		// write lock: Runner waits there for a restart receipt poll.
+		if r.Method == http.MethodGet && (r.URL.Path == "/healthz" ||
+			(r.URL.Path == "/api/v1/local/update" && r.URL.RawPath == "" && g.opened.Load())) {
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -80,7 +86,7 @@ func (g *AdmissionGate) Freeze(ctx context.Context, check func() error) error {
 		}
 	}
 	defer g.mu.Unlock()
-	if g.starting || g.frozen {
+	if !g.opened.Load() || g.frozen {
 		return errors.New("already updating or not ready")
 	}
 	if err := limit.Err(); err != nil {

@@ -112,6 +112,11 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 	}
 	var base string
 	if readyTask != nil {
+		// A lost reply may already name a Run (or no assignment at all).
+		// Unrelated ready work must not make that receipt depend on Git.
+		if raw, found, err := replayMutation(ctx, w.Service, a, key, "run.claim", req, claimAuthority(a)); err != nil || found {
+			return raw, err
+		}
 		base, e = w.Base(ctx)
 		if e != nil {
 			return nil, claimCloneDiagnostic(e, a.NodeID, *readyTask)

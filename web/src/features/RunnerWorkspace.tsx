@@ -14,19 +14,24 @@ import { RunnerDock, type RunnerPage } from './WorkspaceNavigation';
 import { RunnerActivity } from './RunnerActivity';
 import { RunnerIdentity, RunnerTools } from './RunnerTools';
 import { RunnerPools } from './RunnerPools';
+import { accessDenied, discardRunnerSnapshot } from './runnerState';
 import './overview.css';
 import './runner.css';
 
 export function RunnerWorkspace({ client: providedClient, centerConsoleURL, updateSupported }: { client?: LocalClient; centerConsoleURL?: string; updateSupported?: boolean }) {
   const client = useMemo(() => providedClient ?? new LocalClient(), [providedClient]);
-  const state = useSnapshot(client);
+  const state = useSnapshot(client, 3000, discardRunnerSnapshot);
   return <RunnerView key={state.snapshot?.node.id} client={client} centerConsoleURL={centerConsoleURL} updateSupported={updateSupported} {...state} />;
 }
 
 type ViewProps = ReturnType<typeof useSnapshot<NodeSnapshot>> & { client: LocalClient; centerConsoleURL?: string; updateSupported?: boolean };
-function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, loading, refresh, updateSupported }: ViewProps) {
+function RunnerView({ client, centerConsoleURL, snapshot, error, cause, updatedAt, loading, refresh, updateSupported }: ViewProps) {
   const updateClient = useMemo(() => new ApiClient(''), []);
   const [page, setPage] = useState<RunnerPage>('overview');
+  const [focus, setFocus] = useState<string>();
+  const [related, setRelated] = useState('');
+  const denied = accessDenied(cause);
+  const incompatible = !denied && discardRunnerSnapshot(cause);
   const [updateObservation, setUpdateObservation] = useState<UpdateObservation>({});
   const restarting = updateObservation.restart === 'pending';
   const [receipt, setReceipt] = useState<Pick<Requirement, 'id' | 'title' | 'created_at' | 'source_node_id'>>();
@@ -46,7 +51,9 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, load
     if (confirmedID) receiptPanel.current?.scrollIntoView?.({ block: 'nearest' });
   }, [confirmedID]);
 
-  function navigate(next: RunnerPage) {
+  function navigate(next: RunnerPage, id?: string) {
+    setFocus(id);
+    if (next === 'leader' && id) setRelated(id);
     setPage(next);
     document.getElementById('main-content')?.focus({ preventScroll: true });
     document.getElementById('root')?.scrollIntoView?.({ block: 'start' });
@@ -66,13 +73,15 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, load
   return <WorkspaceShell className="runner-workspace" homeLabel="Coordica 本机概览" onHome={() => navigate('overview')}
     actions={<><div className="runner-status">
       <span className={`connection ${stale ? 'offline' : loading ? 'loading' : 'online'}`}>
-        <span />{stale ? restarting ? '本机正在重启，正在自动重连' : '状态未更新' : loading ? '正在读取本机状态' : '中心已连接'}
+        <span />{denied ? '无节点访问权限' : incompatible ? '无法核对本机记录'
+          : stale ? restarting ? '本机正在重启，正在自动重连' : '连接异常 · 正在自动重连'
+          : loading ? '正在读取本机状态' : '中心已连接'}
       </span>
       <span className="snapshot-time">{updatedAt ? `状态更新 ${time(updatedAt)}` : '等待中心记录'}</span>
       <button className="secondary" onClick={refresh}>刷新 ↻</button>
     </div>{updateSupported && <UpdateControl client={updateClient} onObservation={setUpdateObservation} />}</>}
     footer={<><span>Coordica · 本机 Runner{updateObservation.build?.tag && ` · ${updateObservation.build.tag}`}{updateObservation.build?.commit && ` · ${updateObservation.build.commit.slice(0,8)}`}</span>
-      {centerURL && <details className="runner-center-access"><summary>同机中心 · 需 owner 登录</summary>
+      {centerURL && !denied && <details className="runner-center-access"><summary>同机中心 · 需 owner 登录</summary>
         <nav className="runner-center-links" aria-label="同机中心工作台">
           <a href={`${centerURL}/#tasks`}>中心任务池 ↗</a><a href={`${centerURL}/#requirements`}>中心需求池 ↗</a>
           <a href={`${centerURL}/#blocks`}>中心阻断管理 ↗</a><a href={`${centerURL}/#agents`}>中心 Agents 管理 ↗</a>
@@ -83,7 +92,12 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, load
     dock={snapshot && <RunnerDock page={page} navigate={navigate} />}>
     <Feedback error={error && !restarting ? `${error}${snapshot ? ' 当前显示上次成功取得的状态。' : ''}` : ''} />
     {!snapshot ? <section className="panel connection-panel">
-      <Empty title={loading ? '正在读取本机活动' : '尚未取得本机状态'}>{loading ? '读取中心保存的节点与执行记录。' : '确认 Runner 已配对并正在运行，然后重试。'}</Empty>
+      <Empty title={loading ? '正在读取本机活动' : denied ? '本机无权读取中心记录' : '尚未取得本机状态'}>
+        {loading ? '读取中心保存的节点与执行记录。'
+          : denied ? '请 Owner 核对原节点 ID 与配对状态。确认撤销后再按指引重新接入。'
+          : incompatible ? '请核对两端版本和节点身份。为保护本机数据，已隐藏原记录。'
+          : '首次使用请先按 Owner 的邀请完成配对。已配对请保留原数据目录，确认 Runner 正在运行，页面会自动重连。'}
+      </Empty>
       {!loading && <div className="actions"><button className="primary" onClick={refresh}>重新连接</button></div>}
     </section> : <div className="overview feature-overview">
       <header className="overview-header">
@@ -100,22 +114,22 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, load
         </div>}
       </header>
       {page === 'overview' && <div className="overview-layout">
-        <RunnerActivity snapshot={snapshot} stale={stale} showAll={() => navigate('history')} />
+        <RunnerActivity snapshot={snapshot} stale={stale} showAll={() => navigate('history')} openTask={id => navigate('tasks', id)} />
         <div className="overview-priority">
           {receiptCard}
           <RunnerTools node={snapshot.node} stale={stale} openTools={() => navigate('agents')} />
         </div>
       </div>}
       {page === 'history' && <div className="overview-layout runner-history-page">
-        <RunnerActivity snapshot={snapshot} stale={stale} />
+        <RunnerActivity snapshot={snapshot} stale={stale} taskID={focus} showHistory={() => navigate('history')} />
       </div>}
       {page === 'agents' && <div className="overview-layout">
         <RunnerTools node={snapshot.node} stale={stale} />
         <RunnerIdentity node={snapshot.node} stale={stale} />
       </div>}
-      <RunnerPools snapshot={snapshot} stale={stale} page={page} navigate={navigate} />
+      <RunnerPools key={page} focus={focus} snapshot={snapshot} stale={stale} page={page} navigate={navigate} />
       <RunnerSubmissions visible={page === 'leader'} snapshot={snapshot} stale={stale}
-        client={client} refresh={refresh} onReceipt={setReceipt} receipt={receiptCard} />
+        related={related} setRelated={setRelated} client={client} refresh={refresh} onReceipt={setReceipt} receipt={receiptCard} />
     </div>}
   </WorkspaceShell>;
 }

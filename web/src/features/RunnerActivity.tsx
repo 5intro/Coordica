@@ -4,10 +4,10 @@ import { Icon } from '../components/material/icons';
 import { duration, platformLabel, runStatus, Status, time } from '../components/ui';
 import { currentWork } from './management';
 import { observedRunState } from './taskState';
+import { boundQueue, needsStopReceipt, runnerTaskStatus } from './runnerState';
 
 const stages: Record<string, string> = { implement: '实现', review: '独立评审', repair: '修复', verification: '验证' };
 type Props = { snapshot: NodeSnapshot; stale: boolean };
-const unsettled = (run: Run) => !currentWork(run) || run.state === 'lost' || run.state === 'cancel_requested';
 
 function runEvidence(run: Run, stale: boolean) {
   if (stale && currentWork(run)) return { value: 'execution_unknown', label: '上次记录 · 状态待核对' };
@@ -19,10 +19,12 @@ function runEvidence(run: Run, stale: boolean) {
 
 function NodeBrief({ snapshot, stale, active }: Props & { active: Run[] }) {
   const node = snapshot.node;
-  const unresolved = active.filter(unsettled);
+  const unresolved = active.filter(needsStopReceipt);
   const observed = active.filter((r) => observedRunState(r) === 'running');
   const headline = stale ? '上次快照 · 状态待核对'
     : unresolved.length ? `${unresolved.length} 项尚未确认静止`
+    : !active.length && !snapshot.project_name ? '等待中心登记项目'
+    : !active.length && !node.capabilities?.some(tool => tool.available) ? '待核对本机工具'
     : !active.length ? '中心暂无进行中的执行记录'
     : active.length === 1 ? runEvidence(active[0], false).label
     : `${observed.length} 项已上报活动，${active.length - observed.length} 项待核对`;
@@ -33,6 +35,7 @@ function NodeBrief({ snapshot, stale, active }: Props & { active: Run[] }) {
     : node.draining || node.disabled_new_work ? '节点已暂停接收新任务。'
     : !snapshot.project_name ? '等待 Owner 在中心登记项目。'
     : snapshot.project_paused ? '新的执行等待 Owner 恢复项目。'
+    : !node.capabilities?.some(tool => tool.available) ? '请在 Agent 管理中检查安装与探测记录。'
     : '本机领取任务后，可在下方核对执行和交付记录。';
   return <section className="overview-brief runner-brief">
     <div className="overview-brief-main">
@@ -67,6 +70,7 @@ function ExecutionRow({ run, title, stale }: { run: Run; title: string; stale: b
       </summary>
       <div className="runner-evidence">
         <code>{run.id}</code>
+        {(run.model || run.reasoning_effort) && <small>本次执行参数 · {run.model || '模型未记录'} · {run.reasoning_effort || '强度未记录'}</small>}
         <p>{run.detail || '中心尚无补充记录。'}</p>
         <p>中心发放 {time(run.started_at)}{run.finished_at ? ` · 中心收尾记录 ${time(run.finished_at)}` : ''}
           {run.grant_seconds > 0 && ` · 授予 ${duration(run.grant_seconds)}`} · 租约截止 {time(run.lease_until)}</p>
@@ -76,9 +80,12 @@ function ExecutionRow({ run, title, stale }: { run: Run; title: string; stale: b
   </Glass>;
 }
 
-export function RunnerActivity({ snapshot, stale, showAll }: Props & { showAll?: () => void }) {
+type ActivityProps = Props & { showAll?: () => void; openTask?: (id: string) => void; taskID?: string; showHistory?: () => void };
+
+export function RunnerActivity({ snapshot, stale, showAll, openTask, taskID, showHistory }: ActivityProps) {
   // NodeSnapshot returns the Center ledger in creation order.
-  const runs = [...(snapshot.runs ?? [])].reverse();
+  const runs = (snapshot.runs ?? []).filter(run => !taskID || taskID === run.task_id).reverse();
+  const queue = showAll ? boundQueue(snapshot) : [];
   // Never hide a missing stop receipt behind more recent completed work.
   const active = runs.filter(r => !r.quiescent);
   const recent = runs.filter(r => r.quiescent);
@@ -86,17 +93,25 @@ export function RunnerActivity({ snapshot, stale, showAll }: Props & { showAll?:
   const titles = new Map(snapshot.tasks?.map(t => [t.id, t.title]));
   return <div className="runner-activity">
     {showAll && <NodeBrief snapshot={snapshot} stale={stale} active={active} />}
+    {queue.length > 0 && openTask && <section className="runner-queue overview-hosts" aria-label="本机待领取任务">
+      <header><h2><Icon name="task" size={18} />{stale ? '上次绑定记录' : '本机已绑定 · 尚未领取'} <span>{queue.length}</span></h2>
+        <button className="text-button" onClick={() => openTask(queue[0].id)}>查看任务池 →</button></header>
+      {queue.slice(0, 2).map(task => <button key={task.id} className="runner-queue-item" onClick={() => openTask(task.id)}>
+        <strong>{task.title}</strong><span>{runnerTaskStatus(task, snapshot, stale)}</span><Icon name="chevron" size={14} />
+      </button>)}
+    </section>}
     <section className="run-history">
       <header className="overview-todo-heading">
         <h2><Icon name="clock" size={18} />中心记录的本机执行 <span className="count">{runs.length}</span></h2>
         {showAll && <button className="text-button" onClick={showAll}>全部记录 →</button>}
+        {taskID && <button className="text-button" onClick={showHistory}>查看所有任务的执行记录 →</button>}
       </header>
       <div className="overview-pool">
         {visible.length ? <ul>{visible.map(run => <li key={run.id}>
           <ExecutionRow run={run} title={titles.get(run.task_id) ?? '未命名任务'} stale={stale} />
         </li>)}</ul> : <div className="overview-pool-empty">
           <Icon name="task" size={21} /><span>{stale ? '上次快照没有运行记录' : '本机尚无实际运行'}</span>
-          <small>这里只显示分配到这台电脑的任务。</small>
+          <small>{queue.length ? '任务领取后，执行记录会显示在这里。' : '这里只显示分配到这台电脑的任务。'}</small>
         </div>}
       </div>
       {runs.length > 0 && <details className="run-detail"><summary>如何核对完成回执</summary>

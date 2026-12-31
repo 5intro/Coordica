@@ -252,7 +252,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		case path == "runner/dsh-resume-request":
 			result, err = s.Service.NextDSHResumeRequest(ctx, a)
 		case path == "runner/state":
-			result, err = s.Service.NodeSnapshot(ctx, a)
+			result, err = s.runnerState(w, r, a)
 		case path == "runner/local-entry":
 			result = domain.CenterEntry{ConsoleURL: s.ConnectionInfo.ConsoleURL, RunnerURL: s.ConnectionInfo.RunnerURL}
 		case len(parts) == 3 && parts[0] == "runs" && parts[2] == "context":

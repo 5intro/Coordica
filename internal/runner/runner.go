@@ -178,6 +178,11 @@ func (r *Runner) Register(ctx context.Context, code string) error {
 	if prior, err := Load(r.config.DataDir); !os.IsNotExist(err) && (err != nil || r.config.Relay != nil || prior.Relay != nil) {
 		return errors.New("Runner directory already has a registration or cannot be checked; use the original runner command or a new directory")
 	}
+	// A pending claim belongs to the original registration, even if no
+	// assignment has reached this machine yet. Never spend a new code on it.
+	if err := r.maintenanceReady(); err != nil {
+		return fmt.Errorf("cannot pair over unresolved Runner state: %w", err)
+	}
 	request := domain.RegisterRequest{Code: code, Name: r.config.Name, Platform: runtime.GOOS + "/" + runtime.GOARCH, Capacity: r.config.Capacity, Capabilities: r.capabilities(ctx)}
 	var response domain.RegisterResponse
 	if _, err = r.json(ctx, "POST", "/api/v1/runner/register", "", request, &response); err != nil {
@@ -203,6 +208,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	defer unlock()
 	if err = r.recoverRecords(ctx); err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return nil
+		}
 		r.report("recovery.failed", "", shortDetail(err))
 		return err
 	}
@@ -212,7 +220,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 	}
 	var workers sync.WaitGroup
-	var nextDeliveryPoll time.Time
+	var nextDeliveryPoll, nextStopPoll time.Time
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() { cancel(); workers.Wait() }()
 	for {
@@ -226,7 +234,10 @@ func (r *Runner) Run(ctx context.Context) error {
 			}
 		default:
 		}
-		r.flush(ctx)
+		if unknown := r.flush(ctx); len(unknown) > 0 && time.Now().After(nextStopPoll) {
+			r.refreshStopConfirmations(ctx, unknown)
+			nextStopPoll = time.Now().Add(5 * time.Second)
+		}
 		deliveryUnsettled, deliveryErr := r.flushNodeDelivery(ctx)
 		if deliveryErr != nil {
 			r.report("node_delivery.handoff_pending", "", "节点交付原回执等待确认")
@@ -236,21 +247,25 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.report("spool.capacity_failed", "", shortDetail(err))
 			return err
 		}
+		// Presence describes the Runner, not a free execution slot. Uncertain
+		// recovery records retain capacity without hiding this live process.
+		capabilities := r.capabilities(ctx)
+		presenceErr := r.presence(ctx, capabilities)
+		if presenceErr != nil {
+			r.report("presence.failed", "", shortDetail(presenceErr))
+			var remote *apiError
+			if errors.As(presenceErr, &remote) && (remote.Status == 401 || remote.Status == 403) {
+				return presenceErr
+			}
+		}
+		// A worker can finish with an unacknowledged handoff during tool
+		// discovery or presence. Check the durable state after both calls.
 		unsettled, err := r.hasUnsettledHandoff()
 		if err != nil {
 			r.report("recovery.failed", "", shortDetail(err))
 			return err
 		}
-		// Presence describes the Runner, not a free execution slot. Uncertain
-		// recovery records retain capacity without hiding this live process.
-		capabilities := r.capabilities(ctx)
-		if err := r.presence(ctx, capabilities); err != nil {
-			r.report("presence.failed", "", shortDetail(err))
-			var remote *apiError
-			if errors.As(err, &remote) && (remote.Status == 401 || remote.Status == 403) {
-				return err
-			}
-		} else if !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
+		if presenceErr == nil && !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
 			if r.deliveryRepository() != "" && time.Now().After(nextDeliveryPoll) {
 				nextDeliveryPoll = time.Now().Add(5 * time.Second)
 				if r.startNodeDelivery(ctx, &workers) {
@@ -382,12 +397,14 @@ func (r *Runner) recoverRecords(ctx context.Context) error {
 				continue
 			}
 		}
-		var remote domain.Run
-		if _, err := r.json(ctx, "GET", "/api/v1/runs/"+record.Assignment.Run.ID, "", nil, &remote); err != nil {
+		stopped, err := r.awaitRecoveryRead(ctx, record.Assignment.Run)
+		if err != nil {
 			return fmt.Errorf("cannot reconcile previous run: %w", err)
 		}
-		if remote.Quiescent && (remote.State == "succeeded" || remote.State == "failed" || remote.State == "stopped") {
-			os.Remove(path)
+		if stopped {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
 			continue
 		}
 		quiet, err := recordedTreeQuiescent(record.PID)
@@ -445,11 +462,12 @@ func (r *Runner) occupiedSlots() (int, error) {
 	return count, nil
 }
 
-func (r *Runner) flush(ctx context.Context) {
+func (r *Runner) flush(ctx context.Context) []domain.Run {
+	var unknown []domain.Run
 	entries, err := os.ReadDir(filepath.Join(r.config.DataDir, "spool"))
 	if err != nil {
 		r.report("spool.read_failed", "", shortDetail(err))
-		return
+		return nil
 	}
 	for _, entry := range entries {
 		if filepath.Ext(entry.Name()) != ".json" {
@@ -478,6 +496,9 @@ func (r *Runner) flush(ctx context.Context) {
 			record, confirmed, err = r.recheckStopped(path, record)
 			if err != nil {
 				r.report("recovery.process_unknown", record.Assignment.Run.ID, shortDetail(err))
+				if runtime.GOOS == "windows" || record.PID <= 0 {
+					unknown = append(unknown, record.Assignment.Run)
+				}
 				continue
 			}
 			if !confirmed {
@@ -489,6 +510,7 @@ func (r *Runner) flush(ctx context.Context) {
 			r.report("handoff.pending", record.Assignment.Run.ID, shortDetail(err))
 		}
 	}
+	return unknown
 }
 func (r *Runner) deliver(ctx context.Context, record spool) error {
 	if record.Intent != nil && record.Request == nil {
@@ -516,6 +538,9 @@ func (r *Runner) deliver(ctx context.Context, record spool) error {
 	}
 	if record.Request.Quiescent {
 		r.report("handoff.acknowledged", record.Assignment.Run.ID, "state="+remote.State)
+		// Slot and handoff scans hold mu from directory listing through read.
+		r.mu.Lock()
+		defer r.mu.Unlock()
 		return os.Remove(r.spoolPath(record.Assignment.Run.ID))
 	}
 	record.Acknowledged = true

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { messageOf } from '../api/client';
 
-export function useSnapshot<T>(client: { snapshot(signal?: AbortSignal): Promise<T> }, interval = 3000) {
+export function useSnapshot<T>(client: { snapshot(signal?: AbortSignal): Promise<T> }, interval = 3000,
+  discardOnError?: (failure: unknown) => boolean) {
   const [snapshot, setSnapshot] = useState<T>();
-  const [error, setError] = useState('');
+  const [failure, setFailure] = useState<{ cause: unknown }>();
   const [updatedAt, setUpdatedAt] = useState<Date>();
   const [loading, setLoading] = useState(true);
   const [refreshVersion, setRefreshVersion] = useState(0);
@@ -21,9 +22,14 @@ export function useSnapshot<T>(client: { snapshot(signal?: AbortSignal): Promise
         if (disposed || current !== generation.current) return;
         setSnapshot(next);
         setUpdatedAt(new Date());
-        setError('');
+        setFailure(undefined);
       } catch (failure) {
-        if (!disposed && current === generation.current) setError(messageOf(failure));
+        if (disposed || current !== generation.current) return;
+        if (discardOnError?.(failure)) {
+          setSnapshot(undefined);
+          setUpdatedAt(undefined);
+        }
+        setFailure({ cause: failure });
       } finally {
         if (!disposed && current === generation.current) {
           setLoading(false);
@@ -33,7 +39,7 @@ export function useSnapshot<T>(client: { snapshot(signal?: AbortSignal): Promise
     }
     void poll();
     return () => { disposed = true; controller.abort(); clearTimeout(timer); };
-  }, [client, refreshVersion, interval]);
+  }, [client, refreshVersion, interval, discardOnError]);
 
-  return { snapshot, error, updatedAt, loading, refresh, refreshVersion };
+  return { snapshot, error: failure ? messageOf(failure.cause) : '', cause: failure?.cause, updatedAt, loading, refresh, refreshVersion };
 }

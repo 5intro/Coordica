@@ -18,6 +18,16 @@ func available(caps []domain.Capability, tool string) bool {
 	}
 	return false
 }
+
+func claimAuthority(a Actor) func(*store.Tx) error {
+	return func(tx *store.Tx) error {
+		if _, e := nodeConsoleActor(tx, a); e != nil {
+			return e
+		}
+		return baselineGate(tx, nil, false)
+	}
+}
+
 func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.ClaimRequest, base string) (json.RawMessage, error) {
 	if a.Role != "node" {
 		return nil, domain.Fail("forbidden", "只有Runner可领取执行")
@@ -25,12 +35,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 	if err := domain.ValidateCapabilities(req.Capabilities); err != nil {
 		return nil, err
 	}
-	return s.mutateWithCheck(ctx, a, key, "run.claim", req, func(tx *store.Tx) error {
-		if _, e := nodeConsoleActor(tx, a); e != nil {
-			return e
-		}
-		return baselineGate(tx, nil, false)
-	}, func(tx *store.Tx) (any, error) {
+	return s.mutateWithCheck(ctx, a, key, "run.claim", req, claimAuthority(a), func(tx *store.Tx) (any, error) {
 		p, e := getProject(tx)
 		if e != nil {
 			return nil, e

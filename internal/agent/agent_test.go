@@ -44,7 +44,15 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 		if os.Args[1] == "--config" && slices.Contains(os.Args, "sandbox") {
-			if !slices.Contains(os.Args, ":read-only") || !slices.Contains(os.Args, "--include-managed-config") {
+			// Verify the actual Windows sandbox probe argv in the fixture.
+			// Accept the two supported TOML quoting styles without rewriting them.
+			if len(os.Args) != 13 || !slices.Contains([]string{
+				`windows.sandbox="elevated"`, `windows.sandbox="unelevated"`,
+				"windows.sandbox='elevated'", "windows.sandbox='unelevated'",
+			}, os.Args[2]) || !slices.Equal(os.Args[3:8], []string{"sandbox", "-P", ":read-only", "--include-managed-config", "--"}) ||
+				!strings.EqualFold(filepath.Base(os.Args[8]), "cmd.exe") ||
+				!slices.Equal(os.Args[9:12], []string{"/d", "/c", "type"}) ||
+				filepath.Base(os.Args[12]) != os.Args[12] {
 				os.Exit(2)
 			}
 			raw, err := os.ReadFile(os.Args[len(os.Args)-1])
@@ -90,6 +98,9 @@ func recordForbiddenFixtureAction(action string) {
 	}
 }
 func printJSON(v any) { data, _ := json.Marshal(v); fmt.Println(string(data)) }
+
+const windowsLeaderFixturePrompt = "COORDICA_INITIALIZATION_V1\nWINDOWS_LEADER_FIXTURE_ARGS"
+
 func fakeCodex(scenario string) {
 	printJSON(map[string]any{"type": "thread.started", "thread_id": "codex-session"})
 	if scenario == "cancel" {
@@ -124,7 +135,7 @@ func fakeCodex(scenario string) {
 			return
 		}
 	}
-	if scenario == "args" || scenario == "schema args" {
+	if scenario == "args" || scenario == "schema args" || scenario == windowsLeaderFixturePrompt {
 		raw, _ := json.Marshal(os.Args[1:])
 		text = string(raw)
 	}

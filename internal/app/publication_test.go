@@ -134,7 +134,13 @@ func TestGitHubMainMoveRebuildsAndReusesPR(t *testing.T) {
 		t.Fatal(e)
 	}
 	h.base = string(head)
+	h.onStatus = func(state string) {
+		if state == "success" {
+			t.Error("published independent approval after the fixed PR base moved")
+		}
+	}
 	refreshHosted(t, f)
+	h.onStatus = nil
 	if c := f.candidate(t); c.State != "accepted" || c.Commit != "" || c.Review != nil {
 		t.Fatal("stale main evidence retained", c.State)
 	}

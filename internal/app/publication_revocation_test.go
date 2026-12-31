@@ -134,13 +134,18 @@ func TestGitHubLateFactsCannotResurrectWithdrawnCandidate(t *testing.T) {
 		t.Fatal(e)
 	}
 	reads := h.reads
-	h.base = strings.Repeat("d", 40)
 	h.onInspect = func() {
 		if h.reads == reads+2 {
+			// Move the base during the post-status read. A mismatch on the
+			// first read now prevents publishing the status altogether.
+			h.base = strings.Repeat("d", 40)
 			editHostedRequirement(t, f, r, "withdraw")
 		}
 	}
 	refreshHosted(t, f)
+	if h.reads != reads+2 || h.reviewCheck != "success" {
+		t.Fatal("did not exercise withdrawal during in-flight approval")
+	}
 	current := f.candidate(t)
 	if current.State != "invalidated" || current.Commit != c.Commit || f.snapshot(t).Tasks[0].CurrentCandidateID != "" || h.merges != 0 {
 		t.Fatal("late observation revived revoked work")

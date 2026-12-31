@@ -1,0 +1,228 @@
+package selfupdate
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"coordica/internal/agent"
+	"coordica/internal/domain"
+	"coordica/internal/localfile"
+	"coordica/internal/relay"
+)
+
+func TestConsoleTeamUpdate(t *testing.T) {
+	if testing.Short() || ArtifactName(runtime.GOOS+"-"+runtime.GOARCH) == "" {
+		t.Skip("requires native builds on a supported release platform")
+	}
+	p2, current, next := buildConsoles(t)
+	if runtime.GOOS != "windows" {
+		t.Run("P2WaitsForPlatform", func(t *testing.T) {
+			ch := newFixtureChannel(t, current, true)
+			center := newTestConsole(t, ch, p2, "serve")
+			center.args = append(center.args, "--listen", center.addr)
+			center.start(t)
+			s := center.check(t, "unavailable")
+			if s.Build.Commit != p2.Commit || s.FailureCode != "incompatible" || s.Offer != nil || s.StagedOffer != nil || ch.downloads.Load() != 0 {
+				t.Fatal("P2 did not wait safely on a Windows-only release")
+			}
+		})
+	}
+	t.Run("P2SupervisorDirectTLS", func(t *testing.T) { exerciseTeamUpdate(t, p2, current, false) })
+	t.Run("P2RelayKeepsUnretiredClaim", func(t *testing.T) { exerciseTeamUpdate(t, p2, current, true) })
+	t.Run("CurrentSupervisorRelayAndRollback", func(t *testing.T) { exerciseTeamUpdate(t, current, next, true) })
+}
+
+func fixtureRelay(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "专属 中继")
+	addr := netip.MustParseAddrPort(localAddress(t))
+	mustFixture(t, relay.Initialize(dir, "127.0.0.1", int(addr.Port())))
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- relay.ListenAndServe(ctx, filepath.Join(dir, "server.json")) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("relay did not stop")
+		}
+	})
+	waitFixture(t, "relay", func() bool {
+		conn, err := net.DialTimeout("tcp", addr.String(), time.Second)
+		if err != nil {
+			return false
+		}
+		conn.Close()
+		return true
+	})
+	return dir
+}
+
+func pairFixture(t *testing.T, center, node *testConsole, relayed bool) (func(), domain.ConnectionInfo, []byte) {
+	t.Helper()
+	args := []string{"pair", "--data", node.data, "--name", "本机 fixture"}
+	for _, def := range agent.BuiltinDefinitions() {
+		missing := def.ID + "=" + filepath.Join(node.home, "absent", def.ID)
+		args = append(args, "--tool-executable", missing)
+		center.args = append(center.args, "--leader-tool-executable", missing)
+	}
+	if relayed {
+		dir := fixtureRelay(t)
+		center.args = append(center.args, "--relay-config", filepath.Join(dir, "center.json"))
+		args = append(args, "--relay-config", filepath.Join(dir, "runner.json"))
+	} else {
+		dir := filepath.Join(center.home, "tls")
+		center.command(t, "tls", "--out", dir, "--hosts", "127.0.0.1")
+		center.args = append(center.args, "--listen", localAddress(t), "--tls-cert", filepath.Join(dir, "center.crt"), "--tls-key", filepath.Join(dir, "center.key"))
+	}
+	stop := center.start(t)
+	var info domain.ConnectionInfo
+	if center.call("system/connection", nil, &info) != 200 || info.CertificateSHA256 == "" {
+		t.Fatal("missing initial Center identity")
+	}
+	var pairing struct{ Code string }
+	if center.call("pairings", map[string]string{"name": "本机 fixture"}, &pairing) != 200 || pairing.Code == "" {
+		t.Fatal("no pairing grant")
+	}
+	ca, code := filepath.Join(node.home, "center.crt"), filepath.Join(node.home, "pair.code")
+	mustFixture(t, localfile.WritePrivate(ca, []byte(info.CertificatePEM)))
+	mustFixture(t, localfile.WritePrivate(code, []byte(pairing.Code)))
+	node.command(t, append(args, "--center", info.RunnerURL, "--ca", ca, "--code-file", code)...)
+	mustFixture(t, os.Remove(code))
+	return stop, info, fixtureBytes(t, filepath.Join(node.data, "runner.json"))
+}
+
+func verifyNode(t *testing.T, node *testConsole, registration []byte) {
+	t.Helper()
+	var cfg struct {
+		NodeID string `json:"node_id"`
+	}
+	mustFixture(t, json.Unmarshal(registration, &cfg))
+	var state domain.NodeSnapshot
+	waitFixture(t, "paired node reconnect", func() bool { return node.call("local/state", nil, &state) == 200 })
+	if cfg.NodeID == "" || state.Node.ID != cfg.NodeID || !bytes.Equal(fixtureBytes(t, filepath.Join(node.data, "runner.json")), registration) {
+		t.Fatal("paired identity changed")
+	}
+}
+
+func rollbackFixture(t *testing.T, center *testConsole, old, next consoleBuild) {
+	t.Helper()
+	probe, fail := filepath.Join(center.data, "probe"), filepath.Join(center.home, "fail-"+next.tag)
+	mustFixture(t, localfile.WritePrivate(probe, []byte("original")))
+	mustFixture(t, os.WriteFile(fail, nil, 0600))
+	center.update(t, "stage", next)
+	r := center.awaitResult(t, "rolled_back", old, next)
+	for file, want := range map[string]string{
+		probe: "original",
+		filepath.Join(r.DataBackup, "data", "probe"): "original",
+		filepath.Join(r.FailedData, "probe"):         "failed",
+	} {
+		mustFixture(t, localfile.CheckPrivate(file))
+		if string(fixtureBytes(t, file)) != want {
+			t.Fatal("data rollback lost evidence")
+		}
+	}
+	mustFixture(t, os.Remove(fail))
+}
+
+// No project is admitted: the Runner persists an unanswered claim. Maintenance
+// must keep that exact claim over an outage and retire it at the paired Center.
+func exerciseTeamUpdate(t *testing.T, old, next consoleBuild, relayed bool) {
+	t.Helper()
+	ch := newFixtureChannel(t, next, false)
+	center, node := newTestConsole(t, ch, old, "serve"), newTestConsole(t, ch, old, "runner")
+	stopCenter, identity, registration := pairFixture(t, center, node, relayed)
+	stopNode := node.start(t)
+	verifyNode(t, node, registration)
+	claim := filepath.Join(node.data, "claim.json")
+	waitFixture(t, "unanswered claim", func() bool { _, err := os.Stat(claim); return err == nil })
+	before := fixtureBytes(t, claim)
+	stopCenter()
+	stopNode()
+	node.start(t)
+	node.update(t, "stage", next)
+	assertClaimBlocked(t, node, old, before)
+	center.start(t)
+	verifyNode(t, node, registration)
+	if relayed && old.tag != "vFixtureP2" {
+		rollbackFixture(t, center, old, next)
+		verifyNode(t, node, registration)
+	}
+	center.update(t, "stage", next)
+	c := center.awaitResult(t, "ready", old, next)
+	mustFixture(t, localfile.CheckPrivate(filepath.Join(c.DataBackup, "data", "owner.token")))
+	var info domain.ConnectionInfo
+	if center.call("system/connection", nil, &info) != 200 || info.CertificateSHA256 != identity.CertificateSHA256 || info.BuildCommit != next.Commit {
+		t.Fatal("Center identity or running commit mismatch after upgrade")
+	}
+	verifyNode(t, node, registration)
+	if !bytes.Equal(before, fixtureBytes(t, claim)) {
+		t.Fatal("reconnect abandoned the original claim")
+	}
+	node.update(t, "install", next)
+	if relayed && old.tag == "vFixtureP2" {
+		// The old Runner does not allow claim-retire on its relay transport.
+		// Updating just the Center cannot settle that outstanding claim.
+		assertClaimBlocked(t, node, old, before)
+		verifyNode(t, node, registration)
+		if ch.downloads.Load() != 2 {
+			t.Fatal("retry redownloaded the verified package")
+		}
+		return
+	}
+	r := node.awaitResult(t, "ready", old, next)
+	verifyNode(t, node, registration)
+	backup := filepath.Join(r.DataBackup, "data", "runner.json")
+	mustFixture(t, localfile.CheckPrivate(backup))
+	if !bytes.Equal(fixtureBytes(t, backup), registration) {
+		t.Fatal("lost private registration in backup")
+	}
+	if _, err := os.Stat(filepath.Join(r.DataBackup, "data", "claim.json")); !os.IsNotExist(err) {
+		t.Fatal("unsettled claim in upgrade snapshot")
+	}
+	var snapshot domain.Snapshot
+	if center.call("state", nil, &snapshot) != 200 || len(snapshot.Nodes) != 1 || len(snapshot.Runs) != 0 {
+		t.Fatal("unexpected Center state")
+	}
+	retired := 0
+	for _, event := range snapshot.Events {
+		if event.Kind == "run.claim.retired" && event.ObjectID == snapshot.Nodes[0].ID {
+			retired++
+		}
+	}
+	want := int32(2)
+	if relayed {
+		want++
+	}
+	if retired != 1 || ch.downloads.Load() != want {
+		t.Fatalf("retirements=%d downloads=%d", retired, ch.downloads.Load())
+	}
+}
+
+func assertClaimBlocked(t *testing.T, node *testConsole, old consoleBuild, before []byte) {
+	t.Helper()
+	var blocked Status
+	waitFixture(t, "unsettled maintenance refusal", func() bool {
+		blocked = Status{}
+		return node.call("local/update", nil, &blocked) == 200 && blocked.State == "staged"
+	})
+	if blocked.RestartConfirmed || blocked.Build.Commit != old.Commit || blocked.StagedOffer == nil ||
+		!bytes.Equal(before, fixtureBytes(t, filepath.Join(node.data, "claim.json"))) {
+		t.Fatal("update lost or bypassed the original receipt")
+	}
+	if _, err := os.Stat(node.target + ".update.pending"); !os.IsNotExist(err) {
+		t.Fatal("unexpected activation with an unsettled claim")
+	}
+}

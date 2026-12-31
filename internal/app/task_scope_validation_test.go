@@ -83,7 +83,7 @@ func TestTaskScopeValidationSameRulesForCreateEditAndApprove(t *testing.T) {
 			}
 			raw, e = s.Scope(ctx, a, ID("correct"), legacy.ID, domain.ScopeRequest{ExpectedVersion: legacy.Version, AllowedPaths: []string{"src/**", "tests/widget.test.ts"}, Reason: "correct explicit file"})
 			fixed := decodeTest[domain.Task](t, raw, e)
-			if fixed.ApprovedVersion != 0 || fixed.State != "draft" || fixed.CurrentRunID != "" || fixed.WorkShareID != legacy.WorkShareID {
+			if fixed.ApprovedVersion != 0 || fixed.State != "draft" || fixed.CurrentRunID != "" || fixed.WorkShareID != legacy.WorkShareID || fixed.CodexPilotNodeID != legacy.CodexPilotNodeID {
 				t.Fatal("correction changed approval, Run, or share", fixed)
 			}
 			p, _ := s.Project(ctx)

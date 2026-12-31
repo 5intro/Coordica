@@ -10,6 +10,8 @@
 - 更新先 Center 后 Runner。另一端未启动时应等待原连接；核对同一 Node ID、原项目、原配置、回执和实际运行完整提交。更新后首次重连不要自动恢复派发；Owner 确认身份、授权与工作份额后主动恢复。
 - 只有签名清单内的匹配平台原始制品可安装；Windows-only 发布不意味着 macOS/Linux 也已升级。初装、未使用独立监督器的普通宿主服务仍须遵守原有安装/重启边界。不要添加开机或登录自启动。
 
+程序和数据可以分盘。数据路径应指向当前账号的专用子目录，例如 `D:\Coordica\Center 数据` 和 `D:\Coordica\Runner 数据`。切勿把 `--data` 指向整个盘符或共享根目录，也不要对整盘递归重置 ACL。旧监督器和旧应用不具备本轮新增的根目录检查。
+
 ## 验收矩阵（每项用可丢弃合成项目、独立数据目录和测试节点）
 
 | 优先级 | 场景 | 必须观察的结果 |
@@ -24,6 +26,27 @@
 | P2 | Center/Runner 任意顺序启动、断网、丢回执、撤销、证书过期 | 原身份和配置恢复；待确认回执先于新领取；不自动登录启动 |
 | P2 | Windows C:/D: 普通用户、备份、签名、安装失败、回退 | 不修改整个磁盘权限；签名/TLS 失败不安装；页脚与更新页的实际提交一致；恢复后原数据和身份完整 |
 | P3 | 离线保存期望 tool/model/effort，再上线能力校验 | 未核验和不可用均有原因，不静默替换或降级；邀请有效期和专属中继配置说明准确 |
+
+## 可重复的原生合成演练
+
+在包含完整 Git 历史的干净候选检出中运行。Windows 使用原生 amd64 Go 和 Git，版本及竞态检测环境与仓库 CI 一致。使用可丢弃的普通用户目录，不需要发布密钥、真实节点、已有安装或管理员权限。
+
+```powershell
+git rev-parse HEAD
+go test -race -count=1 -timeout=15m -v ./internal/selfupdate ./internal/localfile
+go test -race -count=1 -timeout=15m -run '^Test(RelayCLI|RelayAllowsOnlyExactClaim|ReconnectWaits|LostClaimACK|UpgradedRunnerPreserves|RunnerMaintenance|Update)' ./cmd/coordica ./internal/relay ./internal/runner ./internal/httpapi ./internal/nodeconsole ./internal/app
+```
+
+[原生进程测试](../../internal/selfupdate/console_team_test.go) `TestConsoleTeamUpdate` 随现有三平台 CI 的 A–F 竞态批次运行。它从本地克隆取得已提交的 HEAD 和签名 P2 对应源码 `0f8ac290ceca61e424ce2c38c64310b48c85a69f`。没有 P2 历史的本地运行会跳过该项，CI 会报错。请逐项检查 PASS、FAIL 和 SKIP。
+
+- 单独构建原版监督器。应用在临时提交中加入回环 HTTPS 测试通道、退出信号和启动失败注入，使用一次性 Ed25519 种子。测试输出区分源码提交与合成程序提交。只向本机服务发请求，不改系统证书、注册表或启动项。
+- 用 `coordica-updater` 启动 Center，实际执行 `pair` 和受监督的 Runner。先 Center 后 Runner，再停机并颠倒启动顺序。没有项目时生成尚未确认的领取请求。断线期间从本机更新接口暂存，核对仍是原领取回执、原程序和原节点。重连后显式重试，检查审计中只有一次原领取关闭、没有新 Run。
+- 直连 HTTPS 用 P2 监督器升级两端。中继用候选监督器，先让合成新版写入测试文件后在就绪前退出，核对程序和数据恢复、失败数据留存、原身份重连，再执行成功升级。新应用还须在冻结期间读到重启确认。旧 P2 页面可能错过该提示，需核查实际运行提交和监督器回执。
+- Windows 原生用例还检查文件占用、私有备份 ACL 被改后拒绝恢复、中文空格及超过 260 字符的深层数据文件。在临时对象模拟禁止 WRITE_OWNER 的权限。若要记录实际 D 盘结果，在指定的 D 盘普通用户临时目录运行并核对真实卷和用户权限，不能以模拟结果代替。
+- Windows 就绪握手测试用独占句柄分别锁住 `started.json` 和 `active.json`，验证超时不会放行、解锁后能继续、错误代次仍被拒绝。此修复仅适用于已更新的读取端。旧 P2 监督器仍可能在短暂共享冲突时退出，不能据此认定应用已停止或擅自清除更新标记。
+- Linux 和 macOS 的旧 P2 进程遇到 Windows-only 清单时须等待，无制品下载。独立的控制台测试覆盖不可信 TLS、错误签名和包摘要不符。合成演练调用页面使用的 HTTP 接口，浏览器操作、实际签名发布、实体双机和真实安装仍需单独验收。
+
+**P2 Runner 的中继通道不支持 `claim-retire`。**如原领取请求一直未确认，仅升级 Center 或更换监督器不能使旧 Runner 完成该回执。此时应保留原安装和已校验暂存包，先让原请求正常对账。如仍不能确认，保持暂停并交由维护者核查。不要删除 `claim.json`、清空 spool、重配节点或改为不受信任的直连。
 
 ## 回退
 

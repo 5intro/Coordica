@@ -115,9 +115,6 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 		if b.LastReceipt != nil && reflect.DeepEqual(*b.LastReceipt, r) {
 			return nil
 		}
-		if _, err := nodeDeliveryContract(tx, a, r.Grant.CandidateID); err != nil {
-			return err
-		}
 		phase := b.Phase
 		if r.Evidence == nil || r.Evidence.Head != r.Grant.Spec.Head {
 			return domain.Fail("invalid_result", "缺少固定候选本地检查")
@@ -141,6 +138,24 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 		default:
 			return domain.Fail("invalid_result", "未知交付等待原因")
 		}
+		var c domain.Candidate
+		if err := tx.Get("candidate", r.Grant.CandidateID, &c); err != nil {
+			return err
+		}
+		if err := checkReceiptPR(tx, phase, r); err != nil {
+			return err
+		}
+		// Center may have independently confirmed the merge while this exact
+		// node was offline. Drain its journal without changing terminal facts
+		// or restoring authority to the finished task.
+		if phase == "merged" && c.State == "landed" && c.Commit == r.Grant.Spec.Head &&
+			c.PullRequest != nil && c.PullRequest.State == "merged" && r.PullRequest != nil &&
+			c.PullRequest.Number == r.PullRequest.Number && (r.Stage != "merged" || c.PullRequest.MergeCommit == r.PullRequest.MergeCommit) {
+			return nil
+		}
+		if err := checkCurrentDelivery(tx, a, r.Grant); err != nil {
+			return err
+		}
 		switch {
 		case phase == "branch" && r.Stage == "branch_pending" && r.WaitReason != "":
 		case phase == "pr" && r.Stage == "pr_pending" && r.WaitReason != "":
@@ -152,9 +167,6 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 			b.Phase = "pr"
 		case phase == "pr" && r.Stage == "review_wait":
 			facts := r.PullRequest
-			if facts == nil || facts.Number < 1 || facts.Branch != r.Grant.Spec.Branch || facts.Head != r.Grant.Spec.Head || facts.Base != r.Grant.Spec.Base || facts.State != "open" {
-				return domain.Fail("invalid_result", "固定 PR 回执不符")
-			}
 			// Identity only; Center independently observes remote checks, reviews, and
 			// branch protection before accepting any PR state as merge-ready.
 			pr := pullRequestBinding{TaskID: r.Grant.TaskID, Branch: facts.Branch, Number: facts.Number, Head: facts.Head, Desired: facts.Head, CandidateID: r.Grant.CandidateID}
@@ -165,17 +177,8 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 		case phase == "merge" && r.Stage == "merge_pending":
 			// A remote mutation may have happened, retain original merge intent.
 		case phase == "merge" && r.Stage == "merged":
-			f := r.PullRequest
-			if f == nil || f.State != "merged" || f.Head != r.Grant.Spec.Head || f.MergeCommit == "" {
-				return domain.Fail("invalid_result", "缺少已合并固定 PR 回执")
-			}
-			var bound pullRequestBinding
-			if err := tx.Get("pull_request", r.Grant.TaskID, &bound); err != nil {
-				return err
-			}
-			if f.Branch != bound.Branch || f.Number != bound.Number {
-				return domain.Fail("invalid_result", "已合并 PR 身份不符")
-			}
+			// Trigger an immediate independent read, even within the poll backoff.
+			b.LastObserved = time.Time{}
 			b.Phase = "merged"
 		case (phase == "review_wait" || phase == "merge") && r.Stage == "review_wait":
 			// Read-only refresh; don't give authority from reported CI/Review.
@@ -184,14 +187,6 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 			}
 		default:
 			return domain.Fail("conflict", "节点交付回执阶段不符")
-		}
-		// Free-form remote URLs and text are untrusted, do not retain any.
-		if r.PullRequest != nil {
-			r.PullRequest = &domain.PullRequestStatus{Number: r.PullRequest.Number, Branch: r.PullRequest.Branch, Head: r.PullRequest.Head, Base: r.PullRequest.Base, State: r.PullRequest.State, CI: r.PullRequest.CI, Review: r.PullRequest.Review, MergeCommit: r.PullRequest.MergeCommit, MergeReady: r.PullRequest.MergeReady}
-		}
-		var c domain.Candidate
-		if err := tx.Get("candidate", r.Grant.CandidateID, &c); err != nil {
-			return err
 		}
 		summary := &domain.NodeDeliverySummary{NodeID: r.Grant.NodeID, Phase: b.Phase, Head: r.Grant.Spec.Head, Checks: r.Evidence.Checks, SelfReview: r.Evidence.SelfReview == "reviewed", WaitReason: r.WaitReason, Quiescent: r.Evidence.Quiescent}
 		if r.PullRequest != nil {
@@ -208,6 +203,43 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 		}
 		return s.audit(tx, a, "node_delivery.receipt", r.Grant.CandidateID, fmt.Sprintf("phase=%s", b.Phase))
 	})
+}
+
+// The first receipt can report a new number. Repairs and subsequent
+// observations must preserve the originally bound PR, including on restart.
+func checkReceiptPR(tx *store.Tx, phase string, r nodedelivery.Receipt) error {
+	f, spec := r.PullRequest, r.Grant.Spec
+	switch r.Stage {
+	case "review_wait", "merge_pending", "merged":
+		if f == nil || f.Number < 1 || spec.Number > 0 && f.Number != spec.Number ||
+			f.Branch != spec.Branch || f.Head != spec.Head {
+			return domain.Fail("invalid_result", "固定 PR 回执不符")
+		}
+	default:
+		if f != nil {
+			return domain.Fail("invalid_result", "当前阶段不接受 PR 回执")
+		}
+		return nil
+	}
+	if r.Stage == "merged" {
+		if _, err := gitops.ParseOID(f.MergeCommit); err != nil || f.State != "merged" {
+			return domain.Fail("invalid_result", "缺少已合并固定 PR 回执")
+		}
+	} else if f.Base != spec.Base || (phase == "pr" && f.State != "open") {
+		return domain.Fail("invalid_result", "固定 PR 主线或状态不符")
+	}
+	if phase == "pr" {
+		return nil
+	}
+	var bound pullRequestBinding
+	if err := tx.Get("pull_request", r.Grant.TaskID, &bound); err != nil {
+		return err
+	}
+	if bound.Number != f.Number || bound.Branch != f.Branch || bound.CandidateID != r.Grant.CandidateID ||
+		bound.Head != f.Head || bound.Desired != f.Head {
+		return domain.Fail("invalid_result", "原 PR 绑定已变化")
+	}
+	return nil
 }
 
 func (w *Integrator) NodeDeliveryBundle(ctx context.Context, a Actor, g nodedelivery.Grant) (string, error) {
@@ -232,8 +264,8 @@ func (w *Integrator) NodeDeliveryBundle(ctx context.Context, a Actor, g nodedeli
 }
 
 // A node owns the already-persisted merge intent. Do not infer that it failed
-// merely because the target stays at its original value while offline. A
-// verified merged receipt lets the ordinary reconciler fetch and check origin.
+// merely because the target stays at its original value while offline.
+// Even a merged receipt only requests independent verification.
 func (w *Integrator) nodeMergeWaiting(ctx context.Context, in domain.Intent) (bool, error) {
 	var waiting, observe bool
 	var project domain.Project
@@ -258,7 +290,7 @@ func (w *Integrator) nodeMergeWaiting(ctx context.Context, in domain.Intent) (bo
 		} else if err != nil {
 			return err
 		}
-		waiting = b.MergeIntentID == in.ID && b.Phase != "merged"
+		waiting = b.MergeIntentID == in.ID
 		if !waiting || w.PullRequests == nil || w.Service.Now().Sub(b.LastObserved) < 10*time.Second {
 			return nil
 		}
@@ -268,7 +300,8 @@ func (w *Integrator) nodeMergeWaiting(ctx context.Context, in domain.Intent) (bo
 		if err = tx.Get("pull_request", c.TaskID, &binding); err != nil {
 			return err
 		}
-		if binding.Number != in.PullRequestNumber || binding.CandidateID != c.ID || binding.Head != in.Desired {
+		if binding.Number != in.PullRequestNumber || binding.CandidateID != c.ID || binding.Head != in.Desired ||
+			binding.Desired != in.Desired || binding.Branch != b.Grant.Spec.Branch || c.Commit != in.Desired || c.Main != in.Expected {
 			return nil
 		}
 		b.LastObserved = w.Service.Now()
@@ -287,22 +320,22 @@ func (w *Integrator) nodeMergeWaiting(ctx context.Context, in domain.Intent) (bo
 	if err != nil || facts.State != "merged" || facts.Number != binding.Number || facts.Head != in.Desired || facts.Branch != binding.Branch || facts.MergeCommit == "" {
 		return true, nil
 	}
-	actual, err := w.Git.Query(bounded, project.RepositoryURL, "refs/heads/"+project.TargetBranch)
-	if err != nil || string(actual) == in.Expected {
+	// A different PR can put the same candidate on main. Fetch the actual
+	// target and require candidate -> observed PR merge commit -> target.
+	merge, err := gitops.ParseOID(facts.MergeCommit)
+	if err != nil {
 		return true, nil
 	}
-	contains := string(actual) == in.Desired
-	if !contains {
-		latest, err := w.Base(bounded)
-		if err != nil {
-			return true, nil
-		}
-		contains, err = w.Git.IsAncestor(bounded, w.repo(), gitops.OID(in.Desired), gitops.OID(latest))
-		if err != nil {
-			return true, nil
-		}
+	latest, err := w.Base(bounded)
+	if err != nil || latest == in.Expected {
+		return true, nil
 	}
-	return !contains, nil
+	inMerge, err := w.Git.IsAncestor(bounded, w.repo(), gitops.OID(in.Desired), merge)
+	if err != nil || !inMerge {
+		return true, nil
+	}
+	onTarget, err := w.Git.IsAncestor(bounded, w.repo(), merge, gitops.OID(latest))
+	return err != nil || !onTarget, nil
 }
 
 func validDeliveryRepository(name string) string {

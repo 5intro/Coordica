@@ -3,8 +3,10 @@
 package localfile
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"unsafe"
 
@@ -177,5 +179,32 @@ func TestProtectWindowsOwnedObjectWithoutWriteOwner(t *testing.T) {
 			}
 			assertWindowsPrivateSecurity(t, path, directory, true)
 		})
+	}
+}
+
+func TestWindowsDrivePathForPrivateUpdates(t *testing.T) {
+	long := `D:\` + strings.Repeat(`中文 long data directory 123456789\`, 9) + "runner.json"
+	if got := win32Path(long); got != `\\?\`+long {
+		t.Fatal("canonical drive path did not get extended form")
+	}
+	for _, path := range []string{
+		`D:\short\runner.json`, long[3:], `\\?\` + long, `\\server\share\` + long[3:],
+		long + ".", long + " ", long + `\..\runner.json`, long + `\NUL`,
+	} {
+		if win32Path(path) != path {
+			t.Fatalf("changed drive or normalization semantics for %q", path)
+		}
+	}
+}
+
+func TestWindowsPrivateDirectoryRejectsVolumeRoots(t *testing.T) {
+	// Exercise only path validation. Never call Protect on an actual root.
+	for _, path := range []string{`D:\`, `C:\enrollment\..`, `\\?\D:\`, `\\server\share\`} {
+		if err := checkPrivateDirectory(path); !errors.Is(err, os.ErrPermission) {
+			t.Fatalf("did not reject %s as a volume root: %v", path, err)
+		}
+	}
+	if err := checkPrivateDirectory(`D:\Coordica\中心 数据`); err != nil {
+		t.Fatal(err)
 	}
 }

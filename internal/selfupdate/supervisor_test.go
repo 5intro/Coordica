@@ -123,3 +123,24 @@ func TestSupervisorTransitionsActualChildToSignedNewBuild(t *testing.T) {
 		t.Fatalf("original state changed %q %v", original, e)
 	}
 }
+
+func TestSupervisorRejectsVolumeRootBeforeEnrollment(t *testing.T) {
+	dir := t.TempDir()
+	data := filepath.VolumeName(dir) + string(filepath.Separator)
+	if runtime.GOOS == "windows" {
+		// The normal executable-inside-data check does not cover other drives.
+		data = `D:\`
+		if strings.EqualFold(filepath.VolumeName(dir), "D:") {
+			data = `C:\`
+		}
+	}
+	for _, role := range []string{"serve", "runner"} {
+		c := SupervisorConfig{
+			Target: filepath.Join(dir, "absent"), Data: data, APIVersion: "v1",
+			Args: []string{role, "--data", data}, Key: make(ed25519.PublicKey, ed25519.PublicKeySize),
+		}
+		if err := Supervise(t.Context(), c); err == nil || !strings.Contains(err.Error(), "volume root") {
+			t.Fatalf("%s did not reject a volume root before inspecting the executable: %v", role, err)
+		}
+	}
+}
