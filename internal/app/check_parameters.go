@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
+	"sort"
 	"strings"
 
 	"coordica/internal/domain"
@@ -25,7 +27,7 @@ type checkParameterRevision struct {
 }
 
 var pythonCommand = regexp.MustCompile(`^python(?:[0-9]+(?:\.[0-9]+)?)?(?:\.exe)?$`)
-var pySelector = regexp.MustCompile(`^-[23](?:\.[0-9]+)?$`)
+var pySelector = regexp.MustCompile(`^-(?:[23](?:\.[0-9]+)?(?:-(?:32|64))?|V:[A-Za-z0-9._/-]+)$`)
 
 func sameCheck(a, b domain.Check) bool {
 	return a.Name == b.Name && a.Command == b.Command && a.TimeoutSeconds == b.TimeoutSeconds &&
@@ -52,11 +54,15 @@ func pythonBytecodeCorrection(old, proposed domain.Check) bool {
 	if command == "py" || command == "py.exe" {
 		if len(old.Args) > 0 && pySelector.MatchString(old.Args[0]) {
 			pos = 1
+		} else if len(old.Args) > 0 && (strings.HasPrefix(old.Args[0], "-V:") || strings.HasPrefix(old.Args[0], "-2") || strings.HasPrefix(old.Args[0], "-3") ||
+			slices.Contains([]string{"-0", "-0p", "--list", "--list-paths", "-V", "install", "uninstall", "list", "help"}, old.Args[0])) {
+			// Unrecognized launcher selector: never insert ahead of it.
+			return false
 		}
 	} else if !pythonCommand.MatchString(command) {
 		return false
 	}
-	if len(old.Args) > pos && old.Args[pos] == "-B" {
+	if len(old.Args) <= pos || slices.Contains(old.Args, "-B") {
 		return false
 	}
 	expected := old
@@ -203,6 +209,108 @@ func (s *Service) ReviseCheckParameters(ctx context.Context, a Actor, key string
 		}
 		return p, s.audit(tx, a, "project.check_parameters", p.ID, "Python -B only; baseline retained; fresh check policy")
 	})
+}
+
+// Reuse the fixed suite selection only when every intervening test-policy
+// version is an independently recorded narrow check-parameter revision.
+// Otherwise the caller must fall back to the conservative suite rebuild.
+func fixedParameterCheckPlan(tx *store.Tx, c domain.Candidate, p domain.Project) (domain.CheckPlan, bool, error) {
+	old := c.CheckPlan
+	if old == nil || old.PolicyVersion >= p.TestPolicyVersion || len(old.Checks) < len(p.Checks) {
+		return domain.CheckPlan{}, false, nil
+	}
+	current := slices.Clone(old.Checks[:len(p.Checks)])
+	history, err := store.List[checkParameterRevision](tx, "check_parameter_revision_history")
+	if err != nil {
+		return domain.CheckPlan{}, false, err
+	}
+	byVersion := map[int64]checkParameterRevision{}
+	for _, revision := range history {
+		if revision.BaselineDigest != c.BaselineDigest || revision.PolicyVersion != p.PolicyVersion ||
+			revision.TestPolicyVersion <= old.PolicyVersion || revision.TestPolicyVersion > p.TestPolicyVersion {
+			continue
+		}
+		if previous, exists := byVersion[revision.TestPolicyVersion]; exists &&
+			(!sameChecks(previous.Current, revision.Current) || !sameChecks(previous.Original, revision.Original)) {
+			return domain.CheckPlan{}, false, nil
+		}
+		byVersion[revision.TestPolicyVersion] = revision
+	}
+	if int64(len(byVersion)) != p.TestPolicyVersion-old.PolicyVersion {
+		return domain.CheckPlan{}, false, nil
+	}
+	for v := old.PolicyVersion + 1; v <= p.TestPolicyVersion; v++ {
+		revision, ok := byVersion[v]
+		if !ok || !revisedPythonChecks(revision.Original, revision.Current) || !revisedPythonChecks(current, revision.Current) {
+			return domain.CheckPlan{}, false, nil
+		}
+		current = revision.Current
+	}
+	if !sameChecks(current, p.Checks) {
+		return domain.CheckPlan{}, false, nil
+	}
+	// Validate the retained plan identity and its selected suites against
+	// current project metadata; a restored DB on a different OS cannot run
+	// a suite outside its platform contract merely because the checks match.
+	unsigned := *old
+	unsigned.Digest = ""
+	encoded, err := json.Marshal(unsigned)
+	if err != nil {
+		return domain.CheckPlan{}, false, err
+	}
+	if Hash(string(encoded)) != old.Digest {
+		return domain.CheckPlan{}, false, nil
+	}
+	valid, err := fixedSuiteSelectionStillApplicable(tx, c)
+	if err != nil || !valid {
+		return domain.CheckPlan{}, false, err
+	}
+	plan := *old
+	plan.Checks = append(slices.Clone(p.Checks), old.Checks[len(p.Checks):]...)
+	plan.PolicyVersion, plan.Digest = p.TestPolicyVersion, ""
+	raw, err := json.Marshal(plan)
+	if err != nil {
+		return domain.CheckPlan{}, false, err
+	}
+	plan.Digest = Hash(string(raw))
+	return plan, true, nil
+}
+
+func fixedSuiteSelectionStillApplicable(tx *store.Tx, c domain.Candidate) (bool, error) {
+	p, err := getProject(tx)
+	if err != nil {
+		return false, err
+	}
+	suites, err := store.List[domain.TestSuite](tx, "test_suite")
+	if err != nil {
+		return false, err
+	}
+	sort.Slice(suites, func(i, j int) bool { return suites[i].ID < suites[j].ID })
+	remaining := c.CheckPlan.Checks[len(p.Checks):]
+	var outputs []string
+	for _, suite := range suites {
+		if !suite.Enabled || suite.Stage != "merge" {
+			continue
+		}
+		checks := slices.Clone(suite.Checks)
+		for i := range checks {
+			checks[i].Name = suite.ID + "/" + checks[i].Name
+		}
+		selected := len(checks) > 0 && len(remaining) >= len(checks) && sameChecks(remaining[:len(checks)], checks)
+		if !selected {
+			if c.Protected || len(suite.MatchPaths) == 0 {
+				return false, nil
+			}
+			continue
+		}
+		if !domain.TestPlatformAllowed(suite, runtime.GOOS) {
+			return false, domain.Fail("test_platform", "original required merge suite unavailable on this center platform")
+		}
+		remaining = remaining[len(checks):]
+		outputs = append(outputs, suite.OutputPaths...)
+	}
+	outputs = append(outputs, domain.CheckOutputs(c.CheckPlan.Checks)...)
+	return len(remaining) == 0 && sameStrings(outputs, c.CheckPlan.OutputPaths), nil
 }
 
 func resetCandidateChecks(c *domain.Candidate, plan domain.CheckPlan) {

@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -36,6 +37,18 @@ func TestPythonBytecodeParameterCorrectionReverifiesSameCandidate(t *testing.T) 
 			return e
 		}
 		p.Checks = []domain.Check{{Name: "python business", Command: python, Args: []string{"-I", "-c", code}, TimeoutSeconds: 30}}
+		otherOS := "windows"
+		if runtime.GOOS == "windows" {
+			otherOS = "linux"
+		}
+		for _, suite := range []domain.TestSuite{
+			{ID: "applicable", Stage: "merge", Enabled: true, MatchPaths: []string{"src/**"}, Platforms: []string{runtime.GOOS}, Checks: []domain.Check{{Name: "fixture", Command: python, Args: []string{"-B", "-c", "print('applicable suite')"}, TimeoutSeconds: 30}}},
+			{ID: "unrelated-platform", Stage: "merge", Enabled: true, MatchPaths: []string{"unrelated/**"}, Platforms: []string{otherOS}, Checks: []domain.Check{{Name: "fixture", Command: python, Args: []string{"-B", "-c", "print('unrelated suite')"}, TimeoutSeconds: 30}}},
+		} {
+			if e = tx.Put("test_suite", suite.ID, suite); e != nil {
+				return e
+			}
+		}
 		return tx.Put("project", p.ID, p)
 	}); err != nil {
 		t.Fatal(err)
@@ -44,7 +57,7 @@ func TestPythonBytecodeParameterCorrectionReverifiesSameCandidate(t *testing.T) 
 	f.implement(t, "src/feature.py")
 	before := f.snapshot(t)
 	original, task := before.Candidates[0], before.Tasks[0]
-	if original.State != "rejected" || task.HoldReason != "check_configuration" || original.CheckPlan == nil || len(original.Checks) != 1 ||
+	if original.State != "rejected" || task.HoldReason != "check_configuration" || original.CheckPlan == nil || len(original.Checks) != 2 ||
 		!original.Checks[0].Passed || original.Checks[0].ExitCode != 0 || !strings.Contains(original.Checks[0].Output, "business checks passed") {
 		t.Fatal("successful business command did not preserve its separate configuration failure", original, task)
 	}
@@ -87,6 +100,33 @@ func TestPythonBytecodeParameterCorrectionReverifiesSameCandidate(t *testing.T) 
 		t.Fatal(err)
 	}
 	corrected := f.snapshot(t)
+	if err = f.s.DB.View(ctx, func(tx *store.Tx) error {
+		actualProject, e := getProject(tx)
+		if e != nil {
+			return e
+		}
+		if _, fixed, e := fixedParameterCheckPlan(tx, original, actualProject); e != nil || !fixed {
+			t.Fatal("contiguous narrow correction did not prove the fixed plan", fixed, e)
+		}
+		// An additional suite-policy version has no matching narrow revision.
+		actualProject.TestPolicyVersion++
+		if _, fixed, e := fixedParameterCheckPlan(tx, original, actualProject); e != nil || fixed {
+			t.Fatal("unrelated suite update reused stale suite selection", fixed, e)
+		}
+		// Rebuilding with unknown paths would erroneously select the unrelated
+		// OS-specific suite and stop progress; the fixed plan avoids this only
+		// with an exact narrow-policy history.
+		suites, e := store.List[domain.TestSuite](tx, "test_suite")
+		if e != nil {
+			return e
+		}
+		if _, e = mergeCheckPlan(actualProject, suites, nil, false); e == nil {
+			t.Fatal("fixture did not reproduce conservative unrelated-platform rejection")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if !reflect.DeepEqual(corrected.Initialization, before.Initialization) || !reflect.DeepEqual(corrected.Candidates[0], original) {
 		t.Fatal("parameter correction rewrote approved baseline or original rejection")
 	}
@@ -94,6 +134,10 @@ func TestPythonBytecodeParameterCorrectionReverifiesSameCandidate(t *testing.T) 
 	task = itDecode[domain.Task](t, raw, err)
 	after := f.snapshot(t)
 	c := after.Candidates[0]
+	if len(c.CheckPlan.Checks) != 2 || c.CheckPlan.Checks[1].Name != "applicable/fixture" ||
+		!sameChecks(c.CheckPlan.Checks[1:], original.CheckPlan.Checks[1:]) || !sameStrings(c.CheckPlan.OutputPaths, original.CheckPlan.OutputPaths) {
+		t.Fatal("reverify widened or dropped the original fixed suite selection", c.CheckPlan)
+	}
 	if c.ID != original.ID || c.Commit != original.Commit || c.Head != original.Head || c.Main != original.Main || c.SourceRunID != original.SourceRunID ||
 		c.State != "prechecking" || c.CheckPlan.Digest == original.CheckPlan.Digest || task.HoldReason != "" || task.Repairs != 0 || task.Retries != 0 || len(after.Runs) != len(before.Runs) {
 		t.Fatal("reverify did not preserve exact candidate/source/counters", c, task)
@@ -171,6 +215,20 @@ func TestPythonBytecodeCorrectionRejectsOtherPolicyChanges(t *testing.T) {
 	valid.Args = []string{"-B", "-m", "unittest"}
 	if !pythonBytecodeCorrection(base, valid) {
 		t.Fatal("Windows Python path or -B not accepted")
+	}
+	for _, selector := range []string{"-3.12", "-3.12-64", "-V:3.12", "-V:PythonCore/3.12"} {
+		old := base
+		old.Command = "py.exe"
+		old.Args = []string{selector, "-m", "unittest"}
+		next := old
+		next.Args = []string{selector, "-B", "-m", "unittest"}
+		if !pythonBytecodeCorrection(old, next) {
+			t.Fatal("known launcher selector was not preserved", selector)
+		}
+		next.Args = []string{"-B", selector, "-m", "unittest"}
+		if pythonBytecodeCorrection(old, next) {
+			t.Fatal("interpreter selection was moved", selector)
+		}
 	}
 	for _, bad := range []domain.Check{
 		{Name: base.Name, Command: base.Command, Args: []string{"-B", "-c", "pass"}, TimeoutSeconds: base.TimeoutSeconds, RequiredPaths: base.RequiredPaths},

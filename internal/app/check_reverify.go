@@ -81,15 +81,21 @@ func (s *Service) retryCandidateChecks(tx *store.Tx, a Actor, t *domain.Task) er
 		!checkConfigurationFailure(latest.FailureKind) {
 		return domain.Fail("conflict", "latest stopped validation must match original check configuration rejection")
 	}
-	// Without network/Git I/O in the transaction, conservatively choose all
-	// enabled merge suites. This can add checks, never skip an applicable one.
-	suites, err := store.List[domain.TestSuite](tx, "test_suite")
+	plan, fixed, err := fixedParameterCheckPlan(tx, c, p)
 	if err != nil {
 		return err
 	}
-	plan, err := mergeCheckPlan(p, suites, nil, c.Protected)
-	if err != nil {
-		return err
+	if !fixed {
+		// Other suite-policy changes require conservative reselection.
+		// Without Git I/O in the transaction, select all enabled merge suites.
+		suites, err := store.List[domain.TestSuite](tx, "test_suite")
+		if err != nil {
+			return err
+		}
+		plan, err = mergeCheckPlan(p, suites, nil, c.Protected)
+		if err != nil {
+			return err
+		}
 	}
 	if plan.Digest == c.CheckPlan.Digest {
 		return domain.Fail("conflict", "check plan did not change")

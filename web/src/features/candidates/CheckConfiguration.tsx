@@ -18,7 +18,10 @@ export function pythonNoBytecode(checks: readonly Check[]): Check[] {
     const launcher = command === 'py' || command === 'py.exe';
     if ((!launcher && !/^python(?:[0-9]+(?:\.[0-9]+)?)?(?:\.exe)?$/.test(command)) ||
         !args.length || args.includes('-B')) return check;
-    const position = launcher && /^-[23](?:\.[0-9]+)?$/.test(args[0]) ? 1 : 0;
+    const selector = /^-(?:[23](?:\.[0-9]+)?(?:-(?:32|64))?|V:[A-Za-z0-9._/-]+)$/;
+    const position = launcher && selector.test(args[0]) ? 1 : 0;
+    if (args.length <= position || (launcher && !position && (/^(?:-V:|-2|-3)/.test(args[0])
+      || ['-0', '-0p', '--list', '--list-paths', '-V', 'install', 'uninstall', 'list', 'help'].includes(args[0])))) return check;
     return { ...check, args: [...args.slice(0, position), '-B', ...args.slice(position)] };
   });
 }
@@ -81,7 +84,7 @@ export function CheckConfiguration({ candidate, snapshot, client, refresh }: {
     {run && <><p className="preserve-lines">{run.detail}</p><a href={`#runs?id=${encodeURIComponent(run.id)}`}>查看原失败检查运行</a></>}
     <p>即使检查命令以 exit 0 结束，也必须满足固定源码与生成文件声明。原候选 <code>{candidate.commit}</code> 保留，不应将生成缓存当作代码修复或扩大任务范围。</p>
     {pythonOutput && <p>Python 缓存可使用 <code>python -B</code>（参数放在脚本或 <code>-m</code> 前）避免普通导入生成字节码。也可按实际情况显式声明精确的生成目录；不得全局忽略文件或已跟踪源码变化。</p>}
-    {supported && current && pythonOutput && changes.length > 0 && !newerPolicy && <>
+    {supported && current && pythonOutput && changes.length > 0 && <>
       <p>以下是仅改变解释器参数的项目级修订。请先暂停项目并确认所有执行已停止。</p>
       {changes.map(({ before, after }) => <div key={before.name}><strong>{before.name}</strong>
         <p>原命令：<code>{before.command} {JSON.stringify(before.args)}</code></p>

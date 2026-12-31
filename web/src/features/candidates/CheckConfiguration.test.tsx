@@ -36,6 +36,14 @@ describe('fixed candidate check configuration recovery', () => {
     expect(pythonNoBytecode(pythonNoBytecode(checks))).toEqual(pythonNoBytecode(checks));
     const py = { ...checks[0], command: 'C:\\Python\\py.exe', args: ['-3.12', '-m', 'unittest'] };
     expect(pythonNoBytecode([py])).toEqual([{ ...py, args: ['-3.12', '-B', '-m', 'unittest'] }]);
+    for (const selector of ['-3.12-64', '-V:3.12', '-V:PythonCore/3.12']) {
+      const selected = { ...py, args: [selector, '-m', 'unittest'] };
+      expect(pythonNoBytecode([selected])).toEqual([{ ...selected, args: [selector, '-B', '-m', 'unittest'] }]);
+    }
+    for (const selector of ['-V:invalid?selector', '-3.12-unknown', '--list', 'install']) {
+      const selected = { ...py, args: [selector] };
+      expect(pythonNoBytecode([selected])).toEqual([selected]);
+    }
   });
   it('distinguishes exit 0 from the output block and explicitly saves only parameter revision', async () => {
     const props = fixture();
@@ -51,13 +59,18 @@ describe('fixed candidate check configuration recovery', () => {
       { expected_version: project.version, checks: pythonNoBytecode(project.checks!), protected_paths: project.protected_paths }));
   });
   it('retries only the original fixed candidate after newer policy and resume', async () => {
-    const props = fixture({ project: { ...project, paused: false, test_policy_version: 4 } });
+    const props = fixture({ project: { ...project, paused: false, test_policy_version: 4, checks: pythonNoBytecode(project.checks!) } });
     const write = vi.spyOn(props.client, 'write').mockResolvedValue({ ...task, hold_reason: '' });
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<CheckConfiguration {...props} />);
     fireEvent.click(screen.getByRole('button', { name: '重新验证原固定候选' }));
     await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks/task-1/retry-checks', { expected_version: task.version }));
     expect(screen.queryByRole('button', { name: '确认 Python -B 参数修订' })).toBeNull();
+  });
+  it('still allows the narrow correction after an unrelated newer suite policy version', () => {
+    const props = fixture({ project: { ...project, test_policy_version: 4 } });
+    render(<CheckConfiguration {...props} />);
+    expect((screen.getByRole('button', { name: '确认 Python -B 参数修订' }) as HTMLButtonElement).disabled).toBe(false);
   });
   it.each([{ runs: [] }, { runs: [{ ...run, quiescent: false }] }, { runs: [{ ...run, generation: 99 }] }, { runs: [{ ...run, check_plan_digest: 'wrong' }] }, { runs: [{ ...run, finished_at: undefined }] }])('does not allow reverify without exact stopped current Run', ({ runs }) => {
     const props = fixture({ runs: runs as Run[], project: { ...project, paused: false, test_policy_version: 4 } });
