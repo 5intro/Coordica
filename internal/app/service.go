@@ -356,6 +356,11 @@ func (s *Service) CreateTask(ctx context.Context, a Actor, key string, t domain.
 		if err := validTaskRouting(tx, p, t); err != nil {
 			return nil, err
 		}
+		// An explicit Runner merge is valid only on the development host.
+		// Pin a share-derived host now so a pre-claim handoff moves both roles.
+		if t.MergeNodeID != "" && t.MergeNodeID != "center" {
+			t.DevelopmentNodeID = t.MergeNodeID
+		}
 		clean := domain.Task{DevelopmentNodeID: t.DevelopmentNodeID, ReviewNodeID: t.ReviewNodeID, MergeNodeID: t.MergeNodeID, WorkShareID: t.WorkShareID, ParentTaskID: t.ParentTaskID, CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
 		var bindingErr error
 		clean.RequirementRevisions, bindingErr = requirementBindings(tx, clean.RequirementIDs)
@@ -405,6 +410,11 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 		case "pause":
 			if domain.TaskFinished(t) {
 				return nil, domain.Fail("conflict", "任务已结束")
+			}
+			// These holds already prohibit dispatch. Replacing one with a
+			// generic pause would bypass its decision or fresh proof on resume.
+			if t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" || t.HoldReason == "execution_preflight_failed" {
+				return nil, domain.Fail("conflict", "任务已等待范围决定或执行预检，不能改为普通暂停")
 			}
 			t.HoldReason = "paused"
 			if err := requestStop(tx, t.ID); err != nil {

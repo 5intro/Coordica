@@ -188,9 +188,11 @@ func inheritWorkShare(tx *store.Tx, t *domain.Task) error {
 		}
 		if t.WorkShareID == "" {
 			t.WorkShareID = parent.WorkShareID
-			if t.DevelopmentNodeID == "" {
-				t.DevelopmentNodeID = parent.DevelopmentNodeID
-			}
+		}
+		// The task form echoes the parent's share. This does not override
+		// an explicit development host selected for that parent.
+		if t.WorkShareID == parent.WorkShareID && t.DevelopmentNodeID == "" {
+			t.DevelopmentNodeID = parent.DevelopmentNodeID
 		}
 	}
 	if t.WorkShareID != "" {
@@ -212,6 +214,9 @@ func shareClaimEligible(tx *store.Tx, t domain.Task, n domain.Node) (bool, error
 	}
 	if t.State != "ready" || t.CodexPilotNodeID != "" || t.Verification != nil {
 		return true, nil
+	}
+	if t.MergeNodeID != "" && t.MergeNodeID != "center" && t.MergeNodeID != n.ID {
+		return false, nil
 	}
 	if t.DevelopmentNodeID != "" {
 		return n.ID == t.DevelopmentNodeID && !n.Revoked, nil
