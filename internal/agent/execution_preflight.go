@@ -60,6 +60,17 @@ func ExecutionFailureCode(err error) string {
 		return ""
 	}
 }
+
+// ExecutionFailureDetail is a fixed, shareable description of a classified
+// local execution failure. Never publish underlying command/proxy output.
+func ExecutionFailureDetail(err error, stopped bool) string {
+	code := ExecutionFailureCode(err)
+	if code == "" {
+		return ""
+	}
+	return code + ": " + preflightFailure(code, stopped).Detail
+}
+
 func Preflight(ctx context.Context, req Request) ExecutionPreflight {
 	return DefaultRegistry().Preflight(ctx, req)
 }

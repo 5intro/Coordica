@@ -46,6 +46,9 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 				// Local evidence remains in the original run directory; avoid
 				// exporting raw paths/command/proxy output for these failures.
 				completion.Detail = completion.ExecutionFailureCode
+				if localFailure := agent.ExecutionFailureDetail(err, completion.Quiescent); localFailure != "" {
+					completion.Detail += ": " + localFailure
+				}
 				outputText = ""
 			}
 			if strings.TrimSpace(outputText) != "" {
