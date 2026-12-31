@@ -184,7 +184,7 @@ func TestRecoveryDoesNotInventQuiescence(t *testing.T) {
 			json.NewDecoder(req.Body).Decode(&input)
 			quiet = input.Quiescent
 		}
-		respond(w, domain.Run{ID: "run_test", Generation: 7, State: "lost"})
+		respond(w, domain.Run{ID: "run_test", NodeID: "node_test", Generation: 7, State: "lost"})
 	}))
 	defer server.Close()
 	r := testRunner(t, server)
@@ -340,7 +340,7 @@ func TestPresenceContinuesWhenUncertainRecoveryFillsCapacity(t *testing.T) {
 					t.Error("uncertain recovery must retain its capacity fence")
 					respond(w, nil)
 				case "/api/v1/runs/run_test", "/api/v1/runs/run_test/complete":
-					respond(w, domain.Run{ID: "run_test", Generation: 7, State: "lost"})
+					respond(w, domain.Run{ID: "run_test", NodeID: "node_test", Generation: 7, State: "lost"})
 				default:
 					t.Error("unexpected operation", req.URL.Path)
 				}

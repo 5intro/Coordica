@@ -69,7 +69,7 @@ func allowed(r *http.Request) bool {
 			return !extra || action == "context" || action == "input.bundle"
 		}
 		switch action {
-		case "heartbeat", "complete", "artifacts", "block", "request_scope":
+		case "heartbeat", "complete", "artifacts", "block", "request_scope", "scope-preservation":
 			return true
 		}
 		return false
@@ -77,7 +77,9 @@ func allowed(r *http.Request) bool {
 	switch u.Path {
 	case "/api/v1/runner/state":
 		return r.Method == http.MethodGet
-	case "/api/v1/runner/register", "/api/v1/runner/claim", "/api/v1/runner/presence", "/api/v1/runner/requirements":
+	case "/api/v1/runner/node-delivery/next", "/api/v1/runner/node-delivery/authorize", "/api/v1/runner/node-delivery/receipt", "/api/v1/runner/node-delivery/input":
+		return r.Method == http.MethodPost
+	case "/api/v1/runner/register", "/api/v1/runner/claim", "/api/v1/runner/claim-retire", "/api/v1/runner/presence", "/api/v1/runner/requirements":
 		return r.Method == http.MethodPost
 	}
 	return false

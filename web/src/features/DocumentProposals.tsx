@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import type { DocumentProposal, DocumentProposals as ProposalList } from '../api.generated';
+import type { DocumentProposal, DocumentProposals as ProposalList, Node } from '../api.generated';
 import { isWriteReceiptUnconfirmed, messageOf, type ApiClient } from '../api/client';
 import { decideDocumentProposal, readDocumentProposals, type ProposalAction } from '../api/documentProposals';
 import { Feedback, time } from '../components/ui';
+import { DocumentShareControl } from './DocumentShareControl';
 import { DocumentGeneration, generationContext, type GenerationSnapshot } from './DocumentGeneration';
 
-type Props = { client: ApiClient; snapshot: GenerationSnapshot; projectID: string; baselineVersion: number; baselineDigest: string; stale: boolean };
+type Props = { nodes?: readonly Node[]; client: ApiClient; snapshot: GenerationSnapshot; projectID: string; baselineVersion: number; baselineDigest: string; stale: boolean };
 type View = { client: ApiClient; data?: ProposalList; busy?: boolean; error?: string };
 
-export function DocumentProposals({ client, snapshot, projectID, baselineVersion, baselineDigest, stale }: Props) {
+export function DocumentProposals({ client, snapshot, projectID, baselineVersion, baselineDigest, stale, nodes = [] }: Props) {
   const [view, setView] = useState<View>();
   const [reload, setReload] = useState(0);
   const active = useRef<AbortController>(null);
@@ -61,7 +62,7 @@ export function DocumentProposals({ client, snapshot, projectID, baselineVersion
     }
   }
 
-  if (!data?.proposals?.length && !error && !(data && generation)) return null;
+  if (!data?.proposals?.length && !error && !(data && generation) && !nodes.length) return null;
   return <section className="panel document-proposals" aria-labelledby="document-proposals-heading">
     <div className="actions">
       <h2 id="document-proposals-heading">文档补充提案</h2>
@@ -69,15 +70,20 @@ export function DocumentProposals({ client, snapshot, projectID, baselineVersion
     </div>
     <Feedback error={error} />
     {stale && <p role="status">中心连接异常，仅展示上次取得的记录。</p>}
+    {data && nodes.length > 0 && <DocumentShareControl client={client}
+      proposal={{id:'baseline',project_id:projectID,digest:baselineDigest,decision:{action:'accept',document_version:baselineVersion,actor_id:'',decided_at:''}}}
+      shares={data.shares ?? []} nodes={nodes} stale={readOnly} refresh={() => setReload(value => value + 1)} />}
     {data && generation && <DocumentGeneration key={generation.key} client={client} context={generation} data={data} readOnly={readOnly} />}
     {!!data?.proposals?.length && <p className="muted">采纳仅追加文档补充，不改变已确认的执行基线或任务授权。</p>}
     {data?.proposals?.map(p => <ProposalRow key={p.id + ':' + p.digest} proposal={p} readOnly={readOnly} current={eligible(p)}
-      decide={action => void decide(p, action)} />)}
+      decide={action => void decide(p, action)}
+      shareControl={p.state === 'accepted' ? <DocumentShareControl client={client} proposal={p} shares={data?.shares ?? []}
+        nodes={nodes} stale={readOnly} refresh={() => setReload(value => value + 1)} /> : undefined} />)}
   </section>;
 }
 
-function ProposalRow({ proposal: p, readOnly, current, decide }: {
-  proposal: DocumentProposal; readOnly: boolean; current: boolean; decide: (action: ProposalAction) => void;
+function ProposalRow({ proposal: p, readOnly, current, decide, shareControl }: {
+  proposal: DocumentProposal; readOnly: boolean; current: boolean; decide: (action: ProposalAction) => void; shareControl?: React.ReactNode;
 }) {
   const label = p.state === 'accepted' ? `已采纳 · 补充 v${p.decision?.document_version}`
     : p.state === 'returned' ? '已退回' : current ? '待审阅' : '当前不可采纳';
@@ -106,6 +112,7 @@ function ProposalRow({ proposal: p, readOnly, current, decide }: {
         <dt>Leader 记录</dt><dd><code>{p.leader_run_id}</code> · 代次 {p.leader_generation} · 重试序号 {p.leader_attempt}</dd>
       </dl>
     </details>
+    {shareControl}
     {p.state === 'pending' && <>
       {!current && <p className="muted">请核对来源与版本，或退回这份提案。</p>}
       <div className="actions">

@@ -71,16 +71,20 @@ class ReleaseTests(unittest.TestCase):
                                         'fixtures', '真实存活 PID', 'macOS Go race 套件'):
                     self.assertNotIn(internal_status, text)
 
-    def test_start_here_rendering_preserves_exact_prior_guide(self):
+    def test_start_here_rendering_matches_reviewed_guide(self):
         expected = {
             'darwin-arm64': '29073f513929e58d18ce7f53bf732bb782bcd827986f30b28648c2b7c2d7021d',
-            'windows-amd64': 'c52a3d5ed74f1d49f316ca0e89bc9cde5df8f362e0b6e5f2e3f04891578da7e0',
+            # Windows guide intentionally uses the actual executable's setup-generated overlay.
+            'windows-amd64': '62c43fa1c011815baf7381c4ba8418df8e0cca196e14182a2fbc024b116507c4',
             'linux-amd64': '2333226fa56f258ff170b3dc2f0f99864ce4361b7ce6e5df999555ee586144aa',
         }
         for platform, _, binary, _ in release.PLATFORMS:
             with self.subTest(platform=platform):
                 text = release.start_here('0.2.5-dev', platform, binary)
                 self.assertEqual(hashlib.sha256(text).hexdigest(), expected[platform])
+                if platform == 'windows-amd64':
+                    self.assertIn(b'setup --client dsh --apply', text)
+                    self.assertNotIn(rb'dsh web --patch C:\Coordica\coordica.cordis.yml', text)
 
     def test_hosted_setup_and_budget_recovery_documented(self):
         readme = (release.ROOT / 'README.md').read_text(encoding='utf-8')
@@ -145,6 +149,7 @@ class ReleaseTests(unittest.TestCase):
             'internal/process/README.md', 'examples/dsh/coordica.cordis.yml',
             'examples/tools/custom-acp.json', 'examples/acceptance/README.md',
             'examples/acceptance/P1-2026-12-31.md', 'examples/acceptance/UPDATE-CHANNEL.md',
+            'examples/acceptance/NODE-DELIVERY.md', 'examples/acceptance/WINDOWS-TEAM-UPDATE.md',
             'examples/acceptance/.gitignore', 'examples/acceptance/src/greeting.mjs',
             'examples/acceptance/test/greeting.test.mjs',
             'examples/acceptance/tools/verify-acceptance.mjs',

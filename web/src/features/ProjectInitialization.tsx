@@ -2,6 +2,7 @@ import type { Snapshot } from '../api.generated';
 import { ApiClient } from '../api/client';
 import { Feedback, SectionTitle } from '../components/ui';
 import { useAction } from '../hooks/useAction';
+import { AgreementRevision } from './initialization/AgreementRevision';
 import { BaselineView, InitializationConfirmation } from './initialization/BaselineView';
 import { InitializationInterview } from './initialization/InitializationInterview';
 import { InitializationOperations } from './initialization/InitializationOperations';
@@ -41,6 +42,7 @@ function ProjectPreparation({ snapshot, client, refresh, snapshotStale = false }
           {current && (
             <>
               <BaselineView current={current} />
+              <AgreementRevision current={current} project={project} client={client} action={action} stale={snapshotStale} />
               {canReview && <InitializationInterview projectID={answerScope} current={current} client={client} action={action} />}
               <PreparationEvidence current={current} />
             </>

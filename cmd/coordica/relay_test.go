@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -45,22 +46,27 @@ func TestRelayCLIRejectsAmbiguousOrIncompleteRouteBeforeBootstrap(t *testing.T) 
 	}
 }
 
-func relayProcess(t *testing.T, serve func(context.Context) error) {
+func relayProcess(t *testing.T, serve func(context.Context) error) func() {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- serve(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Error(err)
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Error(err)
+				}
+			case <-time.After(12 * time.Second):
+				t.Error("relay test process failed to stop")
 			}
-		case <-time.After(12 * time.Second):
-			t.Error("relay test process failed to stop")
-		}
-	})
+		})
+	}
+	t.Cleanup(stop)
+	return stop
 }
 
 func waitLocalJSON(t *testing.T, addr, path string, out any) {
@@ -122,7 +128,7 @@ func relayPairAndReopen(t *testing.T, automatic bool) {
 		origin = "https://center.invalid"
 		args = append(args, "--runner-url", origin, "--tls-cert", filepath.Join(root, "inner", "center.crt"), "--tls-key", filepath.Join(root, "inner", "center.key"))
 	}
-	relayProcess(t, func(ctx context.Context) error { return serve(ctx, args) })
+	stopCenter := relayProcess(t, func(ctx context.Context) error { return serve(ctx, args) })
 	var local domain.LocalInfo
 	waitLocalJSON(t, console, "/api/v1/local/info", &local)
 	raw, err := os.ReadFile(filepath.Join(data, "owner.token"))
@@ -150,10 +156,37 @@ func relayPairAndReopen(t *testing.T, automatic bool) {
 	}
 	invite := relayInvitation{Version: version, Transport: "relay", CenterURL: origin, CertificatePEM: info.CertificatePEM,
 		CertificateSHA: info.CertificateSHA256, Code: receipt.Code, ExpiresAt: receipt.ExpiresAt, Name: "Relay test"}
-	runRelayPairing(t, root, invite, automatic)
+	cfg, viewer, stopRunner := runRelayPairing(t, root, invite, automatic)
+	// Runner may remain up, or be manually started before the Center.
+	// Reuse the registration and certificate without another invitation.
+	stopCenter()
+	if automatic {
+		stopRunner()
+		relayProcess(t, func(ctx context.Context) error {
+			return runRunner(ctx, []string{"--data", filepath.Join(root, "node"), "--console-listen", viewer})
+		})
+		waitLocalJSON(t, viewer, "/api/v1/local/info", &local)
+	}
+	if _, err := owner.Do(t.Context(), "GET", "/api/v1/system/connection", "", nil); err == nil {
+		t.Fatal("stopped Center unexpectedly available")
+	}
+	// Restore the initial directory: explicit certificate paths are absolute,
+	// but the original command's relay registration and data stay unchanged.
+	t.Chdir(root)
+	relayProcess(t, func(ctx context.Context) error { return serve(ctx, args) })
+	var reconnect domain.NodeSnapshot
+	waitLocalJSON(t, viewer, "/api/v1/local/state", &reconnect)
+	if reconnect.Node.ID != cfg.NodeID {
+		t.Fatal("reopened Center changed node registration")
+	}
+	meta, err = owner.Do(t.Context(), "GET", "/api/v1/system/connection", "", nil)
+	var restored domain.ConnectionInfo
+	if err != nil || json.Unmarshal(meta, &restored) != nil || restored.CertificateSHA256 != info.CertificateSHA256 {
+		t.Fatal("reopened Center changed certificate identity", err)
+	}
 }
 
-func runRelayPairing(t *testing.T, root string, invite relayInvitation, automatic bool) {
+func runRelayPairing(t *testing.T, root string, invite relayInvitation, automatic bool) (runner.Config, string, func()) {
 	t.Helper()
 	dir := filepath.Join(root, "node")
 	args := []string{"pair", "--relay-config", filepath.Join("relay", "runner.json"), "--data", dir}
@@ -211,7 +244,7 @@ func runRelayPairing(t *testing.T, root string, invite relayInvitation, automati
 		t.Fatal("unexpected pairing material in the registration")
 	}
 	viewer := freeAddress(t)
-	relayProcess(t, func(ctx context.Context) error {
+	stopRunner := relayProcess(t, func(ctx context.Context) error {
 		return runRunner(ctx, []string{"--data", dir, "--console-listen", viewer})
 	})
 	var local domain.LocalInfo
@@ -236,6 +269,11 @@ func runRelayPairing(t *testing.T, root string, invite relayInvitation, automati
 	if _, err := runner.New(cfg); err == nil {
 		t.Fatal("Runner ignored missing relay configuration")
 	}
+	cfg, err = runner.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg, viewer, stopRunner
 }
 
 func checkRelayInvitation(t *testing.T, args []string, invite relayInvitation) {

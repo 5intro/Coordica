@@ -42,7 +42,7 @@ describe('local Runner workbench', () => {
     expect(screen.queryByRole('navigation', { name: '本机工作台页面' })).toBeNull();
     ready(nodeSnapshot);
     await screen.findByRole('navigation', { name: '本机工作台页面' });
-    openPage('提交需求');
+    openPage('向 Leader 提要求');
     expect(screen.getByLabelText('需求标题')).toBeTruthy();
   });
 
@@ -54,18 +54,18 @@ describe('local Runner workbench', () => {
     expect(container.querySelector('.workspace-topbar .wordmark')).toBeTruthy();
     expect(container.querySelector('.glass-dock')).toBeTruthy();
     expect(dock().getAllByRole('button').map(button => button.getAttribute('aria-label')))
-      .toEqual(['本机活动', '提交需求', '执行记录', '工具与诊断']);
-    expect(dock().getByRole('button', { name: '本机活动' }).getAttribute('aria-current')).toBe('page');
+      .toEqual(['总览', '需求池', '任务池', '审查池', '阻断池', 'Agent 管理', '文档', '向 Leader 提要求', '测试中心', '设置']);
+    expect(dock().getByRole('button', { name: '总览' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByText('已领取 · 执行待核对', { selector: '.status' })).toBeTruthy();
     expect(screen.queryByText(/正在执行|实现中/)).toBeNull();
     const technical = screen.getByText(localRun.id).closest('details')!;
     expect(technical.open).toBe(false);
     fireEvent.click(technical.querySelector('summary')!);
     expect(technical.open).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '提交需求' }));
-    expect(dock().getByRole('button', { name: '提交需求' }).getAttribute('aria-current')).toBe('page');
+    fireEvent.click(screen.getByRole('button', { name: '向 Leader 提要求' }));
+    expect(dock().getByRole('button', { name: '向 Leader 提要求' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByLabelText('需求标题')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /本机活动/ }));
+    fireEvent.click(screen.getByRole('button', { name: /总览/ }));
     expect(screen.getByText('规范化问候姓名')).toBeTruthy();
   });
 
@@ -84,7 +84,7 @@ describe('local Runner workbench', () => {
     expect(screen.getByText('规范化问候姓名')).toBeTruthy();
     expect(screen.queryByText(/正在执行|中心已连接/)).toBeNull();
     expect(screen.getByText('上次记录 · 状态待核对')).toBeTruthy();
-    openPage('提交需求');
+    openPage('向 Leader 提要求');
     expect((screen.getByRole('button', { name: '提交到中心' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -156,7 +156,7 @@ describe('local Runner workbench', () => {
     expect(visibleText()).toContain('中心离线');
     expect(visibleText()).toContain('上次成功取得的状态');
     expect(container.querySelectorAll('.runner-execution')).toHaveLength(4);
-    openPage('工具与诊断');
+    openPage('Agent 管理');
     const details = container.querySelector<HTMLElement>('.runner-tools')!;
     for (const summary of details.querySelectorAll('summary')) fireEvent.click(summary);
     for (const capability of capabilities) {
@@ -177,22 +177,24 @@ describe('local Runner workbench', () => {
     vi.spyOn(client, 'snapshot').mockResolvedValueOnce({
       ...nodeSnapshot, node: { ...nodeSnapshot.node, capabilities: [] },
     }).mockResolvedValueOnce({
-      ...nodeSnapshot, node: { ...nodeSnapshot.node, capabilities: [{
+      ...nodeSnapshot, node: { ...nodeSnapshot.node, last_seen: new Date().toISOString(), capabilities: [{
         ...nodeSnapshot.node.capabilities![0], available: false, version: '', protocol: '',
         detail: 'probe failed: executable missing',
+        ...{discovery_code: 'entry_not_found'},
       }] },
     });
     render(<RunnerWorkspace client={client} />);
     await screen.findByText('尚未报告 Agent 工具能力。');
-    openPage('工具与诊断');
+    openPage('Agent 管理');
     const details = screen.getByText('尚未报告 Agent 工具能力。').closest('section')!;
     expect(within(details).getByText('尚未报告 Agent 工具能力。')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
-    await screen.findByText('probe failed: executable missing');
+    await screen.findByText(/未找到 DSH CLI 入口/);
+    expect(within(details).queryByText('probe failed: executable missing')).toBeNull();
     expect(within(details).getByText('探测不可用')).toBeTruthy();
     expect(within(details).queryByText('版本未知')).toBeNull();
     expect(within(details).queryByText(/协议未报告/)).toBeNull();
-    openPage('本机活动');
+    openPage('总览');
     expect(screen.getByText('规范化问候姓名')).toBeTruthy();
   });
 
@@ -204,16 +206,16 @@ describe('local Runner workbench', () => {
     await screen.findByText('规范化问候姓名');
     fireEvent.click(screen.getByRole('button', { name: '新需求' }));
     fireEvent.change(screen.getByLabelText('原始需求与成功条件'), { target: { value: '本机草稿' } });
-    openPage('工具与诊断');
-    openPage('执行记录');
+    openPage('Agent 管理');
+    openPage('任务池'); fireEvent.click(screen.getByRole('button', { name: '执行记录' }));
     expect(screen.getByText(localRun.id)).toBeTruthy();
-    openPage('提交需求');
+    openPage('向 Leader 提要求');
     expect(screen.getByDisplayValue('本机草稿')).toBeTruthy();
     expect(read).toHaveBeenCalledTimes(1);
     read.mockResolvedValue({ ...nodeSnapshot, node: { ...nodeSnapshot.node, name: '另一节点', id: 'another' }, tasks: [], runs: [] });
     fireEvent.click(screen.getByRole('button', { name: '刷新 ↻' }));
     await screen.findByRole('heading', { name: '另一节点' });
-    openPage('提交需求');
+    openPage('向 Leader 提要求');
     expect(screen.queryByDisplayValue('本机草稿')).toBeNull();
     expect(send).not.toHaveBeenCalled();
   });
@@ -242,7 +244,7 @@ describe('local Runner workbench', () => {
       .mockResolvedValueOnce({ id: 'req_1', version: 1, title: '新增搜索', body: '按名称搜索', source_node_id: 'node_local', created_at: '2026-12-05T00:00:00Z' });
     render(<RunnerWorkspace client={client} />);
     await screen.findByText('规范化问候姓名');
-    fireEvent.click(screen.getByRole('button', { name: /提交需求/ }));
+    fireEvent.click(screen.getByRole('button', { name: /向 Leader 提要求/ }));
     const title = screen.getByLabelText('需求标题') as HTMLInputElement;
     const body = screen.getByLabelText('原始需求与成功条件') as HTMLTextAreaElement;
     fireEvent.change(title, { target: { value: '新增搜索' } });
@@ -296,7 +298,7 @@ describe('local Runner workbench', () => {
     const latest = within(await screen.findByRole('region', { name: '最新本机提交记录' }));
     await latest.findByText(later.id);
     expect(latest.getByText('已撤回。')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /提交需求/ }));
+    fireEvent.click(screen.getByRole('button', { name: /向 Leader 提要求/ }));
     fireEvent.change(screen.getByLabelText('需求标题'), { target: { value: posted.title } });
     fireEvent.change(screen.getByLabelText('原始需求与成功条件'), { target: { value: posted.body } });
     fireEvent.click(screen.getByRole('button', { name: '提交到中心' }));
@@ -348,7 +350,7 @@ describe('local Runner workbench', () => {
     const submit = vi.spyOn(client, 'submitRequirement').mockResolvedValue(second);
     render(<RunnerWorkspace client={client} />);
     await screen.findByText(second.id);
-    fireEvent.click(screen.getByRole('button', { name: '提交需求' }));
+    fireEvent.click(screen.getByRole('button', { name: '向 Leader 提要求' }));
     fireEvent.change(screen.getByLabelText('需求标题'), { target: { value: second.title } });
     fireEvent.change(screen.getByLabelText('原始需求与成功条件'), { target: { value: second.body } });
     fireEvent.click(screen.getByRole('button', { name: '提交到中心' }));
@@ -386,7 +388,7 @@ describe('local Runner workbench', () => {
     });
     render(<RunnerWorkspace client={client} />);
     await screen.findByText('尚无本机提交记录。');
-    fireEvent.click(screen.getByRole('button', { name: '提交需求' }));
+    fireEvent.click(screen.getByRole('button', { name: '向 Leader 提要求' }));
     const title = screen.getByLabelText('需求标题') as HTMLInputElement;
     fireEvent.change(title, { target: { value: '本机需求' } });
     fireEvent.change(screen.getByLabelText('原始需求与成功条件'), { target: { value: '保留原输入' } });
@@ -415,7 +417,7 @@ describe('local Runner workbench', () => {
     }));
     render(<RunnerWorkspace />);
     await screen.findByText('尚无本机提交记录。');
-    fireEvent.click(screen.getByRole('button', { name: '提交需求' }));
+    fireEvent.click(screen.getByRole('button', { name: '向 Leader 提要求' }));
     const title = screen.getByLabelText('需求标题') as HTMLInputElement;
     const body = screen.getByLabelText('原始需求与成功条件') as HTMLTextAreaElement;
     fireEvent.change(title, { target: { value: original.title } });
@@ -441,4 +443,40 @@ describe('local Runner workbench', () => {
     expect(title.value).toBe('');
     expect(body.value).toBe('');
   });
+});
+
+it('shows scoped pools and associated Leader requirement without Owner operations', async () => {
+  const client = new LocalClient();
+  const snapshot = {...nodeSnapshot, workbench:{
+    reviews:[{id:'cand',task_id: localRun.task_id,commit:'fixed',state:'reviewing'}],
+    documents:[{id:'doc',requirement_id:'req',title:'已确认说明',version:2}],
+    tests:[{id:'cand',task_id:localRun.task_id,commit:'fixed',passed:1,failed:2}]
+  }};
+  vi.spyOn(client, 'snapshot').mockResolvedValue(snapshot);
+  render(<RunnerWorkspace client={client}/>);
+  await screen.findByText('规范化问候姓名');
+  openPage('审查池');
+  expect(screen.getByText('评审结论：尚无记录')).toBeTruthy();
+  openPage('文档');
+  expect(screen.getByText('已确认说明')).toBeTruthy();
+  openPage('测试中心');
+  expect(screen.getByText('1 项通过 · 2 项失败')).toBeTruthy();
+  openPage('向 Leader 提要求');
+  expect(screen.getByLabelText('关联本机任务')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'批准任务'})).toBeNull();
+});
+
+it('shows explicitly shared version only while Center state is current', async () => {
+  const client = new LocalClient();
+  const scoped = {...nodeSnapshot, workbench:{reviews:[],documents:[],tests:[],shared_documents:[{
+    id:'doc_public_version',node_id:nodeSnapshot.node.id,version:1,digest:'f'.repeat(64),title:'共享资料',body:'明确授权正文'
+  }]}};
+  vi.spyOn(client,'snapshot').mockResolvedValueOnce(scoped).mockRejectedValueOnce(new Error('连接断开'));
+  render(<RunnerWorkspace client={client}/>);
+  await screen.findByText('规范化问候姓名');
+  openPage('文档');
+  expect(screen.getByText('明确授权正文')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'刷新 ↻'}));
+  await screen.findByText('无法确认当前共享权限，已隐藏共享正文。');
+  expect(screen.queryByText('明确授权正文')).toBeNull();
 });

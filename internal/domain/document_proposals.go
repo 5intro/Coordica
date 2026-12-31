@@ -36,6 +36,7 @@ type DocumentProposal struct {
 }
 
 type DocumentProposals struct {
+	Shares          []DocumentShare    `json:"shares,omitempty"`
 	ProjectID       string             `json:"project_id"`
 	DocumentVersion int64              `json:"document_version"`
 	Proposals       []DocumentProposal `json:"proposals"`

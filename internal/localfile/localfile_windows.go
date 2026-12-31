@@ -5,6 +5,8 @@ package localfile
 import (
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -16,6 +18,34 @@ var kernel32 = syscall.NewLazyDLL("kernel32.dll")
 // Windows does not support POSIX directory fsync. File replacement uses the
 // write-through MoveFileExW path below; do not try FlushFileBuffers on a folder.
 func syncDirectory(string) error { return nil }
+
+// The raw ACL and move APIs do not get os.Open's extended-length
+// conversion. Only prefix canonical, absolute drive paths. In particular
+// never reinterpret a device path or a Win32-normalized trailing dot/space.
+func win32Path(path string) string {
+	if len(path) < 248 || !filepath.IsAbs(path) || len(filepath.VolumeName(path)) != 2 || filepath.Clean(path) != path || !filepath.IsLocal(path[3:]) {
+		return path
+	}
+	for part := range strings.SplitSeq(path[3:], `\`) {
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			return path
+		}
+	}
+	return `\\?\` + path
+}
+
+// The ACL below is inheritable. A mistaken --data D:\ must not apply it
+// to the entire drive, even when an elevated user could set it.
+func checkPrivateDirectory(path string) error {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if filepath.Dir(absolute) == absolute {
+		return fmt.Errorf("refusing to change the ACL of a volume root: %w", os.ErrPermission)
+	}
+	return nil
+}
 
 // Protect sets the current process user as owner with a protected user-only
 // DACL. Directory ACEs inherit that specific user SID, independent of an
@@ -33,6 +63,9 @@ func Protect(path string) error {
 	sid := user.User.Sid.String()
 	sddl := "D:P(A;;FA;;;" + sid + ")"
 	if info.IsDir() {
+		if err := checkPrivateDirectory(path); err != nil {
+			return err
+		}
 		sddl = "D:P(A;OICI;FA;;;" + sid + ")"
 	}
 	descriptor, err := windows.SecurityDescriptorFromString(sddl)
@@ -43,10 +76,26 @@ func Protect(path string) error {
 	if err != nil {
 		return fmt.Errorf("private security descriptor: %w", err)
 	}
-	// Set owner and DACL together while the existing access still permits
-	// WRITE_OWNER and WRITE_DAC. Do not enable privileges or accept another owner.
-	const security = windows.OWNER_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
-	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, security, user.User.Sid, nil, dacl, nil); err != nil {
+	// A user-owned object can allow WRITE_DAC without WRITE_OWNER (for
+	// example when a non-system volume grants Modify rather than Full Control).
+	// Asking to set the same owner again unnecessarily demands WRITE_OWNER.
+	current, err := windows.GetNamedSecurityInfo(win32Path(path), windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("read private file owner: %w", err)
+	}
+	owner, _, err := current.Owner()
+	if err != nil || owner == nil {
+		return fmt.Errorf("private file owner unavailable: %w", os.ErrPermission)
+	}
+	security := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION)
+	var ownerToSet *windows.SID
+	if !owner.Equals(user.User.Sid) {
+		// Preserve the existing group-owner handling: set both together when
+		// ownership really differs. Never enable privileges or accept a foreign owner.
+		security |= windows.OWNER_SECURITY_INFORMATION
+		ownerToSet = user.User.Sid
+	}
+	if err := windows.SetNamedSecurityInfo(win32Path(path), windows.SE_FILE_OBJECT, security, ownerToSet, nil, dacl, nil); err != nil {
 		return fmt.Errorf("private file owner and ACL: %w", err)
 	}
 	return nil
@@ -55,11 +104,11 @@ func Protect(path string) error {
 // Replace replaces an existing destination without an unlink window and asks
 // Windows to flush the move before returning.
 func Replace(source, dest string) error {
-	from, err := syscall.UTF16PtrFromString(source)
+	from, err := syscall.UTF16PtrFromString(win32Path(source))
 	if err != nil {
 		return err
 	}
-	to, err := syscall.UTF16PtrFromString(dest)
+	to, err := syscall.UTF16PtrFromString(win32Path(dest))
 	if err != nil {
 		return err
 	}
@@ -84,7 +133,7 @@ func CheckPrivate(path string) error {
 	if err != nil {
 		return err
 	}
-	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	sd, err := windows.GetNamedSecurityInfo(win32Path(path), windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return err
 	}

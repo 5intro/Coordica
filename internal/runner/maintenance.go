@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"coordica/internal/domain"
+	"coordica/internal/nodedelivery"
 )
 
 type maintenanceRequest struct {
@@ -62,8 +63,31 @@ func (r *Runner) maintenanceReady() error {
 	return nil
 }
 func (r *Runner) maintenanceReadyExceptClaim() error {
+	if r.dshProbeBlocksAdmission() {
+		return errors.New("Runner has an unresolved DSH discovery receipt")
+	}
+	if r.preflightBlocked() {
+		return errors.New("Runner has an unresolved execution preflight stop receipt")
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if len(r.active) != 0 {
+		return errors.New("Runner still owns an active execution")
+	}
+	pending, err := nodedelivery.PendingReceipts(r.config.DataDir, false)
+	if err != nil {
+		return err
+	}
+	if len(pending) != 0 {
+		return errors.New("Runner has unreconciled node-delivery receipts")
+	}
+	uncertain, err := nodedelivery.UncertainLocalTest(r.config.DataDir)
+	if err != nil {
+		return err
+	}
+	if uncertain {
+		return errors.New("Runner has an unresolved node-delivery local check")
+	}
 	if len(r.active) != 0 {
 		return errors.New("Runner still owns an active execution")
 	}

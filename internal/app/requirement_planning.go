@@ -558,6 +558,22 @@ func (s *Service) applyRequirementPlan(tx *store.Tx, r *domain.PlanningRun, d do
 			return domain.Fail("invalid_plan", "撤销后的新任务必须补偿已集成的直接代码影响")
 		}
 		t := proposalTask(q, settings.DevelopmentTool)
+		// A uniquely related task is the default parent for follow-up work.
+		if len(relatedTasks) == 1 && t.ParentTaskID == "" && q.WorkShareID == "" && q.WorkShareTitle == "" {
+			t.ParentTaskID = relatedTasks[0].ID
+		}
+		if t.ParentTaskID != "" {
+			allowed := false
+			for _, related := range relatedTasks {
+				allowed = allowed || related.ID == t.ParentTaskID
+			}
+			if !allowed {
+				return domain.Fail("scope", "父任务必须属于已关联工作")
+			}
+		}
+		if e = s.proposeWorkShare(tx, &t, q); e != nil {
+			return e
+		}
 		t.ID, t.Version, t.AuthorizationVersion = keys[q.Key], 1, 1
 		t.RequirementChangeID = change.ID
 		t.RequirementRevisions, e = requirementChangeBindings(tx, t.RequirementIDs, change)

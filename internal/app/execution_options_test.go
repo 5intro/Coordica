@@ -216,3 +216,40 @@ func TestMissingCodexDefaultCannotAllocateOrReserve(t *testing.T) {
 		})
 	}
 }
+
+func TestDesiredExecutionPreferencesPersistUntilExactReportedCapability(t *testing.T) {
+	f := newServiceFixture(t)
+	ctx := context.Background()
+	n := f.snapshot(t).Nodes[0]
+	req := domain.NodeConfigureRequest{ExpectedVersion: n.Version, Name: n.Name, Capacity: n.Capacity,
+		SaveUnverifiedPreferences: true, Tools: []domain.ToolScheduling{{Tool: "codex", Enabled: true, Implement: true, Review: true, Model: "future-model", ReasoningEffort: "ultra"}}}
+	raw, err := f.s.ConfigureNode(ctx, f.owner, "desired", n.ID, req)
+	updated := decodeTest[domain.Node](t, raw, err)
+	if !reflect.DeepEqual(updated.Tools, req.Tools) {
+		t.Fatal("desired settings changed")
+	}
+	req.ExpectedVersion = updated.Version
+	req.Tools[0].ReasoningEffort = "invalid\nvalue"
+	if _, err = f.s.ConfigureNode(ctx, f.owner, "invalid-desired", n.ID, req); err == nil {
+		t.Fatal("invalid desired settings saved")
+	}
+	cap := modelCapability()
+	for i, models := range [][]domain.ModelOption{cap.Models, {{ID: "future-model", ReasoningEfforts: []string{"high"}}}} {
+		cap.Models = models
+		before := f.snapshot(t)
+		raw, err = f.s.Claim(ctx, f.node, fmt.Sprintf("no-compatible-%d", i), domain.ClaimRequest{Capabilities: []domain.Capability{cap}}, strings.Repeat("a", 40))
+		if got := decodeTest[*domain.Assignment](t, raw, err); got != nil {
+			t.Fatal("claim substituted unsupported model or effort")
+		}
+		after := f.snapshot(t)
+		if len(after.Runs) != len(before.Runs) || after.Project.ReservedSeconds != before.Project.ReservedSeconds {
+			t.Fatal("unverified preference reserved work")
+		}
+	}
+	cap.Models = []domain.ModelOption{{ID: "future-model", ReasoningEfforts: []string{"ultra"}}}
+	raw, err = f.s.Claim(ctx, f.node, "exact-compatible", domain.ClaimRequest{Capabilities: []domain.Capability{cap}}, strings.Repeat("a", 40))
+	assignment := decodeTest[*domain.Assignment](t, raw, err)
+	if assignment == nil || assignment.Run.Model != "future-model" || assignment.Run.ReasoningEffort != "ultra" {
+		t.Fatalf("wrong exact assignment %+v", assignment)
+	}
+}

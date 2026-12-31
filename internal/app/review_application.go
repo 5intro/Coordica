@@ -49,6 +49,9 @@ func applyCandidateReview(tx *store.Tx, s *Service, t *domain.Task, r domain.Run
 		}
 		return nil
 	}
+	if err := preserveInvalidatedDeliveryWitness(tx, *c); err != nil {
+		return err
+	}
 	c.State, c.Detail = "rejected", review.Summary
 	settings, err := automation(tx)
 	if err != nil {

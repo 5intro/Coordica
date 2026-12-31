@@ -113,11 +113,12 @@ func (e *AgentPlanningExecutor) ExecuteSelected(ctx context.Context, selection d
 			Text: "结构化结果已返回，等待中心核对"})
 	}
 	stopped := r.TreeStopped || !processStarted && !errors.Is(err, process.ErrTreeNotStopped)
-	failure, detail := "", planningError(err)
+	failure, detail := agent.ExecutionFailureCode(err), planningError(err)
+	if failure == "" && errors.Is(err, agent.ErrWindowsLeaderSandbox) {
+		failure = "windows_sandbox_unverified"
+	}
 	if localFailure := agent.ExecutionFailureDetail(err, stopped); localFailure != "" {
-		// Keep the old Center failure category and prevent automatic model
-		// retry. Store only the new finite diagnostic, not the raw output.
-		failure, detail = "windows_sandbox_unverified", localFailure
+		detail = localFailure
 	}
 	return app.PlanningOutcome{FailureCode: failure, Output: r.OutputText, SessionID: r.SessionID, TreeStopped: stopped,
 		ElapsedSeconds: int64(time.Since(started)/time.Second) + 1, Error: detail}, err

@@ -1,0 +1,106 @@
+package runner
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"coordica/internal/domain"
+)
+
+func TestPresenceLegacyCenterDoesNotAdmitWork(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var beats, claims atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		var in domain.ClaimRequest
+		if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		if req.URL.Path != "/api/v1/runner/presence" {
+			claims.Add(1)
+			cancel()
+			return
+		}
+		if in.ScopeContinuationVersion != 0 {
+			w.WriteHeader(400)
+			respond(w, domain.Problem{Code: "invalid_input", Message: `无效JSON: json: unknown field "scope_continuation_version"`})
+			return
+		}
+		if in.ExecutionPreflightVersion != 0 || len(in.ExecutionPreflights) > 0 || req.Header.Get("Idempotency-Key") != "" ||
+			len(in.Capabilities) == 0 || in.NodeDeliveryRepository != "" {
+			t.Error("unexpected legacy telemetry")
+		}
+		for _, cap := range in.Capabilities {
+			if cap.Available {
+				t.Error("legacy presence advertised execution")
+			}
+		}
+		if beats.Add(1) == 2 {
+			cancel()
+		}
+		respond(w, nil)
+	}))
+	defer server.Close()
+	r := testRunner(t, server)
+	r.windowsPreflight = true
+	r.config.PollInterval = 10 * time.Millisecond
+	if err := r.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(r.config.DataDir, "claim.json")); !errors.Is(err, os.ErrNotExist) || beats.Load() != 2 || claims.Load() != 0 {
+		t.Fatalf("legacy beats=%d unexpected calls=%d", beats.Load(), claims.Load())
+	}
+}
+
+func TestPresenceLegacyRetryRejectsUnrelatedErrors(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("unexpected downgrade", r.URL.Path)
+	}))
+	defer server.Close()
+	r := testRunner(t, server)
+	for _, err := range []error{
+		&apiError{Status: 403, Problem: domain.Problem{Code: "forbidden"}},
+		&apiError{Status: 400, Problem: domain.Problem{Code: "invalid_input", Message: `无效JSON: json: unknown field "other"`}},
+		context.DeadlineExceeded,
+	} {
+		if !errors.Is(r.legacyPresence(t.Context(), nil, err), err) {
+			t.Fatal("replaced original error")
+		}
+	}
+}
+
+func TestLegacyPresenceRejectsNewDSHMetadataWithoutClaimDowngrade(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/api/v1/runner/presence" {
+			t.Error("unexpected claim downgrade")
+			return
+		}
+		var in domain.ClaimRequest
+		if err := json.NewDecoder(req.Body).Decode(&in); err != nil {
+			t.Error(err)
+		}
+		for _, c := range in.Capabilities {
+			if c.Tool == "dsh" && (c.Available || c.Structured || c.DiscoveryCode != "" || c.ExecutableSource != "") {
+				t.Error("new DSH metadata leaked to legacy presence")
+			}
+		}
+		respond(w, nil)
+	}))
+	defer server.Close()
+	r := testRunner(t, server)
+	for _, field := range []string{"executable_source", "discovery_code"} {
+		failure := &apiError{Status: 400, Problem: domain.Problem{Code: "invalid_input", Message: `无效JSON: json: unknown field "` + field + `"`}}
+		err := r.legacyPresence(t.Context(), []domain.Capability{{Tool: "dsh", Available: true, Structured: true, ExecutableSource: "desktop", DiscoveryCode: "ready"}}, failure)
+		if err == nil || errors.Is(err, failure) {
+			t.Fatal("legacy presence was not recognized as diagnostic only", err)
+		}
+	}
+}

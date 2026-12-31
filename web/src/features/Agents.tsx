@@ -6,11 +6,13 @@ import { ApiClient } from '../api/client';
 import { Empty, SectionTitle, Status, runStatus, roleLabel, platformLabel, duration, time } from '../components/ui';
 import { NodeManagement, RevokeNode } from './NodeManagement';
 import { NodeConfigure } from './NodeConfigure';
+import { RunnerPreflightStatus, preflightStale } from './RunnerPreflightStatus';
+import { DSHDiscovery } from './DSHDiscovery';
 import { AgentSettings } from './AgentSettings';
 import { agentRows, currentWork, matches } from './management';
 import { PoolInspection } from '../components/material/PoolInspection';
 
-export function Agents({ snapshot, client, refresh, navigate }: { snapshot: Snapshot; client: ApiClient; refresh: () => void; navigate: (page: Page, id?: string) => void }) {
+export function Agents({ snapshot, client, refresh, navigate, snapshotStale = false }: { snapshotStale?: boolean; snapshot: Snapshot; client: ApiClient; refresh: () => void; navigate: (page: Page, id?: string) => void }) {
   const [query, setQuery] = useRouteField('agents', 'query', '');
   const [nodeFilter, setNodeFilter] = useRouteField('agents', 'nodeFilter', 'all');
   const [tool, setTool] = useRouteField('agents', 'tool', 'all');
@@ -19,7 +21,7 @@ export function Agents({ snapshot, client, refresh, navigate }: { snapshot: Snap
   const nodes = snapshot.nodes ?? [];
   const rows = agentRows(snapshot);
   const tools = [...new Set(rows.map((row) => row.toolId).filter(Boolean))];
-  const shown = rows.filter(({ node, capability, toolId }) => (nodeFilter === 'all' || node.id === nodeFilter) && (tool === 'all' || toolId === tool) && (availability === 'all' || (availability === 'revoked' ? node.revoked : availability === 'available' ? !node.revoked && capability?.available : !node.revoked && (availability === 'unknown' ? !capability : capability?.available === false))) && matches(query, [node.id, node.name, node.platform, toolId, capability?.protocol, capability?.version, capability?.detail]));
+  const shown = rows.filter(({ node, capability, toolId }) => (nodeFilter === 'all' || node.id === nodeFilter) && (tool === 'all' || toolId === tool) && (availability === 'all' || (availability === 'revoked' ? node.revoked : availability === 'available' ? !node.revoked && capability?.available : !node.revoked && (availability === 'unknown' ? !capability : capability?.available === false))) && matches(query, [node.id, node.name, node.platform, toolId, capability?.protocol, capability?.version, toolId === 'dsh' ? undefined : capability?.detail]));
   const live = (snapshot.runs ?? []).filter(currentWork);
   const orphaned = live.filter((run) => !nodes.some((n) => n.id === run.node_id));
   const selection = shown.find((row) => `${row.node.id}/${row.toolId}` === selected || row.node.id === selected) ?? (selected ? undefined : shown[0]);
@@ -40,8 +42,10 @@ export function Agents({ snapshot, client, refresh, navigate }: { snapshot: Snap
       }) : <span className="muted">暂无活动任务</span>}</td>
     </tr>))}</tbody></table></div> : <Empty title={nodes.length ? '没有匹配 Agent' : '尚无 Agent 节点'}>配对主机后显示实际工具报告。</Empty>}</section>
     {selection && <PoolInspection title={`${selection.toolId || selection.node.name} 配置`}><section className="panel agent-editor"><div className="subheading"><h2>{selection.toolId || '主机配置'}</h2><button className="text-button" onClick={() => setSelected('none')}>取消选择</button></div><p className="muted">{selection.node.name}</p>{selection.toolId && <AgentSettings key={`${selection.node.id}/${selection.toolId}`} node={selection.node} defaults={snapshot.automation} capability={selection.capability} tool={selection.toolId} client={client} refresh={refresh}/>}
+      {selection.toolId === 'dsh' && <DSHDiscovery node={selection.node} capability={selection.capability} stale={preflightStale(selection.node, snapshotStale)}/>}
+      <RunnerPreflightStatus key={selection.node.id} node={selection.node} stale={preflightStale(selection.node, snapshotStale)}/>
       <details><summary>主机设置</summary><p className="muted">排空、禁用或撤销不表示进程已经停止。</p><NodeConfigure node={selection.node} client={client} refresh={refresh}/><RevokeNode node={selection.node} client={client} refresh={refresh}/></details>
-      <details><summary>工具能力与技术详情</summary><p><span>执行认证未提供</span>。版本探测通过不代表执行认证；最后上报时间不代表在线。</p><code>{selection.node.id}</code><p>{selection.capability?.protocol || '协议未报告'} · {selection.capability?.version || '版本未知'}</p>{selection.capability ? <><p>结构化 {selection.capability.structured ? '是' : '否'} · 取消 {selection.capability.cancel ? '是' : '否'} · 评审 {selection.capability.review ? '是' : '否'}</p><p>只读 {selection.capability.read_only ? '是' : '否'} · 恢复 {selection.capability.resume ? '是' : '否'}</p><p>{selection.capability.detail}</p></> : <p>尚无能力报告</p>}</details>
+      <details><summary>工具能力与技术详情</summary><p><span>执行认证未提供</span>。版本探测通过不代表执行认证；最后上报时间不代表在线。</p><code>{selection.node.id}</code><p>{selection.capability?.protocol || '协议未报告'} · {selection.capability?.version || '版本未知'}</p>{selection.capability ? <><p>结构化 {selection.capability.structured ? '是' : '否'} · 取消 {selection.capability.cancel ? '是' : '否'} · 评审 {selection.capability.review ? '是' : '否'}</p><p>只读 {selection.capability.read_only ? '是' : '否'} · 恢复 {selection.capability.resume ? '是' : '否'}</p>{selection.toolId !== 'dsh' && <p>{selection.capability.detail}</p>}</> : <p>尚无能力报告</p>}</details>
     </section></PoolInspection>}{selected && selected !== 'none' && !selection && <PoolInspection title="Agent 不在当前列表"><section className="panel"><Empty title="Agent 不在当前列表">调整筛选，或选择其他 Agent。</Empty></section></PoolInspection>}</div>
     {!!orphaned.length && <section className="panel">
       <h2>{orphaned.every((r) => r.node_id === 'center') ? '中心程序执行' : '其他活动记录'}</h2>

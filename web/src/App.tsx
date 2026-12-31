@@ -56,14 +56,27 @@ export function App() {
   useEffect(() => {
     const controller = new AbortController();
     const client = new LocalClient();
-    setError('');
+    let timer: ReturnType<typeof setTimeout>;
     void client.info(controller.signal).then((next) => { if (!controller.signal.aborted) setInfo(next); })
-      .catch((failure) => { if (!controller.signal.aborted) setError(messageOf(failure)); });
-    return () => controller.abort();
+      .catch((failure) => {
+        if (controller.signal.aborted) return;
+        setError(messageOf(failure));
+        timer = setTimeout(() => setRetry(value => value + 1), 3000);
+      });
+    return () => { controller.abort(); clearTimeout(timer); };
   }, [retry]);
   if (info?.mode === 'runner') return <RunnerWorkspace centerConsoleURL={info.center_console_url} updateSupported={info.update_supported} />;
   if (info?.mode === 'center') return <CenterApp updateSupported={info.update_supported} />;
-  return <main className="local-entry"><span className="wordmark">Coordica<span className="wordmark-dot" /></span><section className="panel"><Feedback error={error} /><Empty title={error ? '尚未连接本机服务' : '正在打开本机工作台'}>{error ? '确认 Coordica 服务已启动，然后重新连接。' : '读取本机页面类型。'}</Empty>{error && <button className="primary" onClick={() => setRetry((value) => value + 1)}>重新连接</button>}</section></main>;
+  return <main className="local-entry">
+    <span className="wordmark">Coordica<span className="wordmark-dot" /></span>
+    <section className="panel">
+      <Feedback error={error} />
+      <Empty title={error ? '尚未连接本机服务' : '正在打开本机工作台'}>
+        {error ? '正在自动重连。请确认本机服务已启动，并打开终端打印的工作台地址。' : '读取本机页面类型。'}
+      </Empty>
+      {error && <button className="primary" onClick={() => setRetry(value => value + 1)}>重新连接</button>}
+    </section>
+  </main>;
 }
 
 function CenterApp({ updateSupported }: { updateSupported?: boolean }) {
@@ -151,7 +164,7 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
                 {visited.has('blocks') && <div hidden={page !== 'blocks'}>
                   <Blocks snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} />
                 </div>}
-                {page === 'agents' && <Agents snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} />}
+                {page === 'agents' && <Agents snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} navigate={navigate} />}
                 {page === 'runs' && <Runs snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
                 {visited.has('candidates') && <div hidden={page !== 'candidates'}><Candidates snapshot={snapshot} client={client} refresh={refresh} /></div>}
                 {visited.has('testing') && <div hidden={page !== 'testing'}>
@@ -161,7 +174,7 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
                 </div>}
                 {page === 'audit' && <AuditPage snapshot={snapshot} client={client} focusId={focusId}
                   stale={Boolean(error)} refreshVersion={refreshVersion} />}
-                {page === 'settings' && project && <Settings section={section} project={project} client={client} refresh={refresh} />}
+                {page === 'settings' && project && <Settings section={section} project={project} snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} />}
               </div>}
       </div>
     </div>

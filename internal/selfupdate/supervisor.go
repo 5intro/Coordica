@@ -44,31 +44,37 @@ const officialReleasePublicKey = "1ODV1G58zyEU+OeskSo6QfcxiOXm9doV/s6uLCsUuTA="
 
 // ConfiguredKey is shared by the local launcher and ordinary update manager.
 func ConfiguredKey() ed25519.PublicKey {
-	encoded, configured := os.LookupEnv("COORDICA_UPDATE_PUBLIC_KEY")
-	if !configured {
-		encoded = officialReleasePublicKey
-	}
-	encoded = strings.TrimSpace(encoded)
-	key, err := base64.StdEncoding.Strict().DecodeString(encoded)
-	if err != nil || len(key) != ed25519.PublicKeySize {
-		return nil
-	}
-	return ed25519.PublicKey(key)
+	key, _ := ConfiguredTrust()
+	return key
 }
 
-// Supervise starts a dedicated foreground Center and follows exact update
-// handoffs. The updater must be a different executable so Windows can replace
-// the stopped target. This does not authorize starting or stopping arbitrary
-// existing processes, nor a shared or externally service-managed installation.
-func Supervise(ctx context.Context, c SupervisorConfig) error {
+// Validate the launch configuration before creating a lock, starting a child
+// or applying any private directory permissions.
+func validateSupervisorConfig(c SupervisorConfig) error {
 	if len(c.Key) != ed25519.PublicKeySize || c.APIVersion == "" || !filepath.IsAbs(c.Target) || !filepath.IsAbs(c.Data) || !validManagedArguments(c.Args, c.Data) {
 		return errors.New("supervisor requires trusted key and a dedicated executable/data directory")
 	}
 	if filepath.Clean(c.Target) != c.Target || filepath.Clean(c.Data) != c.Data {
 		return errors.New("supervised installation paths must be canonical")
 	}
+	// A cross-drive target cannot be checked with Rel. Reject a volume
+	// root before the child can initialize its data directory or ACL.
+	if filepath.Dir(c.Data) == c.Data {
+		return errors.New("supervised data must be a dedicated directory below the volume root")
+	}
 	if rel, err := filepath.Rel(c.Data, c.Target); err == nil && filepath.IsLocal(rel) {
 		return errors.New("supervised executable must be outside its data directory")
+	}
+	return nil
+}
+
+// Supervise starts a dedicated foreground Center or Runner and follows exact
+// update handoffs. The updater must be a different executable so Windows can replace
+// the stopped target. This does not authorize starting or stopping arbitrary
+// existing processes, nor a shared or externally service-managed installation.
+func Supervise(ctx context.Context, c SupervisorConfig) error {
+	if err := validateSupervisorConfig(c); err != nil {
+		return err
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -272,6 +278,11 @@ func launchManaged(c SupervisorConfig, root string, expected Build) (*managedPro
 		return nil, err
 	}
 	nonce := hex.EncodeToString(bytes[:])
+	// Separate optional diagnostic file; older children strictly decode the
+	// existing readiness receipts and must not receive extra receipt fields.
+	if err = writeControl(dir, supervisorDiagnosticFile, supervisorDiagnostic{Nonce: nonce, Build: CurrentBuild(), Trust: launchTrust(c.Key)}); err != nil {
+		return nil, err
+	}
 	cmd := exec.Command(c.Target, c.Args...)
 	cmd.Stdout, cmd.Stderr = c.Stdout, c.Stderr
 	cmd.Env = managedEnvironment(os.Environ(), dir, nonce, c.Key)
@@ -319,7 +330,7 @@ func (m *managedProcess) awaitHandshake(ctx context.Context, announce, permit st
 			}
 			return writeControl(m.dir, permit, receipt)
 		}
-		if !errors.Is(err, os.ErrNotExist) {
+		if !waitingForReceipt(err) {
 			return err
 		}
 		select {

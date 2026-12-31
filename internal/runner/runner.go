@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"coordica/internal/agent"
@@ -21,25 +22,39 @@ import (
 	"coordica/internal/filelock"
 	"coordica/internal/gitops"
 	"coordica/internal/localfile"
+	"coordica/internal/nodedelivery"
 )
 
 type Config struct {
-	HTTPSProxy    string             `json:"https_proxy,omitempty"`
-	CenterURL     string             `json:"center_url"`
-	Relay         *RelayRoute        `json:"relay,omitempty"`
-	DataDir       string             `json:"data_dir"`
-	Name          string             `json:"name"`
-	TLSCA         string             `json:"tls_ca"`
-	RuntimePath   string             `json:"runtime_path,omitempty"`
-	ConsoleListen string             `json:"console_listen,omitempty"`
-	NodeID        string             `json:"node_id"`
-	Token         string             `json:"token"`
-	Capacity      int                `json:"capacity"`
-	Executables   map[string]string  `json:"executables,omitempty"`
-	Tools         []agent.Definition `json:"tools,omitempty"`
-	PollInterval  time.Duration      `json:"poll_interval,omitempty"`
+	NodeDeliveryRepository string             `json:"node_delivery_repository,omitempty"`
+	NodeDeliveryTokenFile  string             `json:"node_delivery_token_file,omitempty"`
+	HTTPSProxy             string             `json:"https_proxy,omitempty"`
+	CenterURL              string             `json:"center_url"`
+	Relay                  *RelayRoute        `json:"relay,omitempty"`
+	DataDir                string             `json:"data_dir"`
+	Name                   string             `json:"name"`
+	TLSCA                  string             `json:"tls_ca"`
+	RuntimePath            string             `json:"runtime_path,omitempty"`
+	ConsoleListen          string             `json:"console_listen,omitempty"`
+	NodeID                 string             `json:"node_id"`
+	Token                  string             `json:"token"`
+	Capacity               int                `json:"capacity"`
+	Executables            map[string]string  `json:"executables,omitempty"`
+	Tools                  []agent.Definition `json:"tools,omitempty"`
+	PollInterval           time.Duration      `json:"poll_interval,omitempty"`
 }
 type Runner struct {
+	reprobeAfterFailure atomic.Bool
+	dshCLI              dshCLIState
+
+	preflightUnknown  bool
+	preflightRunning  bool
+	preflightDone     chan executionPreflightResult
+	preflightWorkers  sync.WaitGroup
+	windowsPreflight  bool
+	preflight         func(context.Context, agent.Request) agent.ExecutionPreflight
+	preflightCache    map[string]cachedExecutionPreflight
+	preflightReceipts []domain.ExecutionPreflightReceipt
 	// OnEvent may be set before Run to connect diagnostics to a local UI.
 	// The default emits concise local stderr logs; callbacks must return promptly.
 	OnEvent func(Event)
@@ -145,15 +160,39 @@ func New(config Config) (*Runner, error) {
 		active: map[string]bool{}, lastLog: map[string]string{}, maintenance: make(chan maintenanceRequest),
 	}
 	r.readReviewInput = r.reviewInput
+	r.windowsPreflight = localWindowsPreflight()
+	r.preflight = registry.Preflight
+	r.preflightCache = map[string]cachedExecutionPreflight{}
+	r.preflightDone = make(chan executionPreflightResult, 1)
+	r.initDSHCLI()
 	return r, nil
 }
 func (r *Runner) Config() Config { return r.config }
 func (r *Runner) capabilities(ctx context.Context) []domain.Capability {
+	all := r.registry.Discover(ctx, r.config.Executables)
+	for _, cap := range all {
+		if cap.Tool == "dsh" {
+			r.observedDSH(cap)
+		}
+	}
+	return r.domainCapabilities(all)
+}
+func (r *Runner) domainCapabilities(all []agent.Capability) []domain.Capability {
 	var result []domain.Capability
-	for _, cap := range r.registry.Discover(ctx, r.config.Executables) {
+	for _, cap := range all {
 		tool := cap.Tool
+		if tool == "dsh" {
+			cap.Version = safeDSHVersion(cap.Version)
+			cap.Detail = cap.DiscoveryCode
+			cap.Approvals = ""
+		}
 		r.report("capability", tool, fmt.Sprintf("available=%t version=%s verified=%t %s; %s", cap.Available, cap.Version, cap.Verified, cap.Detail, cap.Approvals))
 		result = append(result, domain.Capability{Tool: cap.Tool, Version: cap.Version, Installed: cap.Installed, Available: cap.Available, Structured: cap.Structured, Protocol: cap.Protocol, Review: cap.Review, ReadOnly: cap.ReadOnly, Resume: cap.Resume, Cancel: cap.Cancel, Detail: cap.Detail + "; " + cap.Approvals})
+		if tool == "dsh" {
+			result[len(result)-1].ExecutableSource = cap.ExecutableSource
+			result[len(result)-1].DiscoveryCode = cap.DiscoveryCode
+			result[len(result)-1].Detail = cap.DiscoveryCode
+		}
 		result[len(result)-1].ModelDiscovery = cap.ModelDiscovery
 		result[len(result)-1].DSHWorkbenchResume = cap.Tool == "dsh" && r.DSHWorkbenchResume != nil
 		result[len(result)-1].DSHFollowupPreparation = result[len(result)-1].DSHWorkbenchResume
@@ -174,6 +213,11 @@ func (r *Runner) Register(ctx context.Context, code string) error {
 	// pairing. A read error leaves the prior node and its transport unknown.
 	if prior, err := Load(r.config.DataDir); !os.IsNotExist(err) && (err != nil || r.config.Relay != nil || prior.Relay != nil) {
 		return errors.New("Runner directory already has a registration or cannot be checked; use the original runner command or a new directory")
+	}
+	// A pending claim belongs to the original registration, even if no
+	// assignment has reached this machine yet. Never spend a new code on it.
+	if err := r.maintenanceReady(); err != nil {
+		return fmt.Errorf("cannot pair over unresolved Runner state: %w", err)
 	}
 	request := domain.RegisterRequest{Code: code, Name: r.config.Name, Platform: runtime.GOOS + "/" + runtime.GOARCH, Capacity: r.config.Capacity, Capabilities: r.capabilities(ctx)}
 	var response domain.RegisterResponse
@@ -200,6 +244,9 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	defer unlock()
 	if err = r.recoverRecords(ctx); err != nil {
+		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
+			return nil
+		}
 		r.report("recovery.failed", "", shortDetail(err))
 		return err
 	}
@@ -209,8 +256,30 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 	}
 	var workers sync.WaitGroup
+	var nextDeliveryPoll, nextStopPoll time.Time
+	var reportPending bool
 	ctx, cancel := context.WithCancel(ctx)
-	defer func() { cancel(); workers.Wait() }()
+	defer func() {
+		cancel()
+		workers.Wait()
+		r.preflightWorkers.Wait()
+		r.dshCLI.workers.Wait()
+		if r.dshCLI.probing {
+			<-r.dshCLI.done
+			r.dshCLI.probing = false
+		}
+		r.dshCLI.cached = nil
+		r.dshCLI.due = time.Time{}
+		r.setDSHCanConfigure(false)
+		if r.preflightRunning {
+			done := <-r.preflightDone
+			r.preflightRunning = false
+			if done.result.Applicable && !done.result.TreeStopped {
+				r.preflightUnknown = true
+			}
+		}
+		r.preflightCache = map[string]cachedExecutionPreflight{}
+	}()
 	for {
 		if ctx.Err() != nil {
 			return nil
@@ -220,9 +289,18 @@ func (r *Runner) Run(ctx context.Context) error {
 			if r.decideMaintenance(req) {
 				return nil
 			}
+		case req := <-r.dshCLI.requests:
+			r.decideDSHCLIChange(req)
 		default:
 		}
-		r.flush(ctx)
+		if unknown := r.flush(ctx); len(unknown) > 0 && time.Now().After(nextStopPoll) {
+			r.refreshStopConfirmations(ctx, unknown)
+			nextStopPoll = time.Now().Add(5 * time.Second)
+		}
+		deliveryUnsettled, deliveryErr := r.flushNodeDelivery(ctx)
+		if deliveryErr != nil {
+			r.report("node_delivery.handoff_pending", "", "节点交付原回执等待确认")
+		}
 		count, err := r.occupiedSlots()
 		if err != nil {
 			r.report("spool.capacity_failed", "", shortDetail(err))
@@ -230,14 +308,48 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 		// Presence describes the Runner, not a free execution slot. Uncertain
 		// recovery records retain capacity without hiding this live process.
-		capabilities := r.capabilities(ctx)
-		if err := r.presence(ctx, capabilities); err != nil {
-			r.report("presence.failed", "", shortDetail(err))
+		unsettledBeforeProbe, err := r.hasUnsettledHandoff()
+		if err != nil {
+			return err
+		}
+		_, dshMarkerErr := os.Lstat(filepath.Join(r.config.DataDir, DSHWorkbenchResumeMarker))
+		if r.reprobeAfterFailure.Swap(false) {
+			clear(r.preflightCache)
+			reportPending = true
+		}
+		idle := count == 0 && !deliveryUnsettled && !unsettledBeforeProbe && errors.Is(dshMarkerErr, os.ErrNotExist)
+		capabilities := r.runnerCapabilities(ctx, idle)
+		r.preflightReceipts = r.collectExecutionPreflights(ctx, capabilities, idle && !r.dshProbeBlocksAdmission())
+		r.setDSHCanConfigure(idle && !r.dshProbeBlocksAdmission() && r.maintenanceReady() == nil)
+		// Even if connectivity returns after the probe, the Center must
+		// observe pending before it can accept another positive receipt.
+		if reportPending {
+			r.preflightReceipts = nil
+		}
+		presenceErr := r.presence(ctx, capabilities)
+		pendingOnly := reportPending
+		reportPending = presenceErr != nil && (reportPending || r.preflightRunning)
+		if presenceErr != nil {
+			r.report("presence.failed", "", shortDetail(presenceErr))
 			var remote *apiError
-			if errors.As(err, &remote) && (remote.Status == 401 || remote.Status == 403) {
-				return err
+			if errors.As(presenceErr, &remote) && (remote.Status == 401 || remote.Status == 403) {
+				return presenceErr
 			}
-		} else if count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
+		}
+		// A worker can finish with an unacknowledged handoff during tool
+		// discovery or presence. Check the durable state after both calls.
+		unsettled, err := r.hasUnsettledHandoff()
+		if err != nil {
+			r.report("recovery.failed", "", shortDetail(err))
+			return err
+		}
+		if presenceErr == nil && !pendingOnly && !r.dshProbeBlocksAdmission() && !r.preflightBlocked() && !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
+			if r.deliveryRepository() != "" && time.Now().After(nextDeliveryPoll) {
+				nextDeliveryPoll = time.Now().Add(5 * time.Second)
+				if r.startNodeDelivery(ctx, &workers) {
+					continue
+				}
+			}
 			assignment, clock, err := r.claim(ctx, capabilities)
 			if err != nil {
 				r.report("claim.failed", "", shortDetail(err))
@@ -259,7 +371,7 @@ func (r *Runner) Run(ctx context.Context) error {
 				} else if !errors.Is(e, os.ErrNotExist) {
 					return e
 				}
-				record := spool{Assignment: *assignment, Key: randomKey(), StartedAt: time.Now(), WorkDir: AssignmentWorkspace(r.config.DataDir, assignment.Run.ID)}
+				record := spool{ScopeHandoffVersion: 1, Assignment: *assignment, Key: randomKey(), StartedAt: time.Now(), WorkDir: AssignmentWorkspace(r.config.DataDir, assignment.Run.ID)}
 				if err = writePrivateJSON(r.spoolPath(assignment.Run.ID), record); err != nil {
 					return err
 				}
@@ -291,6 +403,9 @@ func (r *Runner) Run(ctx context.Context) error {
 			if r.decideMaintenance(req) {
 				return nil
 			}
+		case req := <-r.dshCLI.requests:
+			timer.Stop()
+			r.decideDSHCLIChange(req)
 		case <-timer.C:
 		}
 	}
@@ -301,7 +416,8 @@ func (r *Runner) pendingClaim(ctx context.Context, capabilities []domain.Capabil
 	var pending claimPending
 	if err := readJSON(path, &pending); errors.Is(err, os.ErrNotExist) {
 		pending = claimPending{Key: randomKey(), Request: domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities,
-			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion}}
+			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), ScopeContinuationVersion: 1}}
+		r.attachExecutionPreflight(&pending.Request)
 		if err := writePrivateJSON(path, pending); err != nil {
 			return claimPending{}, err
 		}
@@ -315,9 +431,13 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 	// Presence uses current cached discovery, independently of durable claims.
 	// It never creates claim.json while recovery holds every execution slot.
 	request := domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities, AssignmentContextVersion: domain.AssignmentContextVersion,
-		ExecutionIntentVersion: domain.ExecutionIntentVersion}
+		ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), ScopeContinuationVersion: 1}
+	r.attachExecutionPreflight(&request)
 	_, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, nil)
-	return err
+	if err != nil {
+		return r.legacyPresence(ctx, capabilities, err)
+	}
+	return nil
 }
 
 func (r *Runner) claim(ctx context.Context, capabilities []domain.Capability) (*domain.Assignment, responseClock, error) {
@@ -363,12 +483,14 @@ func (r *Runner) recoverRecords(ctx context.Context) error {
 				continue
 			}
 		}
-		var remote domain.Run
-		if _, err := r.json(ctx, "GET", "/api/v1/runs/"+record.Assignment.Run.ID, "", nil, &remote); err != nil {
+		stopped, err := r.awaitRecoveryRead(ctx, record.Assignment.Run)
+		if err != nil {
 			return fmt.Errorf("cannot reconcile previous run: %w", err)
 		}
-		if remote.Quiescent && (remote.State == "succeeded" || remote.State == "failed" || remote.State == "stopped") {
-			os.Remove(path)
+		if stopped {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
 			continue
 		}
 		quiet, err := recordedTreeQuiescent(record.PID)
@@ -398,6 +520,15 @@ func (r *Runner) occupiedSlots() (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	count := len(r.active)
+	if !r.active["node-delivery"] {
+		uncertain, err := nodedelivery.UncertainLocalTest(r.config.DataDir)
+		if err != nil {
+			return 0, err
+		}
+		if uncertain {
+			count = r.config.Capacity
+		}
+	}
 	entries, err := os.ReadDir(filepath.Join(r.config.DataDir, "spool"))
 	if err != nil {
 		return count, err
@@ -417,11 +548,12 @@ func (r *Runner) occupiedSlots() (int, error) {
 	return count, nil
 }
 
-func (r *Runner) flush(ctx context.Context) {
+func (r *Runner) flush(ctx context.Context) []domain.Run {
+	var unknown []domain.Run
 	entries, err := os.ReadDir(filepath.Join(r.config.DataDir, "spool"))
 	if err != nil {
 		r.report("spool.read_failed", "", shortDetail(err))
-		return
+		return nil
 	}
 	for _, entry := range entries {
 		if filepath.Ext(entry.Name()) != ".json" {
@@ -450,6 +582,9 @@ func (r *Runner) flush(ctx context.Context) {
 			record, confirmed, err = r.recheckStopped(path, record)
 			if err != nil {
 				r.report("recovery.process_unknown", record.Assignment.Run.ID, shortDetail(err))
+				if runtime.GOOS == "windows" || record.PID <= 0 {
+					unknown = append(unknown, record.Assignment.Run)
+				}
 				continue
 			}
 			if !confirmed {
@@ -461,6 +596,7 @@ func (r *Runner) flush(ctx context.Context) {
 			r.report("handoff.pending", record.Assignment.Run.ID, shortDetail(err))
 		}
 	}
+	return unknown
 }
 func (r *Runner) deliver(ctx context.Context, record spool) error {
 	if record.Intent != nil && record.Request == nil {
@@ -478,6 +614,15 @@ func (r *Runner) deliver(ctx context.Context, record spool) error {
 	if record.Request == nil {
 		return errors.New("handoff has no fixed completion request")
 	}
+	if err := r.prepareStoppedScope(ctx, &record); err != nil {
+		return err
+	}
+	if !record.CompletionAttempted {
+		record.CompletionAttempted = true
+		if err := writePrivateJSON(r.spoolPath(record.Assignment.Run.ID), record); err != nil {
+			return err
+		}
+	}
 	var remote domain.Run
 	_, err := r.json(ctx, "POST", "/api/v1/runs/"+record.Assignment.Run.ID+"/complete", record.Key, record.Request, &remote)
 	if err != nil {
@@ -486,8 +631,22 @@ func (r *Runner) deliver(ctx context.Context, record spool) error {
 	if remote.ID != record.Assignment.Run.ID || remote.Generation != record.Assignment.Run.Generation {
 		return errors.New("completion acknowledgement names another Run")
 	}
+	if r.windowsPreflight && (record.Request.ExecutionFailureCode == "command_denied" || record.Request.ExecutionFailureCode == "environment_unready") {
+		// A worker hands off to the admission loop without mutating its cache.
+		r.reprobeAfterFailure.Store(true)
+	}
+	preservation := record.Request.ScopePreservation
+	if preservation == nil {
+		preservation = record.LateScopePreservation
+	}
+	if err = r.attachScopePreservation(ctx, record.Assignment.Run, remote, preservation); err != nil {
+		return err
+	}
 	if record.Request.Quiescent {
 		r.report("handoff.acknowledged", record.Assignment.Run.ID, "state="+remote.State)
+		// Slot and handoff scans hold mu from directory listing through read.
+		r.mu.Lock()
+		defer r.mu.Unlock()
 		return os.Remove(r.spoolPath(record.Assignment.Run.ID))
 	}
 	record.Acknowledged = true

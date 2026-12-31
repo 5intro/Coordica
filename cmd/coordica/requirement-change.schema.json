@@ -144,11 +144,17 @@
         "objective": {
           "type": "string"
         },
+        "parent_task_id": {
+          "type": "string"
+        },
         "paths": {
           "items": {
             "type": "string"
           },
           "type": "array"
+        },
+        "proposed_node_id": {
+          "type": "string"
         },
         "requirement_ids": {
           "items": {
@@ -161,9 +167,19 @@
         },
         "title": {
           "type": "string"
+        },
+        "work_share_id": {
+          "type": "string"
+        },
+        "work_share_title": {
+          "type": "string"
         }
       },
       "required": [
+        "work_share_id",
+        "work_share_title",
+        "proposed_node_id",
+        "parent_task_id",
         "test_run_id",
         "key",
         "title",

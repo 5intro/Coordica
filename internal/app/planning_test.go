@@ -630,8 +630,8 @@ func TestPlanningScopeAutomationPreservesBoundaryAndSetting(t *testing.T) {
 			after := f.snapshot(t)
 			got := after.Tasks[1]
 			if scenario == "ordinary" {
-				if got.AuthorizationVersion != task.AuthorizationVersion+1 || !containsPaths(got.AllowedPaths, []string{"src/old/**", "src/new/**"}) {
-					t.Fatal("ordinary scope not automated")
+				if got.AuthorizationVersion != task.AuthorizationVersion || !reflect.DeepEqual(got.AllowedPaths, task.AllowedPaths) || len(after.Decisions) == 0 {
+					t.Fatal("ordinary scope was not left for explicit Owner decision")
 				}
 			} else if got.AuthorizationVersion != task.AuthorizationVersion || got.AllowedPaths[0] != task.AllowedPaths[0] || len(after.Decisions) == 0 {
 				t.Fatal("unsafe or disabled scope changed authority without decision")

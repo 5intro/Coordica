@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"coordica/internal/domain"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -21,9 +22,20 @@ func TestInitializationFailureCategoryUsesFiniteSafeProjection(t *testing.T) {
 		{"leader", "", "", false, false, true, true, true, "malformed_result", "validation"},
 		{"leader", "approval request failed: private credential", "", false, false, true, true, true, "approval", "leader"},
 		{"leader", "private diagnostic", "windows_sandbox_unverified", false, false, false, true, true, "sandbox", "leader"},
+		{"leader", "private environment", "windows_sandbox_config", false, false, false, true, true, "sandbox_configuration", "leader"},
+		{"leader", "private environment", "windows_sandbox_read_failed", false, false, false, true, true, "sandbox_access", "leader"},
+		{"leader", "private environment", "windows_sandbox_readonly_violation", false, false, false, true, true, "sandbox_readonly_violation", "leader"},
+		{"leader", "private tool output", "windows_startup_encoding", false, false, false, true, true, "startup_encoding", "leader"},
+		{"leader", "private proxy", "windows_network", false, false, false, true, true, "network", "leader"},
+		{"leader", "private tool", "windows_execution_unready", false, false, false, true, true, "execution_environment", "leader"},
+		{"leader", "private command", "windows_command_denied", false, false, false, true, true, "approval", "leader"},
 	} {
 		r := initializationReceipt{FailureStage: tc.stage, Outcome: PlanningOutcome{Error: tc.detail, FailureCode: tc.failure}}
-		code, stage := initFailureCode(r, tc.timeout, tc.cancelled, tc.malformed, tc.authorized, tc.unchanged)
+		var decodeErr error
+		if tc.malformed {
+			decodeErr = errors.New("not structured")
+		}
+		code, stage := initFailureCode(r, tc.timeout, tc.cancelled, decodeErr, tc.authorized, tc.unchanged)
 		if code != tc.want || stage != tc.phase {
 			t.Fatal(code, stage)
 		}
@@ -59,5 +71,68 @@ func TestInitializationWorkerProjectsReadApprovalMalformedWithoutRawDetails(t *t
 				t.Fatal("private adapter detail leaked")
 			}
 		})
+	}
+}
+
+func TestInitializationProcessFailureClassifiesWithoutRawDetail(t *testing.T) {
+	s, a, _ := initFixture(t)
+	requestInit(t, s, a, "existing")
+	w := InitializationWorker{Service: s, Executor: planningExecFunc(func(_ context.Context, _, _ string) (PlanningOutcome, error) {
+		return PlanningOutcome{TreeStopped: true, ElapsedSeconds: 2}, errors.New("process exited unexpectedly: private fixture")
+	})}
+	if err := w.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Initialization(context.Background(), a)
+	if err != nil || current.OperationFailureCode != "leader_failed" || strings.Contains(current.Detail, "private fixture") {
+		t.Fatal(current, err)
+	}
+}
+
+func TestInitializationNoReadEvidenceDoesNotAuthorizeOrAutomaticallyRetry(t *testing.T) {
+	s, a, _ := initFixture(t)
+	requestInit(t, s, a, "existing")
+	result := initResult(t, s, true)
+	result.InspectedPaths = []string{}
+	result.Facts = []domain.AnalysisEvidence{}
+	w := InitializationWorker{Service: s, Executor: initExecutor(result)}
+	if err := w.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.Initialization(context.Background(), a)
+	if err != nil || v.Status != "draft" || v.OperationFailureCode != "missing_read_evidence" || v.OperationAttempt != 1 {
+		t.Fatal(v, err)
+	}
+	p, err := s.Project(context.Background())
+	if err != nil || !p.Paused {
+		t.Fatal(p, err)
+	}
+	snapshot, err := s.Snapshot(context.Background(), a)
+	if err != nil || len(snapshot.Tasks) != 0 {
+		t.Fatal(snapshot, err)
+	}
+}
+
+func TestInitializationDoesNotAcceptExitZeroWithExecutionFailureCode(t *testing.T) {
+	s, a, _ := initFixture(t)
+	requestInit(t, s, a, "existing")
+	result := initResult(t, s, true)
+	raw, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := InitializationWorker{Service: s, Executor: planningExecFunc(func(context.Context, string, string) (PlanningOutcome, error) {
+		return PlanningOutcome{Output: string(raw), TreeStopped: true, ElapsedSeconds: 2, FailureCode: "windows_command_denied"}, nil
+	})}
+	if err := w.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	v, err := s.Initialization(context.Background(), a)
+	if err != nil || v.Status != "draft" || v.OperationFailureCode != "approval" || v.OperationAttempt != 1 || v.Result != nil {
+		t.Fatal(v, err)
+	}
+	p, err := s.Project(context.Background())
+	if err != nil || !p.Paused {
+		t.Fatal(p, err)
 	}
 }

@@ -276,6 +276,59 @@
       ],
       "type": "object"
     },
+    "AgreementRevision": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "$ref": "#/$defs/Baseline"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "previous_digest": {
+          "type": "string"
+        },
+        "previous_version": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "previous_version",
+        "previous_digest",
+        "baseline",
+        "reason",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "AgreementRevisionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "$ref": "#/$defs/Baseline"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "digest",
+        "baseline",
+        "reason"
+      ],
+      "type": "object"
+    },
     "AnalysisEvidence": {
       "additionalProperties": false,
       "properties": {
@@ -397,6 +450,16 @@
         },
         "run": {
           "$ref": "#/$defs/Run"
+        },
+        "scope_continuation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopeContinuation"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "task": {
           "$ref": "#/$defs/Task"
@@ -679,6 +742,16 @@
         "maintainability_advisory": {
           "type": "string"
         },
+        "node_delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeDeliverySummary"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "policy_version": {
           "type": "integer"
         },
@@ -765,6 +838,9 @@
         "detail": {
           "type": "string"
         },
+        "discovery_code": {
+          "type": "string"
+        },
         "dsh_followup_execution": {
           "type": "boolean"
         },
@@ -773,6 +849,9 @@
         },
         "dsh_workbench_resume": {
           "type": "boolean"
+        },
+        "executable_source": {
+          "type": "string"
         },
         "installed": {
           "type": "boolean"
@@ -1756,10 +1835,28 @@
         "execution_intent_version": {
           "type": "integer"
         },
+        "execution_preflight_version": {
+          "type": "integer"
+        },
+        "execution_preflights": {
+          "items": {
+            "$ref": "#/$defs/ExecutionPreflightReceipt"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "node_delivery_repository": {
+          "type": "string"
+        },
         "progress_version": {
           "type": "integer"
         },
         "review_contract_version": {
+          "type": "integer"
+        },
+        "scope_continuation_version": {
           "type": "integer"
         }
       },
@@ -1780,6 +1877,9 @@
         "elapsed_seconds": {
           "type": "integer"
         },
+        "execution_failure_code": {
+          "type": "string"
+        },
         "generation": {
           "type": "integer"
         },
@@ -1796,6 +1896,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Review"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope_preservation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePreservationReceipt"
             },
             {
               "type": "null"
@@ -2951,12 +3061,97 @@
             "array",
             "null"
           ]
+        },
+        "shares": {
+          "items": {
+            "$ref": "#/$defs/DocumentShare"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         }
       },
       "required": [
         "project_id",
         "document_version",
         "proposals"
+      ],
+      "type": "object"
+    },
+    "DocumentShare": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "type": "string"
+        },
+        "document_id": {
+          "type": "string"
+        },
+        "document_version": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "revoked": {
+          "type": "boolean"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "project_id",
+        "document_id",
+        "document_version",
+        "digest",
+        "node_id",
+        "version",
+        "revoked"
+      ],
+      "type": "object"
+    },
+    "DocumentShareRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "document_id": {
+          "type": "string"
+        },
+        "document_version": {
+          "type": "integer"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "document_id",
+        "document_version",
+        "digest",
+        "node_id",
+        "expected_version",
+        "action"
       ],
       "type": "object"
     },
@@ -3029,6 +3224,30 @@
         "requested_paths",
         "reason",
         "summary"
+      ],
+      "type": "object"
+    },
+    "ExecutionPreflightReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "role": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool",
+        "role",
+        "code",
+        "ready"
       ],
       "type": "object"
     },
@@ -3596,6 +3815,16 @@
     "Initialization": {
       "additionalProperties": false,
       "properties": {
+        "agreement_revision": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgreementRevision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "approved_baseline": {
           "anyOf": [
             {
@@ -4436,6 +4665,50 @@
       ],
       "type": "object"
     },
+    "LocalDSHCLIRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "executable": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "executable"
+      ],
+      "type": "object"
+    },
+    "LocalDSHCLIStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "can_configure": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "override": {
+          "type": "string"
+        },
+        "resolved_path": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "override",
+        "resolved_path",
+        "source",
+        "code",
+        "status",
+        "can_configure"
+      ],
+      "type": "object"
+    },
     "LocalInfo": {
       "additionalProperties": false,
       "properties": {
@@ -4535,6 +4808,18 @@
         "draining": {
           "type": "boolean"
         },
+        "execution_preflight_version": {
+          "type": "integer"
+        },
+        "execution_preflights": {
+          "items": {
+            "$ref": "#/$defs/ExecutionPreflightReceipt"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
@@ -4543,6 +4828,9 @@
           "type": "string"
         },
         "name": {
+          "type": "string"
+        },
+        "node_delivery_repository": {
           "type": "string"
         },
         "platform": {
@@ -4601,6 +4889,9 @@
         "name": {
           "type": "string"
         },
+        "save_unverified_preferences": {
+          "type": "boolean"
+        },
         "tools": {
           "items": {
             "$ref": "#/$defs/ToolScheduling"
@@ -4621,11 +4912,62 @@
       ],
       "type": "object"
     },
+    "NodeDeliverySummary": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "head": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "phase": {
+          "type": "string"
+        },
+        "pull_request_number": {
+          "type": "integer"
+        },
+        "quiescent": {
+          "type": "boolean"
+        },
+        "self_review": {
+          "type": "boolean"
+        },
+        "wait_reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "phase",
+        "head",
+        "self_review"
+      ],
+      "type": "object"
+    },
     "NodeSnapshot": {
       "additionalProperties": false,
       "properties": {
         "api_version": {
           "type": "string"
+        },
+        "assigned_task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "node": {
           "$ref": "#/$defs/Node"
@@ -4661,6 +5003,16 @@
           "type": [
             "array",
             "null"
+          ]
+        },
+        "workbench": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunnerWorkbenchReceipts"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },
@@ -5251,6 +5603,9 @@
     "PublicationPolicy": {
       "additionalProperties": false,
       "properties": {
+        "delivery_mode": {
+          "type": "string"
+        },
         "mode": {
           "type": "string"
         },
@@ -5541,6 +5896,9 @@
             "array",
             "null"
           ]
+        },
+        "related_task_id": {
+          "type": "string"
         },
         "source": {
           "anyOf": [
@@ -5957,6 +6315,9 @@
       "additionalProperties": false,
       "properties": {
         "body": {
+          "type": "string"
+        },
+        "related_task_id": {
           "type": "string"
         },
         "title": {
@@ -6555,6 +6916,19 @@
         "review_rules_digest": {
           "type": "string"
         },
+        "scope_preservation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePreservationReceipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope_preservation_required": {
+          "type": "boolean"
+        },
         "session_id": {
           "type": "string"
         },
@@ -6650,6 +7024,16 @@
             "null"
           ]
         },
+        "preservation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePreservationReceipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "reason": {
           "type": "string"
         }
@@ -6658,6 +7042,132 @@
         "generation",
         "reason",
         "paths"
+      ],
+      "type": "object"
+    },
+    "RunnerDocumentReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "requirement_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "requirement_id",
+        "title",
+        "version"
+      ],
+      "type": "object"
+    },
+    "RunnerReviewReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "task_id",
+        "state",
+        "commit"
+      ],
+      "type": "object"
+    },
+    "RunnerTestReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "task_id",
+        "commit",
+        "passed",
+        "failed"
+      ],
+      "type": "object"
+    },
+    "RunnerWorkbenchReceipts": {
+      "additionalProperties": false,
+      "properties": {
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/RunnerDocumentReceipt"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "reviews": {
+          "items": {
+            "$ref": "#/$defs/RunnerReviewReceipt"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "shared_documents": {
+          "items": {
+            "$ref": "#/$defs/SharedRunnerDocument"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "tests": {
+          "items": {
+            "$ref": "#/$defs/RunnerTestReceipt"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "reviews",
+        "documents",
+        "tests"
       ],
       "type": "object"
     },
@@ -6682,6 +7192,9 @@
         "id": {
           "type": "string"
         },
+        "node_id": {
+          "type": "string"
+        },
         "paths": {
           "items": {
             "type": "string"
@@ -6694,7 +7207,32 @@
         "policy_version": {
           "type": "integer"
         },
+        "preservation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePreservationReceipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preservation_required": {
+          "type": "boolean"
+        },
+        "proposed_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "reason": {
+          "type": "string"
+        },
+        "resolution": {
           "type": "string"
         },
         "run_id": {
@@ -6731,6 +7269,127 @@
       ],
       "type": "object"
     },
+    "ScopeCheckMatch": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "matched": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "paths",
+        "matched",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "ScopeConflict": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "task_id",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "ScopeContinuation": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_version": {
+          "type": "integer"
+        },
+        "base": {
+          "type": "string"
+        },
+        "manifest_sha256": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "original_authorization_version": {
+          "type": "integer"
+        },
+        "original_generation": {
+          "type": "integer"
+        },
+        "original_run_id": {
+          "type": "string"
+        },
+        "preservation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopePreservationReceipt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scope_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "scope_id",
+        "original_run_id",
+        "original_generation",
+        "base",
+        "manifest_sha256",
+        "node_id",
+        "original_authorization_version",
+        "authorization_version",
+        "preservation"
+      ],
+      "type": "object"
+    },
+    "ScopeImpactWarning": {
+      "additionalProperties": false,
+      "properties": {
+        "detail": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "path",
+        "detail"
+      ],
+      "type": "object"
+    },
     "ScopePathIssue": {
       "additionalProperties": false,
       "properties": {
@@ -6752,6 +7411,78 @@
         "line",
         "path",
         "message"
+      ],
+      "type": "object"
+    },
+    "ScopePreservationReceipt": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ScopePreservedChange"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "existing_checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "manifest_sha256": {
+          "type": "string"
+        },
+        "omitted_count": {
+          "type": "integer"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "generation",
+        "base",
+        "state",
+        "manifest_sha256",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "ScopePreservedChange": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "status"
       ],
       "type": "object"
     },
@@ -6811,6 +7542,62 @@
       ],
       "type": "object"
     },
+    "ScopeResolutionRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "expected_task_version": {
+          "type": "integer"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "expected_task_version",
+        "action",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "SharedRunnerDocument": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "node_id",
+        "version",
+        "digest",
+        "title",
+        "body"
+      ],
+      "type": "object"
+    },
     "Snapshot": {
       "additionalProperties": false,
       "properties": {
@@ -6837,6 +7624,9 @@
             "array",
             "null"
           ]
+        },
+        "check_parameter_revision_supported": {
+          "type": "boolean"
         },
         "codex_pilot_routing": {
           "type": "boolean"
@@ -6907,6 +7697,9 @@
             "null"
           ]
         },
+        "node_delivery_supported": {
+          "type": "boolean"
+        },
         "nodes": {
           "items": {
             "$ref": "#/$defs/Node"
@@ -6963,6 +7756,9 @@
             "null"
           ]
         },
+        "scope_preview_supported": {
+          "type": "boolean"
+        },
         "scope_requests": {
           "items": {
             "$ref": "#/$defs/ScopeAssessment"
@@ -6971,6 +7767,9 @@
             "array",
             "null"
           ]
+        },
+        "task_lifecycle_routing": {
+          "type": "boolean"
         },
         "task_scope_issues": {
           "additionalProperties": {
@@ -6990,6 +7789,18 @@
         "test_suites": {
           "items": {
             "$ref": "#/$defs/TestSuite"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "work_share_routing": {
+          "type": "boolean"
+        },
+        "work_shares": {
+          "items": {
+            "$ref": "#/$defs/WorkShare"
           },
           "type": [
             "array",
@@ -7051,6 +7862,9 @@
         "approved_version": {
           "type": "integer"
         },
+        "assigned_node_id": {
+          "type": "string"
+        },
         "authorization_version": {
           "type": "integer"
         },
@@ -7088,6 +7902,12 @@
           ]
         },
         "description": {
+          "type": "string"
+        },
+        "development_node_id": {
+          "type": "string"
+        },
+        "dispatch_wait_reason": {
           "type": "string"
         },
         "failure_assessment_id": {
@@ -7139,6 +7959,12 @@
           "minimum": 0,
           "type": "integer"
         },
+        "merge_node_id": {
+          "type": "string"
+        },
+        "parent_task_id": {
+          "type": "string"
+        },
         "repairs": {
           "type": "integer"
         },
@@ -7169,6 +7995,19 @@
         "retries": {
           "type": "integer"
         },
+        "review_node_id": {
+          "type": "string"
+        },
+        "scope_continuation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopeContinuation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "state": {
           "type": "string"
         },
@@ -7196,6 +8035,9 @@
         },
         "version": {
           "type": "integer"
+        },
+        "work_share_id": {
+          "type": "string"
         }
       },
       "required": [
@@ -7315,6 +8157,9 @@
         "objective": {
           "type": "string"
         },
+        "parent_task_id": {
+          "type": "string"
+        },
         "paths": {
           "items": {
             "type": "string"
@@ -7323,6 +8168,9 @@
             "array",
             "null"
           ]
+        },
+        "proposed_node_id": {
+          "type": "string"
         },
         "requirement_ids": {
           "items": {
@@ -7337,6 +8185,12 @@
           "type": "string"
         },
         "title": {
+          "type": "string"
+        },
+        "work_share_id": {
+          "type": "string"
+        },
+        "work_share_title": {
           "type": "string"
         }
       },
@@ -7356,6 +8210,148 @@
       ],
       "type": "object"
     },
+    "TaskRoutingRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "development_node_id": {
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "merge_node_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "review_node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "development_node_id",
+        "review_node_id",
+        "merge_node_id",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "TaskScopePreview": {
+      "additionalProperties": false,
+      "properties": {
+        "added_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "base_commit": {
+          "type": "string"
+        },
+        "blocked_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "check_matches": {
+          "items": {
+            "$ref": "#/$defs/ScopeCheckMatch"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/ScopeConflict"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "issues": {
+          "items": {
+            "$ref": "#/$defs/ScopePathIssue"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "removed_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "warnings": {
+          "items": {
+            "$ref": "#/$defs/ScopeImpactWarning"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "paths",
+        "warnings",
+        "blocked_paths",
+        "complete"
+      ],
+      "type": "object"
+    },
+    "TaskScopePreviewRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "allowed_paths"
+      ],
+      "type": "object"
+    },
     "TaskToolRequest": {
       "additionalProperties": false,
       "properties": {
@@ -7372,6 +8368,26 @@
       "required": [
         "expected_version",
         "tool",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "TaskWorkShareRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_version": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "work_share_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "work_share_id",
         "reason"
       ],
       "type": "object"
@@ -8392,6 +9408,117 @@
         "id",
         "version",
         "stamp"
+      ],
+      "type": "object"
+    },
+    "WorkShare": {
+      "additionalProperties": false,
+      "properties": {
+        "confirmed": {
+          "type": "boolean"
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "handoffs": {
+          "items": {
+            "$ref": "#/$defs/WorkShareHandoff"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "proposed_node_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "title",
+        "confirmed",
+        "created_at",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "WorkShareBindRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_version": {
+          "type": "integer"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "node_id",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "WorkShareCreateRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "WorkShareHandoff": {
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "from_node_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "to_node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "reason",
+        "state",
+        "created_at"
       ],
       "type": "object"
     }

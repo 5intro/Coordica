@@ -11,6 +11,9 @@ import (
 )
 
 type planningFacts struct {
+	WorkShares []domain.WorkShare `json:"work_shares,omitempty"`
+	Nodes      []domain.Node      `json:"nodes,omitempty"`
+
 	CheckInputPaths        []string                     `json:"check_input_paths,omitempty"`
 	PreviousRejection      string                       `json:"previous_rejection,omitempty"`
 	TestSuites             []domain.TestSuite           `json:"test_suites"`
@@ -43,6 +46,14 @@ func (w *PlanningWorker) planningPrompt(ctx context.Context, r domain.PlanningRu
 	e := w.Service.DB.View(ctx, func(tx *store.Tx) error {
 		var err error
 		facts.Baseline, err = currentLeaderBaseline(tx, r)
+		if err != nil {
+			return err
+		}
+		facts.WorkShares, err = store.List[domain.WorkShare](tx, "work_share")
+		if err != nil {
+			return err
+		}
+		facts.Nodes, err = store.List[domain.Node](tx, "node")
 		if err != nil {
 			return err
 		}

@@ -74,8 +74,9 @@ func initializationDigest(v domain.Initialization) string {
 		Leader                        *domain.LeaderSelection                 `json:"leader,omitempty"`
 		CheckInputs                   []string                                `json:"check_inputs,omitempty"`
 		SourceRequirement             *domain.InitializationRequirementSource `json:"source_requirement,omitempty"`
+		AgreementRevision             *domain.AgreementRevision               `json:"agreement_revision,omitempty"`
 	}{v.Version, v.Kind, v.SourceSHA, v.PolicyDigest, v.AvailablePaths, v.CoveredPaths, v.Omissions,
-		v.Result, v.Feedback, v.Leader, v.CheckInputPaths, v.SourceRequirement})
+		v.Result, v.Feedback, v.Leader, v.CheckInputPaths, v.SourceRequirement, v.AgreementRevision})
 	return Hash(string(b))
 }
 func baselineGate(tx *store.Tx, t *domain.Task, bind bool) error {
@@ -87,14 +88,18 @@ func baselineGate(tx *store.Tx, t *domain.Task, bind bool) error {
 	if e != nil {
 		return e
 	}
-	if v.Status != "initialized" || v.Version < 1 || v.ApprovedVersion != v.Version || v.Digest == "" || v.ApprovedDigest != v.Digest || v.Digest != initializationDigest(v) || v.ApprovedBaseline == nil || len(p.Checks) == 0 || v.PolicyDigest != initializationPolicy(p) {
+	if v.Status != "initialized" || v.Version < 1 || v.ApprovedVersion != v.Version || v.Digest == "" || v.ApprovedDigest != v.Digest || v.Digest != initializationDigest(v) || v.ApprovedBaseline == nil || len(p.Checks) == 0 || !checkParameterPolicyMatches(tx, v, p) {
 		return domain.Fail("initialization_required", "项目需要 Leader 初始化与 Owner 确认精确基线版本")
 	}
 	if v.Result == nil || !v.Result.Ready {
 		return domain.Fail("initialization_required", "approved structured baseline missing")
 	}
 	normative, _ := json.Marshal(v.ApprovedBaseline)
-	proposed, _ := json.Marshal(v.Result.Baseline)
+	proposedBaseline := v.Result.Baseline
+	if v.AgreementRevision != nil {
+		proposedBaseline = v.AgreementRevision.Baseline
+	}
+	proposed, _ := json.Marshal(proposedBaseline)
 	if string(normative) != string(proposed) {
 		return domain.Fail("baseline_changed", "approved normative context differs from confirmed digest")
 	}
@@ -132,6 +137,13 @@ func baselineRun(tx *store.Tx, r domain.Run) error {
 	return nil
 }
 func initializationQuiet(tx *store.Tx) error {
+	return initializationQuietWithCandidateGate(tx, nil)
+}
+
+// Only explicit check-parameter revision may supply a stricter fixed-candidate
+// exception. All baseline, publication, update and initialization callers
+// retain the original requirement that pending candidates have ended.
+func initializationQuietWithCandidateGate(tx *store.Tx, gate func(*store.Tx, domain.Project, domain.Candidate, []domain.Run) error) error {
 	p, e := getProject(tx)
 	if e != nil {
 		return e
@@ -167,8 +179,14 @@ func initializationQuiet(tx *store.Tx) error {
 		return e
 	}
 	for _, c := range candidates {
-		if c.State != "landed" && c.State != "rejected" && c.State != "invalidated" {
+		if c.State == "landed" || c.State == "rejected" || c.State == "invalidated" {
+			continue
+		}
+		if gate == nil {
 			return domain.Fail("busy", "待处理候选必须先安全结束")
+		}
+		if e = gate(tx, p, c, runs); e != nil {
+			return e
 		}
 	}
 	intents, e := store.List[domain.Intent](tx, "intent")
@@ -332,6 +350,7 @@ func (s *Service) RequestInitialization(ctx context.Context, a Actor, key string
 			v.Feedback = []domain.InitializationFeedback{}
 		}
 		v.SourceRequirement = binding
+		v.AgreementRevision = nil
 		v.Version++
 		v.AvailablePaths = []string{}
 		v.CheckInputPaths = nil
@@ -565,6 +584,9 @@ func (s *Service) ConfirmInitialization(ctx context.Context, a Actor, key string
 		return current, s.audit(tx, a, "initialization.confirmed", "project", current.Digest)
 	})
 }
+
+var errInitializationReadEvidence = errors.New("existing repository analysis needs tracked read evidence")
+
 func decodeInitialization(text string, v domain.Initialization) (domain.InitializationResult, error) {
 	var r domain.InitializationResult
 	if e := jsoninput.Decode([]byte(text), &r, 128<<10); e != nil {
@@ -584,6 +606,9 @@ func decodeInitialization(text string, v domain.Initialization) (domain.Initiali
 	}
 	if r.InspectedPaths == nil || r.Facts == nil || r.Questions == nil || r.Suggestions == nil || len(r.Questions) > 20 || len(r.Facts) > 200 || len(r.Suggestions) > 50 {
 		return r, errors.New("missing or oversize structured analysis")
+	}
+	if v.Kind == "existing" && (len(r.Facts) == 0 || len(r.InspectedPaths) == 0) {
+		return r, errInitializationReadEvidence
 	}
 	if r.Ready && (len(r.Questions) != 0 || len(b.AllowedRoots) == 0 || len(b.Checks) == 0 || b.ProtectedPaths == nil) {
 		return r, errors.New("ready result has unresolved decisions or missing policy")
@@ -634,12 +659,9 @@ func decodeInitialization(text string, v domain.Initialization) (domain.Initiali
 		}
 		for dir, read := range modules {
 			if !read {
-				return r, fmt.Errorf("unresolved source coverage for %s", dir)
+				return r, fmt.Errorf("%w: unresolved source coverage for %s", errInitializationReadEvidence, dir)
 			}
 		}
-	}
-	if v.Kind == "existing" && (len(r.Facts) == 0 || len(r.InspectedPaths) == 0) {
-		return r, errors.New("existing repository analysis needs tracked evidence")
 	}
 	for _, fact := range r.Facts {
 		if !boundedText(fact.Fact, 4096, true) || v.Kind == "existing" && !inspected[fact.Path] {

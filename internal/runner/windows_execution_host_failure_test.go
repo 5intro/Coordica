@@ -27,7 +27,7 @@ func TestLocalExecutionFailureHoldsOriginalImplementationWithoutRetry(t *testing
 			snap := f.snapshot(t)
 			if len(snap.Candidates) != 0 || len(snap.Runs) != 1 || snap.Tasks[0].HoldReason != "human_decision" ||
 				snap.Tasks[0].Repairs != 0 || snap.Tasks[0].Retries != 0 || snap.Runs[0].Quiescent != stopped ||
-				!strings.Contains(snap.Runs[0].Detail, "windows_sandbox_probe_failed") || strings.Contains(snap.Runs[0].Detail, private) {
+				snap.Runs[0].FailureKind != "environment_unready" || !strings.Contains(snap.Runs[0].Detail, "environment_unready") || strings.Contains(snap.Runs[0].Detail, private) {
 				t.Fatalf("unexpected local failure state: tasks=%+v runs=%+v candidates=%+v", snap.Tasks, snap.Runs, snap.Candidates)
 			}
 		})

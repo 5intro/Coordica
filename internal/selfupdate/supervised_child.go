@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"syscall"
 	"time"
 
 	"coordica/internal/localfile"
@@ -82,7 +84,7 @@ func (c *SupervisedChild) handshake(ctx context.Context, announce, permitName st
 			}
 			return nil
 		}
-		if !errors.Is(err, os.ErrNotExist) {
+		if !waitingForReceipt(err) {
 			return err
 		}
 		select {
@@ -91,6 +93,15 @@ func (c *SupervisedChild) handshake(ctx context.Context, announce, permitName st
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
+}
+
+// Windows can expose the new name before MoveFileEx releases its handle.
+// Only the two-way readiness polls may wait for this sharing violation.
+// Keep the original deadline and validate the entire receipt after opening.
+func waitingForReceipt(err error) bool {
+	const sharingViolation = syscall.Errno(32) // Windows ERROR_SHARING_VIOLATION
+	return errors.Is(err, os.ErrNotExist) ||
+		(runtime.GOOS == "windows" && errors.Is(err, sharingViolation))
 }
 
 // RequestInstall is a handoff receipt, not a stop command. Call only after

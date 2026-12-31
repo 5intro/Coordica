@@ -15,6 +15,11 @@ describe('local Runner client', () => {
     expect(new Headers(fetch.mock.calls[0][1].headers).has('Authorization')).toBe(false);
   });
 
+  it('diagnoses a local discovery failure without assuming a remote Center outage', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('fetch failed')));
+    await expect(new LocalClient().info()).rejects.toThrow('本机工作台服务未响应。');
+  });
+
   it('uses only the node-scoped local endpoint without sending a browser credential', async () => {
     const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(nodeSnapshot)));
     vi.stubGlobal('fetch', fetch);
@@ -122,4 +127,46 @@ describe('local Runner client', () => {
     await expect(new LocalClient().submitRequirement({ title: '新增搜索', body: '' }, nodeID))
       .rejects.toThrow('需求正文不能为空。');
   });
+});
+
+describe('Runner scope in mixed versions', () => {
+  const task = { ...nodeSnapshot.tasks![0], id: 'only-assigned', assigned_node_id: nodeSnapshot.node.id };
+  const workbench = { documents: [], reviews: [], tests: [] };
+  const snapshot = { ...nodeSnapshot, tasks: [task, ...nodeSnapshot.tasks!], assigned_task_ids: [task.id], workbench };
+  const candidate = { id: 'candidate', task_id: localRun.task_id, commit: 'fixed', state: 'reviewing' };
+  const counts = { ...candidate, passed: 2, failed: 1 };
+
+  it('recognizes a confirmed assignment without implying an execution or a candidate', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(snapshot)));
+    expect(await new LocalClient().snapshot()).toEqual(snapshot);
+  });
+
+  it.each([
+    { tasks: [{ ...task, assigned_node_id: 'other' }] },
+    { assigned_task_ids: ['missing'] },
+    { node: { ...snapshot.node, revoked: true } },
+    { workbench: { ...workbench, reviews: [{ ...candidate, task_id: task.id }] } },
+    { workbench: { ...workbench, tests: [counts] } },
+    { workbench: { ...workbench, reviews: [candidate], tests: [{ ...counts, commit: 'wrong' }] } },
+    { workbench: { ...workbench, tests: [{ ...counts, id: localRun.id, failed: -1 }] } },
+    { workbench: { ...workbench, shared_documents: [{ id: 'private', node_id: 'other', version: 1, digest: 'f'.repeat(64), title: 't', body: 'b' }] } },
+  ])('rejects an inconsistent assignment or receipt %#', async patch => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...snapshot, ...patch })));
+    await expect(new LocalClient().snapshot()).rejects.toHaveProperty('name', 'ApiError');
+  });
+});
+
+it('uses only loopback DSH configuration endpoints and validates exact override receipt',async()=>{
+ const client=new LocalClient();
+ const executable='C:\\My Tools\\dsh.exe';
+ const status={override:executable,resolved_path:'',source:'explicit',code:'explicit_unavailable',status:'pending',can_configure:true};
+ const fetch=vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(status),{status:200}))
+ .mockResolvedValueOnce(new Response(JSON.stringify(status),{status:200}));
+ vi.stubGlobal('fetch',fetch);
+ await client.dshCli();
+ await client.configureDSHCLI(executable);
+ expect(fetch.mock.calls[0][0]).toBe('/api/v1/local/dsh-cli');
+ expect(fetch.mock.calls[1][0]).toBe('/api/v1/local/dsh-cli');
+ expect(fetch.mock.calls[1][1]).toMatchObject({method:'POST',body:JSON.stringify({executable}),headers:{'X-Coordica-Local':'1'}});
+ expect(fetch.mock.calls[1][1].headers.Authorization).toBeUndefined();
 });

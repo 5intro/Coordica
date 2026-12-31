@@ -29,6 +29,11 @@ func (s *Service) recoverStopped(tx *store.Tx, p domain.Project, t *domain.Task,
 	if t.AuthorizationVersion != r.AuthorizationVersion || p.PolicyVersion != r.PolicyVersion {
 		return block("human_decision", "旧执行授权或项目策略已变化，不能自动恢复")
 	}
+	// Match Complete's no-replay rule. Stop evidence for a lost continuation
+	// does not authorize restoring the previous workspace a second time.
+	if r.Kind == "implement" && t.ScopeContinuation != nil {
+		return block("human_decision", "续作执行已停止，请核对保全记录后明确恢复")
+	}
 	// A different unknown process is also a fence. This matters after a restored
 	// backup or when a historical stop confirmation arrives out of order.
 	runs, e := store.List[domain.Run](tx, "run")
@@ -236,6 +241,9 @@ func (s *Service) TaskBudget(ctx context.Context, a Actor, key, id string, req d
 		t.BudgetSeconds = req.BudgetSeconds
 		t.MaxRepairs = req.MaxRepairs
 		t.MaxRetries = req.MaxRetries
+		if e := advanceScopeBudgetVersion(tx, t); e != nil {
+			return nil, e
+		}
 		t.Version++
 		if e := tx.Put("task", id, t); e != nil {
 			return nil, e

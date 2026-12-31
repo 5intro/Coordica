@@ -21,6 +21,9 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 	if err := domain.ValidateCapabilities(req.Capabilities); err != nil {
 		return nil, err
 	}
+	if err := validatePreflights(req); err != nil {
+		return nil, err
+	}
 	var readyTask *domain.Task
 	e := w.Service.DB.View(ctx, func(tx *store.Tx) error {
 		p, e := getProject(tx)
@@ -48,6 +51,8 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 			return domain.Fail("forbidden", "节点已撤销")
 		}
 		n.Capabilities = req.Capabilities
+		copyPreflightReceipt(&n, req)
+		n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
 		runs, e := store.List[domain.Run](tx, "run")
 		if e != nil {
 			return e
@@ -65,12 +70,24 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 		if e != nil {
 			return e
 		}
+		settings, e := automation(tx)
+		if e != nil {
+			return e
+		}
 		for _, t := range tasks {
+			shareOK, shareErr := shareClaimEligible(tx, t, n)
+			if shareErr != nil {
+				return shareErr
+			}
+			if !shareOK {
+				continue
+			}
+
 			if !assignmentContextCompatible(req, t) || !codexPilotClaimEligible(w.Service.CodexPilotRouting, t, n.ID) {
 				continue
 			}
-			_, _, optionsValid := nodeExecution(n, t.Tool)
-			if optionsValid && t.State == "ready" && t.ApprovedVersion > 0 && t.HoldReason == "" && t.CurrentRunID == "" && available(req.Capabilities, t.Tool) {
+			_, _, optionsValid := taskExecution(n, t.Tool, settings)
+			if optionsValid && executionPreflightReady(n, t.Tool, "implement") && nodeDeliveryEligible(p, n) && (!domain.NodePublication(p) || taskDirected(t)) && t.State == "ready" && t.ApprovedVersion > 0 && t.HoldReason == "" && t.CurrentRunID == "" && available(req.Capabilities, t.Tool) {
 				if goalGate(tx, &t, false) != nil || !nodeAllows(n, t.Tool, "implement") {
 					continue
 				}
@@ -99,6 +116,11 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 	}
 	var base string
 	if readyTask != nil {
+		// A lost reply may already name a Run (or no assignment at all).
+		// Unrelated ready work must not make that receipt depend on Git.
+		if raw, found, err := replayMutation(ctx, w.Service, a, key, "run.claim", req, claimAuthority(a)); err != nil || found {
+			return raw, err
+		}
 		base, e = w.Base(ctx)
 		if e != nil {
 			return nil, claimCloneDiagnostic(e, a.NodeID, *readyTask)

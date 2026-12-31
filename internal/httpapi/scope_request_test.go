@@ -157,7 +157,7 @@ func TestMCPHTTPApplicationScopeTriggerAndReplay(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if snap.ScopeRequests[0].State != "consumed" || snap.Tasks[0].State != "ready" || snap.Tasks[0].HoldReason != "" {
-		t.Fatal("MCP scope request never automatically progressed", snap.Decisions)
+	if snap.ScopeRequests[0].State != "awaiting_owner" || snap.Tasks[0].State != "executing" || snap.Tasks[0].HoldReason != "scope_requested" || snap.Tasks[0].AuthorizationVersion != assignment.Task.AuthorizationVersion || len(snap.Tasks[0].AllowedPaths) != 1 || len(snap.ScopeRequests[0].ProposedPaths) != 2 || snap.Tasks[0].DevelopmentNodeID != node.NodeID {
+		t.Fatal("MCP scope proposal failed to hold exact original authority pending Owner", snap.Decisions)
 	}
 }

@@ -32,6 +32,7 @@ type Server struct {
 	UI         fs.FS
 	CenterURL  string
 	DshResults DshResultsReader
+	DSHCLI     DSHCLIConfigurator
 	Updates    *selfupdate.Manager
 }
 
@@ -47,6 +48,10 @@ func (s *Server) Handler() http.Handler {
 		}
 	}
 	mux.HandleFunc("GET /api/v1/local/state", s.state)
+	if s.DSHCLI != nil {
+		mux.HandleFunc("GET /api/v1/local/dsh-cli", s.dshCLIStatus)
+		mux.HandleFunc("POST /api/v1/local/dsh-cli", s.dshCLIChange)
+	}
 	if s.DshResults != nil {
 		mux.HandleFunc("GET /api/v1/local/dsh-results", s.dshResults)
 	}
@@ -162,6 +167,10 @@ func upstreamProblem(w http.ResponseWriter, err error) {
 			code, message = upstream.Problem.Code, "请求已变化，请刷新后重新提交"
 		}
 		problem(w, upstream.Status, code, message)
+		return
+	}
+	if code, message, ok := connectionDiagnostic(err); ok {
+		problem(w, http.StatusBadGateway, code, message)
 		return
 	}
 	problem(w, http.StatusBadGateway, "center_unavailable", "暂时无法连接中心，请稍后重试")

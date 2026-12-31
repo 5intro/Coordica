@@ -37,11 +37,21 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		}
 		completion.ElapsedSeconds = int64(time.Since(record.StartedAt) / time.Second)
 		if err != nil {
+			if assignment.Run.Kind == "implement" || errors.Is(err, agent.ErrExecutionPreflight) ||
+				errors.Is(err, agent.ErrExecutionCommandDenied) || errors.Is(err, agent.ErrExecutionStartupEncoding) || errors.Is(err, agent.ErrExecutionNetwork) {
+				setExecutionFailure(&completion, err)
+			}
 			completion.Detail = shortDetail(err)
-			localFailure := agent.ExecutionFailureDetail(err, completion.Quiescent)
-			if localFailure != "" {
-				completion.Detail = localFailure
-			} else if strings.TrimSpace(outputText) != "" {
+			if completion.ExecutionFailureCode == "environment_unready" || completion.ExecutionFailureCode == "command_denied" || completion.ExecutionFailureCode == "scope_violation" {
+				// Local evidence remains in the original run directory; avoid
+				// exporting raw paths/command/proxy output for these failures.
+				completion.Detail = completion.ExecutionFailureCode
+				if localFailure := agent.ExecutionFailureDetail(err, completion.Quiescent); localFailure != "" {
+					completion.Detail += ": " + localFailure
+				}
+				outputText = ""
+			}
+			if strings.TrimSpace(outputText) != "" {
 				text, cut := boundedText(r.safeText(outputText), 2048)
 				completion.Detail += "; agent output: " + text
 				if cut {
@@ -60,6 +70,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			// Receipt replay must precede Complete, including after a restart.
 			if record.Intent.Settled {
 				completion.Detail = record.Intent.Completion.Detail
+				completion.ScopePreservation = record.Intent.Completion.ScopePreservation
 				record.Request = &completion
 			} else {
 				record.Intent.Completion = completion
@@ -141,12 +152,24 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		finish(err)
 		return
 	}
+	if assignment.ScopeContinuation != nil {
+		if err = r.restoreScopePreservation(ctx, assignment, assignment.ScopeContinuation, record.WorkDir); err != nil {
+			completion.Status = domain.CompletionTerminalFailure
+			finish(scopeSafeFailure("原范围保全续作校验失败：需 Owner 核对，禁止从零执行", err))
+			return
+		}
+		r.report("scope.continued", assignment.Run.ID, "已校验并恢复原节点受授权差异")
+	}
+
 	definition, registered := r.registry.Resolve(assignment.Run.Tool)
 	if !registered {
 		finish(errors.New("assignment tool is not locally registered"))
 		return
 	}
 	prompt := assignmentPrompt(assignment, definition.CommitMode)
+	if assignment.ScopeContinuation != nil {
+		prompt += "\nThe original approved scope preservation has been restored and verified in this fixed-base workspace. Review the existing edits and continue this task; do not discard or redo them blindly.\n"
+	}
 	if err := domain.ValidateAssignmentContext(assignment); err != nil {
 		finish(err)
 		return
@@ -261,14 +284,14 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	if persistErr != nil {
 		err = errors.Join(err, persistErr)
 	}
+	if ctx.Err() != nil && completion.Quiescent {
+		completion.Status = "stopped"
+	}
 	if err != nil {
-		if agent.ExecutionFailureCode(err) != "" {
-			// Local environment failures need an explicit Owner decision, not
-			// blind repair/another review on the same broken sandbox.
+		if assignment.Run.Kind == "implement" && ctx.Err() == nil && errors.Is(err, agent.ErrDSHPromptRejected) {
 			completion.Status = domain.CompletionTerminalFailure
-		} else if assignment.Run.Kind == "implement" && ctx.Err() == nil && errors.Is(err, agent.ErrDSHPromptRejected) {
-			completion.Status = domain.CompletionTerminalFailure
-		} else if assignment.Run.Kind == "review" && persistErr == nil && errors.Is(err, agent.ErrProtocol) {
+		}
+		if assignment.Run.Kind == "review" && persistErr == nil && agent.ExecutionFailureCode(err) == "" && errors.Is(err, agent.ErrProtocol) {
 			err = r.reviewProtocolFailure(ctx, record.WorkDir, base, result, &completion, err)
 		}
 		finish(err)
@@ -297,26 +320,35 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			// Never convert a scope/block intent to an ordinary repair failure.
 			completion.Status = "stopped"
 			completion.IntentStatus = intent.Status
+			var preservation *domain.ScopePreservationReceipt
 			if intent.Status == "scope_requested" {
-				if err = r.git.VerifyClean(ctx, record.WorkDir, base); err != nil {
-					finish(fmt.Errorf("native scope/block intent requires unchanged fixed workspace: %w", err))
-					return
-				}
 				if _, err = gitops.NewScope(intent.RequestedPaths, nil); err != nil {
 					finish(err)
 					return
 				}
+				// Never read a changing workspace while its Agent process is running.
+				// The actual stopped-tree proof above gates the bounded private capture.
+				preservation, err = r.preserveScope(ctx, record)
+				if err != nil {
+					finish(scopeSafeFailure("原工作区保留；范围保全校验失败，未申请额外授权", err))
+					return
+				}
+				if preservation.State == "partial" {
+					finish(errors.New("合规差异已本地保全；存在未核对的异常或越权路径，未申请额外授权"))
+					return
+				}
+				completion.ScopePreservation = preservation
 			}
 			if ctx.Err() != nil {
 				finish(ctx.Err())
 				return
 			}
-			completion.Detail = "native " + intent.Status + " intent; actual process tree stopped; fixed workspace unchanged"
+			completion.Detail = "native " + intent.Status + " intent; process stopped; verified original authorized differences preserved locally"
 			if intent.Status == "blocked" {
 				completion.Detail = "native blocked intent; actual process tree stopped; workspace preserved without snapshot"
 			}
 			completion.ElapsedSeconds = int64(time.Since(record.StartedAt) / time.Second)
-			record.Intent = &intentHandoff{Intent: intent, Key: intentKey(assignment.Run), Completion: completion}
+			record.Intent = &intentHandoff{Intent: intent, Key: intentKey(assignment.Run), Completion: completion, Preservation: preservation}
 			if err = writePrivateJSON(r.spoolPath(assignment.Run.ID), record); err != nil {
 				finish(err)
 				return
@@ -381,7 +413,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		}
 	} else {
 		if head == base {
-			finish(errors.New("implementation produced no committed change"))
+			finish(gitops.ErrNoChanges)
 			return
 		}
 		bundlePath := filepath.Join(dir, "result.bundle")
@@ -409,7 +441,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 
 const nativeIntentPrompt = `
 Native execution intent protocol v1: return ONLY a JSON object matching the supplied output schema with EXACT fields version=1, status, requested_paths (non-null string array), reason (string), summary (nonempty string). No Markdown or prose outside JSON.
-If task paths are insufficient, STOP before editing any files and return status="scope_requested", the exact additional repository paths in requested_paths, and a nonempty reason. Leave the fixed workspace unchanged. The Runner will submit your request after your actual process tree stops; it grants no permission. Wait for a new assignment with extended authority before implementing. Do not call HTTP or configure MCP yourself.
+If task paths are insufficient, STOP before editing outside the original approved paths and return status="scope_requested", the exact additional repository paths in requested_paths, and a nonempty reason. Retain your already authorized edits in the workspace; do not delete them or edit requested files. The Runner will preserve only verified authorized changes after your process tree stops, then submit the request. It grants no permission. Wait for an explicitly authorized continuation on the original node. Do not call HTTP or configure MCP yourself.
 For major changes or other blockers, leave the fixed workspace unchanged and return status="blocked", requested_paths=[], and a nonempty reason. Never approve or carry out a major change yourself.
 When implementation and relevant checks are finished within current scope, return status="completed", requested_paths=[], reason="", and a summary. This is intent only: Runner still verifies actual changes, scope, fixed base, and process quiescence before snapshotting.
 `

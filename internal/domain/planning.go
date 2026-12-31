@@ -75,6 +75,11 @@ type PlanningMessageRequest struct {
 	Text            string `json:"text"`
 }
 type TaskProposal struct {
+	WorkShareID    string `json:"work_share_id,omitempty"`
+	WorkShareTitle string `json:"work_share_title,omitempty"`
+	ProposedNodeID string `json:"proposed_node_id,omitempty"`
+	ParentTaskID   string `json:"parent_task_id,omitempty"`
+
 	TestRunID      string   `json:"test_run_id,omitempty"`
 	Key            string   `json:"key"`
 	Title          string   `json:"title"`
@@ -181,12 +186,13 @@ type ToolScheduling struct {
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 type NodeConfigureRequest struct {
-	ExpectedVersion int64            `json:"expected_version"`
-	Name            string           `json:"name"`
-	Capacity        int              `json:"capacity"`
-	Draining        bool             `json:"draining"`
-	DisabledNewWork bool             `json:"disabled_new_work"`
-	Tools           []ToolScheduling `json:"tools"`
+	SaveUnverifiedPreferences bool             `json:"save_unverified_preferences,omitempty"`
+	ExpectedVersion           int64            `json:"expected_version"`
+	Name                      string           `json:"name"`
+	Capacity                  int              `json:"capacity"`
+	Draining                  bool             `json:"draining"`
+	DisabledNewWork           bool             `json:"disabled_new_work"`
+	Tools                     []ToolScheduling `json:"tools"`
 }
 type BlockItem struct {
 	Kind     string   `json:"kind"`
@@ -210,11 +216,20 @@ type GoalContext struct {
 
 // RunScopeRequest is bound to the authenticated Run transport, never an owner grant.
 type RunScopeRequest struct {
+	Preservation *ScopePreservationReceipt `json:"preservation,omitempty"`
+
 	Generation int64    `json:"generation"`
 	Reason     string   `json:"reason"`
 	Paths      []string `json:"paths"`
 }
 type ScopeAssessment struct {
+	PreservationRequired bool                      `json:"preservation_required,omitempty"`
+	Preservation         *ScopePreservationReceipt `json:"preservation,omitempty"`
+
+	NodeID        string   `json:"node_id,omitempty"`
+	ProposedPaths []string `json:"proposed_paths,omitempty"`
+	Resolution    string   `json:"resolution,omitempty"`
+
 	ID                       string   `json:"id"`
 	Version                  int64    `json:"version"`
 	RunID                    string   `json:"run_id"`
@@ -229,4 +244,12 @@ type ScopeAssessment struct {
 	Reason                   string   `json:"reason"`
 	Paths                    []string `json:"paths"`
 	State                    string   `json:"state"`
+}
+
+// ScopeResolutionRequest names one proposed scope and current task version.
+type ScopeResolutionRequest struct {
+	ExpectedVersion     int64  `json:"expected_version"`
+	ExpectedTaskVersion int64  `json:"expected_task_version"`
+	Action              string `json:"action"`
+	Reason              string `json:"reason"`
 }

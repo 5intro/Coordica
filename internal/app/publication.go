@@ -55,7 +55,23 @@ func (s *Service) ConfigurePublication(ctx context.Context, a Actor, key string,
 		if e = initializationQuiet(tx); e != nil {
 			return nil, e
 		}
+		if domain.NodePublication(p) {
+			if err := nodeDeliveryQuiet(tx); err != nil {
+				return nil, err
+			}
+		}
 		p.Publication = &in.Policy
+		tasks, err := store.List[domain.Task](tx, "task")
+		if err != nil {
+			return nil, err
+		}
+		for _, t := range tasks {
+			if !domain.TaskFinished(t) && t.MergeNodeID != "" {
+				if domain.NodePublication(p) == (t.MergeNodeID == "center") {
+					return nil, domain.Fail("conflict", "未结束任务有明确合并责任，请先核对任务配置再切换交付模式")
+				}
+			}
+		}
 		if e = domain.ValidatePublication(p); e != nil {
 			return nil, e
 		}
@@ -126,8 +142,14 @@ func (w *Integrator) syncPullRequest(ctx context.Context, c domain.Candidate, fo
 		if e != nil && !errors.Is(e, domain.ErrNotFound) {
 			return e
 		}
+		if b.TaskID == "" && domain.NodePublication(p) {
+			return nil
+		}
 		if b.TaskID == "" {
 			b = pullRequestBinding{TaskID: t.ID, Branch: "coordica/" + t.ID}
+		}
+		if domain.NodePublication(p) && (b.CandidateID != c.ID || b.Desired != c.Commit || b.Head != c.Commit || b.Number == 0) {
+			return nil
 		}
 		if b.Desired != "" && b.Head != b.Desired && (b.CandidateID != c.ID || b.Desired != c.Commit) {
 			previous := b
@@ -164,40 +186,49 @@ func (w *Integrator) syncPullRequest(ctx context.Context, c domain.Candidate, fo
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	spec := pullSpec(p, t, c, b)
-	w.mu.Lock()
-	e = w.Git.UpdateWorkBranch(ctx, w.repo(), p.RepositoryURL, "refs/heads/"+b.Branch, gitops.OID(b.Head), gitops.OID(c.Commit))
-	w.mu.Unlock()
-	if e != nil {
-		return c, w.recordPullError(ctx, c, "工作分支同步失败；需核对远端后重试")
-	}
-	// Record the branch ACK independently of subsequent API calls. A later
-	// candidate can then use a precise old-value lease even after a crash.
-	e = s.DB.Update(ctx, func(tx *store.Tx) error {
-		var current pullRequestBinding
-		if e := tx.Get("pull_request", t.ID, &current); e != nil {
-			return e
+	if !domain.NodePublication(p) {
+		w.mu.Lock()
+		e = w.Git.UpdateWorkBranch(ctx, w.repo(), p.RepositoryURL, "refs/heads/"+b.Branch, gitops.OID(b.Head), gitops.OID(c.Commit))
+		w.mu.Unlock()
+		if e != nil {
+			return c, w.recordPullError(ctx, c, "工作分支同步失败；需核对远端后重试")
 		}
-		if current.Desired != c.Commit || current.CandidateID != c.ID {
-			return domain.Fail("stale_run", "PR 绑定已变化")
+		// Record the branch ACK independently of subsequent API calls. A later
+		// candidate can then use a precise old-value lease even after a crash.
+		e = s.DB.Update(ctx, func(tx *store.Tx) error {
+			var current pullRequestBinding
+			if e := tx.Get("pull_request", t.ID, &current); e != nil {
+				return e
+			}
+			if current.Desired != c.Commit || current.CandidateID != c.ID {
+				return domain.Fail("stale_run", "PR 绑定已变化")
+			}
+			current.Head = c.Commit
+			if current.ReviewState != "" && b.Head != c.Commit {
+				current.ReviewState = ""
+			}
+			b = current
+			return tx.Put("pull_request", t.ID, current)
+		})
+		if e != nil {
+			return c, e
 		}
-		current.Head = c.Commit
-		if current.ReviewState != "" && b.Head != c.Commit {
-			current.ReviewState = ""
-		}
-		b = current
-		return tx.Put("pull_request", t.ID, current)
-	})
-	if e != nil {
-		return c, e
 	}
 	if ok, e := w.eligible(ctx, c); e != nil || !ok {
 		return c, e
 	}
-	facts, e := w.PullRequests.Ensure(ctx, spec)
+	var facts domain.PullRequestStatus
+	if domain.NodePublication(p) {
+		facts, e = w.PullRequests.Inspect(ctx, spec)
+	} else {
+		facts, e = w.PullRequests.Ensure(ctx, spec)
+	}
 	if e != nil {
 		return c, w.recordPullError(ctx, c, "PR 同步失败；保留原分支与 PR 绑定等待核对")
 	}
-	if facts.Head == c.Commit && facts.State == "open" {
+	// Approval belongs to this exact head/base pair. A moved base goes
+	// straight to invalidation without first publishing a stale success.
+	if facts.Head == c.Commit && facts.Base == c.Main && facts.State == "open" {
 		state, allowed, err := w.reserveReviewStatus(ctx, c, facts)
 		if err != nil || !allowed {
 			return c, err

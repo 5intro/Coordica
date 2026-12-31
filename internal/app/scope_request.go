@@ -44,9 +44,20 @@ func (s *Service) RequestScope(ctx context.Context, a Actor, key, id string, req
 		if e != nil {
 			return nil, e
 		}
-		v := domain.ScopeAssessment{ID: ID("scope_"), Version: 1, RunID: r.ID, Generation: r.Generation, TaskID: t.ID, TaskVersion: t.Version + 1, AuthorizationVersion: t.AuthorizationVersion, GoalVersion: t.GoalVersion, GoalAuthorizationVersion: t.GoalAuthorizationVersion, AutomationVersion: settings.Version, PolicyVersion: p.PolicyVersion, Reason: req.Reason, Paths: req.Paths, State: "waiting_stop"}
+		if t.DevelopmentNodeID == "" && t.CodexPilotNodeID == "" {
+			t.DevelopmentNodeID = r.NodeID
+		}
+		if node, e := developmentNode(tx, t); e != nil || node != r.NodeID {
+			return nil, domain.Fail("stale_run", "原开发节点已变化")
+		}
+		if err := domain.ValidateScopePreservation(req.Preservation, r); err != nil {
+			return nil, err
+		}
+		// Request-time preservation is metadata, not terminal stop evidence.
+		v := domain.ScopeAssessment{PreservationRequired: true, Preservation: req.Preservation, NodeID: r.NodeID, ID: ID("scope_"), Version: 1, RunID: r.ID, Generation: r.Generation, TaskID: t.ID, TaskVersion: t.Version + 1, AuthorizationVersion: t.AuthorizationVersion, GoalVersion: t.GoalVersion, GoalAuthorizationVersion: t.GoalAuthorizationVersion, AutomationVersion: settings.Version, PolicyVersion: p.PolicyVersion, Reason: req.Reason, Paths: req.Paths, State: "waiting_stop"}
 		t.HoldReason = "scope_requested"
 		t.Version++
+		r.ScopePreservationRequired = true
 		r.State = "cancel_requested"
 		r.Detail = req.Reason
 		r.Version++
@@ -153,7 +164,7 @@ func (w *PlanningWorker) queueScopes(ctx context.Context) error {
 				return e
 			}
 			reason := ""
-			if old.Generation != v.Generation || old.AuthorizationVersion != v.AuthorizationVersion || t.Generation != v.Generation || t.AuthorizationVersion != v.AuthorizationVersion || t.GoalVersion != v.GoalVersion || t.GoalAuthorizationVersion != v.GoalAuthorizationVersion || t.HoldReason != "scope_requested" || (t.CurrentRunID != "" && t.CurrentRunID != old.ID) || t.CurrentCandidateID != "" || t.State != "executing" {
+			if !scopeRunBindingMatches(tx, t, v, old) || old.Generation != v.Generation || old.AuthorizationVersion != v.AuthorizationVersion || t.Generation != v.Generation || t.AuthorizationVersion != v.AuthorizationVersion || t.GoalVersion != v.GoalVersion || t.GoalAuthorizationVersion != v.GoalAuthorizationVersion || t.HoldReason != "scope_requested" || (t.CurrentRunID != "" && t.CurrentRunID != old.ID) || t.CurrentCandidateID != "" || t.State != "executing" {
 				reason = "scope request authority changed"
 			}
 			if goalGate(tx, &t, false) != nil || !settings.Enabled || settings.Version != v.AutomationVersion || p.PolicyVersion != v.PolicyVersion || p.Paused {
@@ -319,7 +330,7 @@ func (s *Service) deriveScope(tx *store.Tx, r *domain.PlanningRun, d domain.Plan
 	if e := tx.Get("run", v.RunID, &old); e != nil {
 		return e
 	}
-	if v.State != "queued" || v.AutomationVersion != settings.Version || !settings.Enabled || r.AutomationVersion != settings.Version || v.PolicyVersion != p.PolicyVersion || p.Paused || v.TaskVersion != t.Version || v.Generation != t.Generation || old.Generation != v.Generation || old.AuthorizationVersion != v.AuthorizationVersion || !old.Quiescent || (old.State != "stopped" && old.State != "lost") || t.AuthorizationVersion != v.AuthorizationVersion || t.GoalVersion != v.GoalVersion || t.GoalAuthorizationVersion != v.GoalAuthorizationVersion || t.HoldReason != "scope_requested" || t.CurrentRunID != "" || t.CurrentCandidateID != "" || t.State != "executing" {
+	if !scopeRunBindingMatches(tx, t, v, old) || v.State != "queued" || v.AutomationVersion != settings.Version || !settings.Enabled || r.AutomationVersion != settings.Version || v.PolicyVersion != p.PolicyVersion || p.Paused || v.TaskVersion != t.Version || v.Generation != t.Generation || old.Generation != v.Generation || old.AuthorizationVersion != v.AuthorizationVersion || !old.Quiescent || (old.State != "stopped" && old.State != "lost") || t.AuthorizationVersion != v.AuthorizationVersion || t.GoalVersion != v.GoalVersion || t.GoalAuthorizationVersion != v.GoalAuthorizationVersion || t.HoldReason != "scope_requested" || t.CurrentRunID != "" || t.CurrentCandidateID != "" || t.State != "executing" {
 		return domain.Fail("conflict", "scope request authority changed")
 	}
 	if e := goalGate(tx, &t, false); e != nil {
@@ -370,35 +381,17 @@ func (s *Service) deriveScope(tx *store.Tx, r *domain.PlanningRun, d domain.Plan
 			return e
 		}
 	}
-	t.AllowedPaths = append([]string{}, q.Paths...)
-	t.AuthorizationVersion++
-	t.Version++
-	t.HoldReason = ""
-	t.State = "ready"
-	t.ApprovedVersion = t.Version
-	v.State = "consumed"
+	// Leader's assessment is evidence and an exact proposal, not an
+	// authority grant. The original task, paths, versions and stopped Run
+	// remain unchanged until a separate versioned Owner decision.
+	v.State = "awaiting_owner"
+	v.ProposedPaths = append([]string{}, q.Paths...)
+	v.TaskVersion = t.Version
 	v.Version++
-	if e := tx.Put("task", t.ID, t); e != nil {
-		return e
-	}
 	if e := tx.Put("scope_request", v.ID, v); e != nil {
 		return e
 	}
-	decisions, e := store.List[domain.Decision](tx, "decision")
-	if e != nil {
-		return e
-	}
-	for _, decision := range decisions {
-		if decision.Status == "open" && decision.SourceKind == "scope_request" && decision.SourceID == v.ID && decision.Kind == "scope_wait_stop" {
-			decision.Status = "resolved"
-			decision.Version++
-			decision.Resolution = "actual old stop received; ordinary scope consumed"
-			if e = tx.Put("decision", decision.ID, decision); e != nil {
-				return e
-			}
-		}
-	}
-	return s.audit(tx, Actor{ID: "leader"}, "task.scope", t.ID, v.ID+": "+q.Reason)
+	return s.audit(tx, Actor{ID: "leader"}, "scope.awaiting_owner", v.ID, q.Reason)
 }
 
 func (s *Service) blockScopeAssessment(tx *store.Tx, r domain.PlanningRun, d domain.PlanningDocument, detail string) error {

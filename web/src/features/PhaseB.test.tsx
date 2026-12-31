@@ -235,10 +235,11 @@ describe('Phase B owner writes and authority fences', () => {
     const { client, refresh, write } = controls();
     render(<DecisionResolve decision={{ ...decision, actions: [selected] }} client={client} refresh={refresh} />);
     fireEvent.change(screen.getByLabelText('决策操作'), { target: { value: selected } });
-    expect(screen.getByText(/主要记录决策选择/).textContent).toContain('本身不会编辑或授权目标，也不会改变预算');
+    if (selected === 'edit_checks') expect(screen.getByText(/仅登记处理选择/).textContent).toContain('不会自动修订检查参数');
+    else expect(screen.getByText(/主要记录决策选择/).textContent).toContain('本身不会编辑或授权目标，也不会改变预算');
     fireEvent.change(screen.getByLabelText('决策证据'), { target: { value: 'Owner reviewed the source' } });
     fireEvent.click(screen.getByRole('button', { name: '提交决策处理' }));
-    await screen.findByText('决策选择已记录；目标编辑、目标授权或预算调整仍须按需在来源对象执行，以中心状态为准。');
+    await screen.findByText(selected === 'edit_checks' ? '检查配置处理选择已记录。请前往固定候选查看原检查证据，明确修订并重验；本操作不会修改检查政策。' : '决策选择已记录；目标编辑、目标授权或预算调整仍须按需在来源对象执行，以中心状态为准。');
     expect(write).toHaveBeenCalledTimes(1);
     expect(write).toHaveBeenCalledWith('/decisions/d/resolve', { expected_version: 4, expected_source_version: 9, action: selected, evidence: 'Owner reviewed the source' });
   });

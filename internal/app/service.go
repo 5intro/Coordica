@@ -26,6 +26,7 @@ type Service struct {
 	CodexPilotRouting bool
 	LeaderCatalog     LeaderCatalog
 	Source            AnalysisSource
+	scopeVerifier     ScopeTreeVerifier
 	initMu            sync.Mutex
 	initCancels       map[string]context.CancelFunc
 	DB                *store.Store
@@ -149,7 +150,7 @@ func (s *Service) Export(ctx context.Context, a Actor) (domain.Snapshot, error) 
 	return s.snapshot(ctx, a, -1)
 }
 func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain.Snapshot, error) {
-	v := domain.Snapshot{APIVersion: domain.APIVersion, CodexPilotRouting: s.CodexPilotRouting}
+	v := domain.Snapshot{APIVersion: domain.APIVersion, TaskLifecycleRouting: true, ScopePreviewSupported: true, CheckParameterRevisionSupported: true, WorkShareRouting: true, NodeDeliverySupported: true, CodexPilotRouting: s.CodexPilotRouting}
 	if err := owner(a); err != nil {
 		return v, err
 	}
@@ -167,11 +168,26 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 		if v.Tasks, err = store.List[domain.Task](tx, "task"); err != nil {
 			return err
 		}
+		if v.WorkShares, err = store.List[domain.WorkShare](tx, "work_share"); err != nil {
+			return err
+		}
+		for i := range v.Tasks {
+			if err = sharePresentation(tx, &v.Tasks[i], v.WorkShares, s.Now()); err != nil {
+				return err
+			}
+		}
 		if v.Runs, err = store.List[domain.Run](tx, "run"); err != nil {
 			return err
 		}
 		if v.Candidates, err = store.List[domain.Candidate](tx, "candidate"); err != nil {
 			return err
+		}
+		if v.Project != nil {
+			for i := range v.Candidates {
+				if err = deliveryPresentation(tx, *v.Project, &v.Candidates[i], s.Now()); err != nil {
+					return err
+				}
+			}
 		}
 		if v.TestSuites, err = store.List[domain.TestSuite](tx, "test_suite"); err != nil {
 			return err
@@ -334,7 +350,18 @@ func (s *Service) CreateTask(ctx context.Context, a Actor, key string, t domain.
 				return nil, err
 			}
 		}
-		clean := domain.Task{CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
+		if err := inheritWorkShare(tx, &t); err != nil {
+			return nil, err
+		}
+		if err := validTaskRouting(tx, p, t); err != nil {
+			return nil, err
+		}
+		// An explicit Runner merge is valid only on the development host.
+		// Pin a share-derived host now so a pre-claim handoff moves both roles.
+		if t.MergeNodeID != "" && t.MergeNodeID != "center" {
+			t.DevelopmentNodeID = t.MergeNodeID
+		}
+		clean := domain.Task{DevelopmentNodeID: t.DevelopmentNodeID, ReviewNodeID: t.ReviewNodeID, MergeNodeID: t.MergeNodeID, WorkShareID: t.WorkShareID, ParentTaskID: t.ParentTaskID, CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
 		var bindingErr error
 		clean.RequirementRevisions, bindingErr = requirementBindings(tx, clean.RequirementIDs)
 		if bindingErr != nil {
@@ -351,7 +378,7 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 		return nil, err
 	}
 	return s.mutateWithCheck(ctx, a, key, "task."+id+"."+action, req, func(tx *store.Tx) error {
-		if action == "approve" || action == "resume" || action == "retry-integration" {
+		if action == "approve" || action == "resume" || action == "retry-integration" || action == "retry-checks" {
 			return baselineGate(tx, nil, false)
 		}
 		return nil
@@ -364,6 +391,10 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			return nil, err
 		}
 		switch action {
+		case "retry-checks":
+			if err := s.retryCandidateChecks(tx, a, &t); err != nil {
+				return nil, err
+			}
 		case "retry-integration":
 			if err := s.retryCandidatePreparation(tx, a, &t); err != nil {
 				return nil, err
@@ -384,11 +415,19 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			if domain.TaskFinished(t) {
 				return nil, domain.Fail("conflict", "任务已结束")
 			}
+			// These holds already prohibit dispatch. Replacing one with a
+			// generic pause would bypass its decision or fresh proof on resume.
+			if t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" || t.HoldReason == "execution_preflight_failed" || t.HoldReason == "check_configuration" {
+				return nil, domain.Fail("conflict", "任务已等待范围决定、执行预检或检查配置修正，不能改为普通暂停")
+			}
 			t.HoldReason = "paused"
 			if err := requestStop(tx, t.ID); err != nil {
 				return nil, err
 			}
 		case "resume":
+			if t.HoldReason == "check_configuration" {
+				return nil, domain.Fail("conflict", "请先修正检查参数并显式重新验证原候选")
+			}
 			if t.CodexPilotNodeID != "" && t.Generation != 0 && t.CurrentCandidateID == "" {
 				return nil, domain.Fail("conflict", "Codex 内测任务已领取，请查看该次运行记录")
 			}
@@ -397,6 +436,20 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			}
 			if e := requireQuiescence(tx, t.ID); e != nil {
 				return nil, e
+			}
+			if e := requirePreflightResume(tx, t, s.Now()); e != nil {
+				return nil, e
+			}
+			if t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" {
+				requests, e := store.List[domain.ScopeAssessment](tx, "scope_request")
+				if e != nil {
+					return nil, e
+				}
+				for _, v := range requests {
+					if v.TaskID == t.ID && (v.State == "waiting_stop" || v.State == "queued" || v.State == "awaiting_owner" || (v.State == "blocked" || v.State == "denied") && v.PreservationRequired && t.ScopeContinuation == nil) {
+						return nil, domain.Fail("conflict", "请先确认或拒绝原范围申请")
+					}
+				}
 			}
 			if e := verifyLegacyBudgetResume(tx, &t); e != nil {
 				return nil, e
@@ -588,6 +641,9 @@ func (s *Service) Scope(ctx context.Context, a Actor, key, id string, req domain
 			if c.State == "landing" || c.State == "reconciling" {
 				return nil, domain.Fail("conflict", "外部更新尚在对账，不能替换授权")
 			}
+		}
+		if t.ScopeContinuation != nil || t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" {
+			return nil, domain.Fail("conflict", "请使用原范围申请的明确审批/补授，不能绕过保全核对")
 		}
 		t.AllowedPaths = req.AllowedPaths
 		if e := validateTaskScope(tx, t.AllowedPaths); e != nil {

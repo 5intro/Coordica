@@ -39,7 +39,7 @@ func TestWindowsRestartKeepsUnknownJobTreeBlocked(t *testing.T) {
 			completions := 0
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				if req.Method == "GET" {
-					respond(w, domain.Run{ID: "run_test", Generation: 7, State: "lost"})
+					respond(w, domain.Run{ID: "run_test", NodeID: "node_test", Generation: 7, State: "lost"})
 					return
 				}
 				completions++
@@ -50,7 +50,7 @@ func TestWindowsRestartKeepsUnknownJobTreeBlocked(t *testing.T) {
 				if value.Quiescent {
 					t.Error("restart inferred Job quiescence from a missing parent")
 				}
-				respond(w, domain.Run{ID: "run_test", Generation: 7, State: "lost"})
+				respond(w, domain.Run{ID: "run_test", NodeID: "node_test", Generation: 7, State: "lost"})
 			}))
 			defer server.Close()
 			r := testRunner(t, server)

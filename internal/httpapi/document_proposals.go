@@ -33,6 +33,15 @@ func registerDocumentReviews(mux *http.ServeMux, s *Server) {
 		out, err := reviews.Generate(r.Context(), r.Context().Value(actorKey{}).(app.Actor), r.Header.Get("Idempotency-Key"), in)
 		respond(w, out, err)
 	}))
+	mux.HandleFunc("POST /api/v1/documents/proposals/share", s.auth("owner", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.DocumentShareRequest
+		if err := decodeDocumentRequest(r, &in, "project_id", "document_id", "document_version", "digest", "node_id", "expected_version", "action"); err != nil {
+			respond(w, nil, err)
+			return
+		}
+		out, err := reviews.Share(r.Context(), r.Context().Value(actorKey{}).(app.Actor), r.Header.Get("Idempotency-Key"), in)
+		respond(w, out, err)
+	}))
 	mux.HandleFunc("POST /api/v1/documents/proposals/decide", s.auth("owner", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.DocumentProposalDecisionRequest
 		if err := decodeDocumentRequest(r, &in, "project_id", "proposal_id", "expected_version", "digest", "action"); err != nil {

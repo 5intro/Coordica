@@ -9,12 +9,13 @@ const stateLabels: Record<string, string> = {
   prechecking: '预检查 · 尚未进入审查', validating: '验证中', ready_to_land: '审查通过 · 待集成', landing: '写入中', dispatching: '已派发',
   landed: '已进入主线', rejected: '已拒绝', invalidated: '已失效', reconciling: '对账中',
   paused: '已暂停', approve: '评审通过', changes_requested: '需要修改', blocked: '阻断',
+  awaiting_owner: '等待 Owner 审核', denied: '已拒绝范围申请',
   history_only: '历史活动 · 未保留结束状态', history_unavailable: '历史活动已过期',
 };
 const green = new Set(['verified', 'integrated', 'succeeded', 'landed', 'approve']);
 const active = new Set(['executing', 'starting', 'running', 'reviewing', 'validating', 'landing']);
-const red = new Set(['failed', 'lost', 'rejected', 'changes_requested']);
-const warning = new Set(['draft', 'paused', 'blocked', 'cancel_requested', 'claimed_unconfirmed']);
+const red = new Set(['failed', 'lost', 'rejected', 'changes_requested', 'denied']);
+const warning = new Set(['draft', 'paused', 'blocked', 'cancel_requested', 'claimed_unconfirmed', 'awaiting_owner']);
 export const stateLabel = (value: string) => stateLabels[value] ?? value;
 export const platformLabel = (value: string) => {
   const [os, ...architecture] = value.split('/');
@@ -22,9 +23,9 @@ export const platformLabel = (value: string) => {
   return [label, ...architecture].join('/');
 };
 export const reasonLabel = (value: string) => ({
-  requirement_changed: '需求变更待重排', scope: '范围调整', scope_requested: '请求调整范围', scope_wait_stop: '范围调整等待停止核验',
+  requirement_changed: '需求变更待重排', scope: '范围调整', scope_requested: '请求调整范围', scope_denied: '范围扩大已拒绝，保留原权限', scope_wait_stop: '范围调整等待停止核验',
   goal_changed: '目标已改版，任务暂停',
-  failure_assessment: '等待 Leader 诊断', failure_followup: '等待关联修复', check_configuration: '检查配置待修正', human_decision: '等待人工决策', offline: '执行主机离线', baseline_changed: '基线已变化', budget: '预算限制', paused: '已暂停', owner: 'Owner 阻断',
+  execution_preflight_failed: '执行隔离预检失败，等待主机修复后由 Owner 恢复', failure_assessment: '等待 Leader 诊断', failure_followup: '等待关联修复', check_configuration: '检查配置待修正', human_decision: '等待人工决策', offline: '执行主机离线', baseline_changed: '基线已变化', budget: '预算限制', paused: '已暂停', owner: 'Owner 阻断',
   task: '任务', run: '运行', candidate: '候选', decision: '决策', scope_request: '范围请求',
   planning_document: '规划文档', planning_run: '规划运行', unknown_live: '运行状态未知，等待停止核验', critical_test_failure: '关键测试失败', protected_candidate: '受保护候选等待批准', planning_not_ready: '规划尚未就绪', planning_expired: '规划运行已过期', planning_failure: '规划执行失败', invalid_result: '规划结果无效', invalid_plan: '规划方案无效', goal: '目标调整', protected: '受保护变化',
 }[value] ?? value);

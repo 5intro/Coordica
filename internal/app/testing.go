@@ -85,6 +85,9 @@ func (s *Service) SaveTestSuite(ctx context.Context, a Actor, key string, in dom
 				if c.State == "landing" || c.State == "reconciling" {
 					return nil, domain.Fail("busy", "publication must be reconciled before changing merge policy")
 				}
+				if e = preserveInvalidatedDeliveryWitness(tx, c); e != nil {
+					return nil, e
+				}
 				c.State, c.Commit, c.Main, c.ApprovedCommit = "accepted", "", "", ""
 				c.Review, c.Checks, c.CheckPlan, c.CheckRunID = nil, nil, nil, ""
 				c.Version++

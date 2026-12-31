@@ -18,6 +18,13 @@ import (
 )
 
 func TestMain(m *testing.M) {
+	// Windows Desktop and npm launchers route through bundled executable
+	// dispatchers. In synthetic tests the executable is this test binary.
+	if len(os.Args) > 3 && os.Args[1] == "--expose-internals" && strings.HasSuffix(strings.ToLower(os.Args[2]), `app.asar\dsh\node_modules\@deepseek-ai\dsh-desktop-host\lib\cli.js`) {
+		os.Args = append(os.Args[:1], os.Args[3:]...)
+	} else if len(os.Args) > 2 && strings.HasSuffix(strings.ToLower(os.Args[1]), `node_modules\@deepseek-ai\dsh\bin\cli.js`) {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+	}
 	if len(os.Args) > 1 {
 		if os.Args[1] == "--slow-version" {
 			time.Sleep(time.Minute)
@@ -36,6 +43,9 @@ func TestMain(m *testing.M) {
 			os.Exit(0)
 		}
 		if os.Args[1] == "--version" {
+			if os.Getenv("AGENT_TEST_DSH_EMPTY_VERSION") == "1" {
+				os.Exit(0)
+			}
 			version := os.Getenv("AGENT_TEST_VERSION")
 			if version == "" {
 				version = "fixture 1.1.0"

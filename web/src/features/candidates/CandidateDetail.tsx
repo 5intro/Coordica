@@ -2,10 +2,12 @@ import type { Candidate, Snapshot } from '../../api.generated';
 import { ApiClient } from '../../api/client';
 import { Feedback, Status, reasonLabel, short, time } from '../../components/ui';
 import { useAction } from '../../hooks/useAction';
+import { NodeDeliveryEvidence } from '../NodeDelivery';
 import { PullRequestStatus } from '../PullRequestStatus';
 import { CandidateApproval } from './CandidateApproval';
 import { CandidateChecks, CandidateReview, CandidateVersions } from './CandidateEvidence';
 import { activeCandidate, candidateStageGuidance } from './candidateView';
+import { CheckConfiguration } from './CheckConfiguration';
 import { ReviewIssues } from './ReviewIssues';
 
 type Props = { candidate: Candidate; snapshot: Snapshot; client: ApiClient; refresh: () => void };
@@ -22,6 +24,13 @@ export function CandidateDetail({ candidate, snapshot, client, refresh }: Props)
   };
   return <article className="panel candidate-detail">
     <CandidateContext candidate={candidate} snapshot={snapshot} />
+    <NodeDeliveryEvidence candidate={candidate} snapshot={snapshot} busy={action.busy} retryTest={() => {
+      if (window.confirm('确认重新执行原固定候选的主责节点自测？保留旧回执并重新核对授权，不会重新派发实现任务。')) {
+        void action.execute(() => client.write<Candidate>(`/candidates/${encodeURIComponent(candidate.id)}/node-delivery-retry`, {
+          expected_version: candidate.version,
+        }), '已请求重新自测，等候原主责节点。');
+      }
+    }} />
     {candidate.pull_request && <PullRequestStatus candidate={candidate} client={client} refresh={refresh} />}
     {candidate.detail && <p className="hold preserve-lines">{candidate.detail}</p>}
     <CandidateVersions candidate={candidate} sourceRun={sourceRun} />
@@ -29,6 +38,7 @@ export function CandidateDetail({ candidate, snapshot, client, refresh }: Props)
     <Feedback {...action} />
     <CandidateReview candidate={candidate} />
     <ReviewIssues key={`${candidate.id}:${candidate.commit}`} candidate={candidate} client={client} refresh={refresh} />
+    <CheckConfiguration candidate={candidate} snapshot={snapshot} client={client} refresh={refresh} />
     <CandidateChecks candidate={candidate} />
     <p className="fine-print">普通候选由中心自动放行。已进入主线与运行版本启用分别记录。</p>
   </article>;

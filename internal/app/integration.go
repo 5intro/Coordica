@@ -87,6 +87,13 @@ func (w *Integrator) Tick(ctx context.Context) error {
 	}
 	for _, in := range intents {
 		if in.State == "dispatching" || in.State == "unknown" {
+			wait, err := w.nodeMergeWaiting(ctx, in)
+			if err != nil {
+				return err
+			}
+			if wait {
+				continue
+			}
 			return w.reconcile(ctx, in)
 		}
 	}
@@ -454,6 +461,9 @@ func (w *Integrator) finishValidation(ctx context.Context, r domain.Run, c domai
 					cand.State = "reviewing"
 				}
 			} else {
+				if err = preserveInvalidatedDeliveryWitness(tx, cand); err != nil {
+					return err
+				}
 				cand.State = "rejected"
 				cand.Detail = errDetail(validationErr)
 				routeValidationFailure(&t, &cand, current)
@@ -666,6 +676,27 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 			in.PublicationMode = "github"
 			in.PullRequestNumber = current.PullRequest.Number
 		}
+		if domain.NodePublication(project) && !alreadyMerged {
+			var nodeBinding nodeDeliveryBinding
+			if err := tx.Get("node_delivery", t.ID, &nodeBinding); err != nil {
+				return err
+			}
+			if nodeBinding.Phase != "review_wait" || nodeBinding.Grant.CandidateID != current.ID || nodeBinding.Grant.Spec.Head != current.Commit {
+				return domain.Fail("conflict", "节点交付尚未完成本地自检")
+			}
+			a := Actor{ID: nodeBinding.Grant.NodeID, NodeID: nodeBinding.Grant.NodeID, Role: "node"}
+			if _, err := nodeDeliveryContract(tx, a, current.ID); err != nil {
+				return err
+			}
+			nodeBinding.Phase = "merge"
+			if current.NodeDelivery != nil {
+				current.NodeDelivery.Phase = "merge"
+			}
+			nodeBinding.MergeIntentID = in.ID
+			if err := tx.Put("node_delivery", t.ID, nodeBinding); err != nil {
+				return err
+			}
+		}
 		current.State = "landing"
 		current.Version++
 		if e = tx.Put("intent", in.ID, in); e != nil {
@@ -680,6 +711,9 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 		return e
 	}
 	if in.PublicationMode == "github" {
+		if domain.NodePublication(p) && !alreadyMerged {
+			return nil
+		}
 		if !alreadyMerged {
 			var t domain.Task
 			if e = s.DB.View(ctx, func(tx *store.Tx) error { return tx.Get("task", c.TaskID, &t) }); e == nil {
@@ -776,6 +810,21 @@ func (w *Integrator) reconcile(ctx context.Context, in domain.Intent) error {
 				c.PullRequest = hosted
 			}
 			in.State = "completed"
+			if domain.NodePublication(p) {
+				var b nodeDeliveryBinding
+				if err := tx.Get("node_delivery", c.TaskID, &b); err == nil && b.Grant.CandidateID == c.ID && b.Grant.Spec.Head == in.Desired && (b.MergeIntentID == in.ID || b.Phase == "review_wait") {
+					b.Phase = "merged"
+					if err = tx.Put("node_delivery", c.TaskID, b); err != nil {
+						return err
+					}
+					if c.NodeDelivery != nil {
+						c.NodeDelivery.Phase = "merged"
+						c.NodeDelivery.WaitReason = ""
+					}
+				} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+					return err
+				}
+			}
 			c.State = "landed"
 			t.State = "integrated"
 			t.HoldReason = ""
@@ -789,6 +838,9 @@ func (w *Integrator) reconcile(ctx context.Context, in domain.Intent) error {
 			t.Retries++
 		} else if string(actual) != in.Expected {
 			in.State = "superseded"
+			if e := preserveInvalidatedDeliveryWitness(tx, c); e != nil {
+				return e
+			}
 			c.State = "accepted"
 			c.Main, c.Commit, c.ApprovedCommit = "", "", ""
 			c.Review, c.Checks = nil, nil
@@ -831,6 +883,9 @@ func (w *Integrator) invalidate(ctx context.Context, c domain.Candidate, reason 
 			return nil
 		}
 		if e := queuePullReviewRevocation(tx, current); e != nil {
+			return e
+		}
+		if e := preserveInvalidatedDeliveryWitness(tx, current); e != nil {
 			return e
 		}
 		current.State = "accepted"

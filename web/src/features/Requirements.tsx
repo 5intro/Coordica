@@ -100,6 +100,7 @@ export function Requirements({
         来源：{requirement.source_node_id ? nodes.find((node) => node.id === requirement.source_node_id)?.name || '节点来源'
           : requirement.source ? '聊天来源' : '中心记录'} · {time(requirement.created_at)}
       </p>
+      {requirement.related_task_id && <p>Runner 提交时关联任务：<a href={"#tasks?id=" + encodeURIComponent(requirement.related_task_id)}>{requirement.related_task_id}</a></p>}
       <section className="requirement-evidence">
         <h3>{revision > 1 ? '当前需求' : requirement.original_text || requirement.assistant_summary || requirement.source_node_id ? '原始需求' : '需求正文'}</h3>
         {!requirement.source_node_id && !requirement.source && <RequirementOriginalLookup key={requirement.id} client={client} id={requirement.id} />}
