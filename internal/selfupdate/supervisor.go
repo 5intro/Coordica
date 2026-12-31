@@ -333,7 +333,7 @@ func (m *managedProcess) awaitHandshake(ctx context.Context, announce, permit st
 			}
 			return writeControl(m.dir, permit, receipt)
 		}
-		if !errors.Is(err, os.ErrNotExist) {
+		if !waitingForReceipt(err) {
 			return err
 		}
 		select {
