@@ -571,6 +571,11 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 			observed, alreadyMerged = &facts, true
 		}
 	}
+	if domain.NodeCenterFinalMerge(p) && alreadyMerged {
+		// No Center intent exists for this ready candidate. A contributor's
+		// external merge is not a Center-authorized success.
+		return w.holdUnexpectedCenterMerge(ctx, c)
+	}
 	if string(actual) != c.Main && !alreadyMerged {
 		return w.invalidate(ctx, c, "主线已变化，必须重建候选")
 	}
@@ -676,7 +681,20 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 			in.PublicationMode = "github"
 			in.PullRequestNumber = current.PullRequest.Number
 		}
-		if domain.NodePublication(project) && !alreadyMerged {
+		local, err := localCenterCandidate(tx, project, current)
+		if err != nil {
+			return err
+		}
+		if local && !alreadyMerged {
+			var source domain.Run
+			if err := tx.Get("run", current.SourceRunID, &source); err != nil {
+				return err
+			}
+			if err := independentCenterReview(tx, t, current, source.NodeID); err != nil {
+				return err
+			}
+		}
+		if domain.NodePublication(project) && !local && !alreadyMerged {
 			var nodeBinding nodeDeliveryBinding
 			if err := tx.Get("node_delivery", t.ID, &nodeBinding); err != nil {
 				return err
@@ -685,16 +703,25 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 				return domain.Fail("conflict", "节点交付尚未完成本地自检")
 			}
 			a := Actor{ID: nodeBinding.Grant.NodeID, NodeID: nodeBinding.Grant.NodeID, Role: "node"}
-			if _, err := nodeDeliveryContract(tx, a, current.ID); err != nil {
+			if err := checkCurrentDelivery(tx, a, nodeBinding.Grant); err != nil {
 				return err
 			}
-			nodeBinding.Phase = "merge"
-			if current.NodeDelivery != nil {
-				current.NodeDelivery.Phase = "merge"
-			}
-			nodeBinding.MergeIntentID = in.ID
-			if err := tx.Put("node_delivery", t.ID, nodeBinding); err != nil {
-				return err
+			if domain.NodeCenterFinalMerge(project) {
+				if err := centerFinalMergeEvidence(tx, t, current, nodeBinding); err != nil {
+					return err
+				}
+				// The member's committed review_wait journal is terminal for
+				// remote writes. Keep its receipt and PR binding; only the
+				// Center integration intent can authorize a final merge.
+			} else {
+				nodeBinding.Phase = "merge"
+				if current.NodeDelivery != nil {
+					current.NodeDelivery.Phase = "merge"
+				}
+				nodeBinding.MergeIntentID = in.ID
+				if err := tx.Put("node_delivery", t.ID, nodeBinding); err != nil {
+					return err
+				}
 			}
 		}
 		current.State = "landing"
@@ -711,7 +738,7 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 		return e
 	}
 	if in.PublicationMode == "github" {
-		if domain.NodePublication(p) && !alreadyMerged {
+		if domain.NodeFinalMerge(p) && !alreadyMerged {
 			return nil
 		}
 		if !alreadyMerged {
@@ -831,6 +858,15 @@ func (w *Integrator) reconcile(ctx context.Context, in domain.Intent) error {
 			if e := releaseResources(tx, t.ID); e != nil {
 				return e
 			}
+		} else if domain.NodeCenterFinalMerge(p) && in.PublicationMode == "github" {
+			// A failed transport/previous dispatch intent cannot prove the
+			// normal GitHub merge wasn't submitted. An unchanged or moved
+			// target alone is not negative evidence. Keep the exact intent
+			// and poll read-only; never auto-resend after ambiguity.
+			in.State = "unknown"
+			in.Detail = "Center 合并提交结果尚未核对；保留原意图，只读核对原 PR 与主线"
+			c.State = "reconciling"
+			c.Detail = in.Detail
 		} else if string(actual) == in.Expected && t.Retries < t.MaxRetries {
 			in.State = "not_applied"
 			c.State = "ready_to_land"

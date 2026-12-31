@@ -40,9 +40,11 @@ func publicTypes() []any {
 		domain.RequirementPlan{})
 	types = append(types, domain.LeaderExecutionRef{},
 		domain.LeaderExecution{},
+		domain.LeaderBusinessProgress{},
+		domain.LeaderBusinessFact{},
 		domain.LeaderActivityEvent{},
 		domain.LeaderActivityPage{})
-	types = append(types, domain.PlanningAnswerReceipt{})
+	types = append(types, domain.PlanningAnswerReceipt{}, domain.LeaderTaskApproval{})
 	types = append(types, publicTestCatalogTypes()...)
 	return types
 }
@@ -114,6 +116,7 @@ func publicRuntimeTypes() []any {
 		domain.ScopeConflict{},
 		domain.AutomationSettings{},
 		domain.AutomationRequest{},
+		domain.TaskApprovalAutomationRequest{},
 		domain.PlanningDocument{},
 		domain.GoalContext{},
 		domain.PlanningSaveRequest{},
@@ -140,8 +143,18 @@ func publicRuntimeTypes() []any {
 		domain.Project{},
 		domain.Requirement{},
 		domain.RequirementProposal{},
+		domain.WorkspaceAccess{},
 		domain.NodeSnapshot{},
+		domain.NodeTestsSnapshot{},
+		domain.NodeTestSave{},
+		domain.NodeTestPermissionSave{},
+		domain.NodeTest{},
+		domain.NodeTestDraft{},
+		domain.NodeTestEvidence{},
+		domain.NodeTestCheckRef{},
+		domain.NodeTestPermission{},
 		domain.RunnerWorkbenchReceipts{},
+		domain.RunnerClaimedRequirement{},
 		domain.DocumentShare{},
 		domain.DocumentShareRequest{},
 		domain.SharedRunnerDocument{},

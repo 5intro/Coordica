@@ -79,7 +79,8 @@ it('retains public messages on disconnect and resumes at the last cursor', async
       key: 'four', kind: 'message', text: '正在分析边界', time: '' }] };
   act(() => receive(page));
   await act(async () => disconnect(new Error('断开连接')));
-  expect(screen.getByText('正在分析边界')).toBeTruthy();
+  expect(view.container.querySelector('[data-event-sequence="4"]')).toBeTruthy();
+  expect(screen.queryByText('正在分析边界')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '重新连接' }));
   await waitFor(() => expect(follow.mock.calls[1][0]).toBe(4));
   const signal = follow.mock.calls[1][1];
@@ -109,9 +110,10 @@ it('loads selected older activity once without opening another execution or conv
     execution: ref, sequence: 1, key: 'one', kind: 'message', text: '历史公开活动', time: '',
   }] });
   const write = vi.spyOn(client, 'write');
-  render(<LeaderActivityPanel client={client} />);
+  const view = render(<LeaderActivityPanel client={client} />);
   fireEvent.change(screen.getByLabelText('查看记录'), { target: { value: 'old' } });
-  await screen.findByText('历史公开活动');
+  await waitFor(() => expect(view.container.querySelector('[data-event-sequence="1"]')).toBeTruthy());
+  expect(screen.queryByText('历史公开活动')).toBeNull();
   expect(read.mock.calls[0][0]).toBe('/leader/activity?kind=planning&id=old&limit=100');
   expect(follow).toHaveBeenCalledOnce();
   expect(write).not.toHaveBeenCalled();

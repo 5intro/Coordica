@@ -27,6 +27,14 @@ func nodeDeliveryFixtureWithChecks(t *testing.T, checks []domain.Check) (*itFixt
 }
 func nodeDeliveryFixtureWithPlan(t *testing.T, checks []domain.Check, suite *domain.TestSuite) (*itFixture, *testPullHost) {
 	t.Helper()
+	return nodeDeliveryFixtureWithMode(t, checks, suite, "node")
+}
+func nodeDeliveryFixtureWithMode(t *testing.T, checks []domain.Check, suite *domain.TestSuite, mode string) (*itFixture, *testPullHost) {
+	t.Helper()
+	return nodeDeliveryFixtureWithLocalCenter(t, checks, suite, mode, false)
+}
+func nodeDeliveryFixtureWithLocalCenter(t *testing.T, checks []domain.Check, suite *domain.TestSuite, mode string, local bool) (*itFixture, *testPullHost) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("local URL-rewrite executable fixture Linux/macOS only")
 	}
@@ -36,6 +44,7 @@ func nodeDeliveryFixtureWithPlan(t *testing.T, checks []domain.Check, suite *dom
 	}
 	ctx := context.Background()
 	f, h := hostedFixture(t)
+	f.localCenter = local
 	task := f.snapshot(t).Tasks[0]
 	shareRaw, err := f.s.CreateWorkShare(ctx, f.owner, "delivery-share", domain.WorkShareCreateRequest{Title: "份额", NodeID: f.node.NodeID})
 	share := itDecode[domain.WorkShare](t, shareRaw, err)
@@ -56,7 +65,17 @@ func nodeDeliveryFixtureWithPlan(t *testing.T, checks []domain.Check, suite *dom
 			return err
 		}
 		p.RepositoryURL = "https://github.com/owner/repo"
-		p.Publication.DeliveryMode = "node"
+		p.Publication.DeliveryMode = mode
+		if local {
+			var n domain.Node
+			if err := tx.Get("node", f.node.NodeID, &n); err != nil {
+				return err
+			}
+			n.LocalCenter = true // trusted internal DB fixture, not registration input
+			if err = tx.Put("node", n.ID, n); err != nil {
+				return err
+			}
+		}
 		if checks != nil {
 			p.Checks = checks
 		}
@@ -70,16 +89,24 @@ func nodeDeliveryFixtureWithPlan(t *testing.T, checks []domain.Check, suite *dom
 		t.Fatal(err)
 	}
 	seedCurrentPolicyBaseline(t, f.s)
-	// Legacy Runner cannot claim node-owned delivery work.
-	raw, err := f.s.Claim(ctx, f.node, "legacy-node-delivery", domain.ClaimRequest{Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true}}}, string(f.b))
-	if err != nil || string(raw) != "null" {
-		t.Fatalf("legacy claim: %s %v", raw, err)
-	}
-	if got := f.snapshot(t).Tasks[0].DispatchWaitReason; got != "node_delivery_unavailable" {
-		t.Fatalf("legacy runner wait reason = %q", got)
+	if !local {
+		// Legacy Runner cannot claim node-owned delivery work.
+		raw, err := f.s.Claim(ctx, f.node, "legacy-node-delivery", domain.ClaimRequest{Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true}}}, string(f.b))
+		if err != nil || string(raw) != "null" {
+			t.Fatalf("legacy claim: %s %v", raw, err)
+		}
+		if got := f.snapshot(t).Tasks[0].DispatchWaitReason; got != "node_delivery_unavailable" {
+			t.Fatalf("legacy runner wait reason = %q", got)
+		}
+		if mode == "node_center_merge" {
+			raw, err = f.s.Claim(ctx, f.node, "old-node-delivery-client", domain.ClaimRequest{NodeDeliveryRepository: "owner/repo", Capabilities: recoveryCapabilities("codex")}, string(f.b))
+			if err != nil || string(raw) != "null" {
+				t.Fatalf("old autonomous client admitted: %s %v", raw, err)
+			}
+		}
 	}
 	f.implement(t, "src/feature.txt")
-	if err = f.w.Tick(ctx); err != nil || h.ensures != 0 {
+	if err = f.w.Tick(ctx); err != nil || (!local && h.ensures != 0) || (local && h.ensures == 0) {
 		t.Fatalf("Center must not publish branch or create PR: %v", err)
 	}
 	return f, h

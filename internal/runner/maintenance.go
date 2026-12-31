@@ -128,3 +128,9 @@ func (r *Runner) retirePendingClaim(ctx context.Context) error {
 	}
 	return os.Remove(path)
 }
+
+// StoppedMaintenanceReady is for a trusted host that has already joined the
+// Runner goroutine. It checks durable records without pretending a stopped
+// goroutine proves that its child processes or pending receipts are settled.
+// Do not call it while Run is active.
+func (r *Runner) StoppedMaintenanceReady() error { return r.maintenanceReady() }

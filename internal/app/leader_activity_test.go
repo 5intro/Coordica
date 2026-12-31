@@ -134,6 +134,16 @@ func TestLeaderCaptureWorkerInitializationPath(t *testing.T) {
 	if err != nil || len(page.Events) != 1 || page.Executions[0].Ref.Kind != "initialization" {
 		t.Fatal(page, err)
 	}
+	evidence, ok := businessFact(page.Executions[0], "analysis_observations")
+	if !ok || evidence.Count != len(result.Facts) {
+		t.Fatal("validated initialization observation count missing")
+	}
+	if _, ok = businessFact(page.Executions[0], "baseline_interview"); !ok {
+		t.Fatal("initialization interview state missing")
+	}
+	if _, ok = businessFact(page.Executions[0], "baseline_confirmed"); ok {
+		t.Fatal("unapproved baseline reported as confirmed")
+	}
 }
 
 func TestLeaderActivitySlowConsumerCannotBlockProducerOrRetainOtherChats(t *testing.T) {

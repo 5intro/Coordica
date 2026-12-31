@@ -1,5 +1,5 @@
-import type { Page } from '../App';
-import { GlassDock, type DockItem } from '../components/material/GlassDock';
+import { workspaceDockActive, workspaceDockItems, type Page, type RunnerPage, type WorkspaceRole, type WorkspacePage } from './workspacePages';
+import { GlassDock } from '../components/material/GlassDock';
 
 type Props = { page: Page; navigate: (page: Page) => void };
 const settingsPages: { id: Page; label: string }[] = [
@@ -21,14 +21,6 @@ export function settingsSection(id?: string): SettingsSection {
 export function isSettingsPage(page: Page) {
   return settingsPages.some((item) => item.id === page);
 }
-const dockPages: DockItem[] = [
-  { id: 'overview', name: '总览', icon: 'home' }, { id: 'requirements', name: '需求池', icon: 'idea' },
-  { id: 'tasks', name: '任务池', icon: 'task' }, { id: 'candidates', name: '审查池', icon: 'review' },
-  { id: 'blocks', name: '阻断池', icon: 'block' }, { id: 'agents', name: 'Agent 管理', icon: 'agents' },
-  { id: 'documents', name: '文档', icon: 'document' },
-  { id: 'planning', name: 'Leader 活动', icon: 'activity' },
-  { id: 'testing', name: '测试中心', icon: 'test' }, { id: 'settings', name: '设置', icon: 'settings' },
-];
 const dockAppearance = { motion: true, refraction: true };
 
 export function SettingsNavigation({ page, navigate, section = 'control', hasProject = false }: Props & {
@@ -63,18 +55,14 @@ export function SettingsNavigation({ page, navigate, section = 'control', hasPro
   </>;
 }
 
-export function WorkspaceDock({ page, navigate }: Props) {
-  return <GlassDock label="工作台页面" items={dockPages}
-    active={isSettingsPage(page) || relatedPages.some((entry) => entry.id === page) ? 'settings' : page}
-    onSelect={(id) => navigate(id as Page)} appearance={dockAppearance} />;
+export function RoleWorkspaceDock<P extends WorkspacePage>({ role, page, navigate }: { role: WorkspaceRole; page: P; navigate: (page: P) => void }) {
+  return <GlassDock label={role === 'owner' ? '工作台页面' : '本机工作台页面'} items={workspaceDockItems(role)}
+    active={workspaceDockActive(role, page)} onSelect={id => navigate(id as P)} appearance={dockAppearance} />;
 }
-
-const runnerPages = [
-  ...dockPages.map((entry) => entry.id === 'planning' ? { ...entry, id: 'leader', name: '向 Leader 提要求' } : entry),
-] satisfies readonly DockItem[];
-export type RunnerPage = 'overview' | 'requirements' | 'tasks' | 'candidates' | 'blocks' | 'agents' | 'documents' | 'leader' | 'testing' | 'settings' | 'history';
-
+export function WorkspaceDock({ page, navigate }: Props) {
+  return <RoleWorkspaceDock role="owner" page={page} navigate={navigate} />;
+}
+export type { RunnerPage } from './workspacePages';
 export function RunnerDock({ page, navigate }: { page: RunnerPage; navigate: (page: RunnerPage) => void }) {
-  return <GlassDock label="本机工作台页面" items={runnerPages} active={page === 'history' ? 'tasks' : page}
-    onSelect={(id) => navigate(id as RunnerPage)} appearance={dockAppearance} />;
+  return <RoleWorkspaceDock role="node" page={page} navigate={navigate} />;
 }

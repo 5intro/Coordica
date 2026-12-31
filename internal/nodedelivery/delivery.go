@@ -40,6 +40,7 @@ type Grant struct {
 	// Per-check outputs already travel in Checks. Omit an empty extension so
 	// a legacy grant with exactly the same output authority remains valid.
 	SuiteOutputPaths []string `json:",omitempty"`
+	CenterFinalMerge bool     `json:",omitempty"`
 }
 
 type Evidence struct {
@@ -297,6 +298,14 @@ func (w Worker) Advance(ctx context.Context, g Grant) (Receipt, error) {
 		r.Stage = "review_wait"
 		return r, save(path, r)
 	case "review_wait", "merge_pending":
+		if g.CenterFinalMerge {
+			if r.Stage != "review_wait" {
+				return r, errors.New("member has no merge authority in Center-final mode")
+			}
+			// Member PR handoff is terminal for remote writes. Center owns
+			// all actual merge observations and operations.
+			return r, nil
+		}
 		return w.advanceMerge(ctx, path, r, spec)
 	case "merged":
 		return r, nil

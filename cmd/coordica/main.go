@@ -121,6 +121,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	console := f.String("console-listen", "127.0.0.1:8080", "Machine-local HTTP console address")
 	runnerURL := f.String("runner-url", "", "Advertised HTTPS Runner URL (required for wildcard listeners to produce remote setup instructions)")
 	runnerConsole := f.String("local-runner-console", "http://127.0.0.1:8081", "Local Runner viewer link (off hides it; does not start a Runner)")
+	localDevelopment := f.Bool("local-development", true, "Register an embedded Center execution host without manual pairing (starts with new work disabled)")
 	cert := f.String("tls-cert", "", "PEM certificate")
 	key := f.String("tls-key", "", "PEM private key")
 	authFile := f.String("git-auth-file", "", "Center-only file containing HTTPS Authorization header value")
@@ -257,6 +258,8 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		integration.PullRequests = githubAdapter
 	}
 	api := &httpapi.Server{Service: s, Integration: integration, UI: web.FS(), Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(absolute, "updates"))}
+	var embedded *embeddedCenterRunner
+	var embeddedInitUncertain bool
 	if child != nil {
 		api.Updates.SetSupervisedChild(child)
 		api.Updates.EnableActivation(func(id string, signed []byte, stagedPath string) error {
@@ -268,12 +271,18 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 			if err := child.ValidateInstall(domain.APIVersion, id, signed, stagedPath); err != nil {
 				return err
 			}
-			if err := gate.Freeze(ctx, func() error {
-				if e := s.UpdateReady(ctx); e != nil {
-					return e
-				}
-				return child.RequestInstall(id, signed, stagedPath)
-			}); err != nil {
+			commit := func() error {
+				return gate.Freeze(ctx, func() error {
+					if e := s.UpdateReady(ctx); e != nil {
+						return e
+					}
+					return child.RequestInstall(id, signed, stagedPath)
+				})
+			}
+			if embeddedInitUncertain {
+				return errors.New("Center local executor state unavailable; reconcile prior records before update")
+			}
+			if err := embedded.maintenance(ctx, commit); err != nil {
 				return err
 			}
 			api.Updates.MarkRestarting(id)
@@ -315,6 +324,34 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		return e
 	}
 	api.ConnectionInfo.RunnerConsoleURL = viewerURL
+	if *localDevelopment {
+		tools, toolErr := loadToolDefinitions(*leaderTools)
+		executables := map[string]string{}
+		for id, path := range leaderExecutables {
+			executables[id] = path
+		}
+		if *leaderExecutable != "" && executables["codex"] == "" {
+			executables["codex"] = *leaderExecutable
+		}
+		if toolErr == nil {
+			embedded, toolErr = newEmbeddedCenterRunner(ctx, s, api, absolute, tools, executables, wrap)
+		}
+		if toolErr != nil {
+			_, priorErr := os.Lstat(filepath.Join(absolute, "local-agent"))
+			embeddedInitUncertain = !errors.Is(priorErr, os.ErrNotExist)
+			// Keep the existing Center and remote Runner workflow available.
+			// No credentials/path are emitted and no replacement identity generated.
+			slog.Warn("Center local executor unavailable", "status", "check local identity and tool configuration")
+		} else {
+			defer embedded.endpoint.listener.Close()
+			endpoints = append(endpoints, embedded.endpoint)
+			// The embedded host is controlled in Agent Management, not a second viewer.
+			api.ConnectionInfo.RunnerConsoleURL = ""
+		}
+	} else {
+		_, priorErr := os.Lstat(filepath.Join(absolute, "local-agent"))
+		embeddedInitUncertain = !errors.Is(priorErr, os.ErrNotExist)
+	}
 	if e = child.Ready(ctx); e != nil {
 		return e
 	}
@@ -369,6 +406,11 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 			return e
 		}
 		gate.Open()
+	}
+	if embedded != nil {
+		embedded.active.Store(true)
+		workers.Add(1)
+		go func() { defer workers.Done(); embedded.run(workerCtx) }()
 	}
 	// Lease expiry must remain responsive while a long validation command runs.
 	start(time.Second, s.Expire)

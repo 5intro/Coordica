@@ -38,8 +38,17 @@ func validTaskRouting(tx *store.Tx, p domain.Project, t domain.Task) error {
 	if t.CodexPilotNodeID != "" && (t.DevelopmentNodeID != "" || t.ReviewNodeID != "" || t.MergeNodeID != "") {
 		return domain.Fail("invalid_input", "旧内测与普通定向任务不能并用")
 	}
+	if domain.NodeCenterFinalMerge(p) && t.ReviewNodeID != "" {
+		dev, err := developmentNode(tx, t)
+		if err != nil {
+			return err
+		}
+		if dev != "" && t.ReviewNodeID == dev {
+			return domain.Fail("invalid_input", "独立复核节点不能是原开发节点")
+		}
+	}
 	if t.MergeNodeID == "center" {
-		if domain.NodePublication(p) {
+		if domain.NodeFinalMerge(p) {
 			return domain.Fail("invalid_input", "自主交付模式暂不支持中心代合并；请选择原开发节点")
 		}
 		return nil
@@ -54,7 +63,7 @@ func validTaskRouting(tx *store.Tx, p domain.Project, t domain.Task) error {
 		}
 		// The existing node-local delivery journal cannot be adopted on a
 		// different host. Preserve fixed candidate/check/PR authority.
-		if !domain.NodePublication(p) || dev == "" || t.MergeNodeID != dev {
+		if !domain.NodeFinalMerge(p) || dev == "" || t.MergeNodeID != dev {
 			return domain.Fail("invalid_input", "目前仅支持中心合并或自主交付原开发节点合并；不支持跨节点移交合并")
 		}
 	}

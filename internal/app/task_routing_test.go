@@ -167,6 +167,9 @@ func scopePlannedITFixture(t *testing.T) (*itFixture, *PlanningWorker) {
 	if _, e = f.s.ConfigureAutomation(ctx, f.owner, "automation", domain.AutomationRequest{ExpectedVersion: settings.Version, Settings: settings}); e != nil {
 		t.Fatal(e)
 	}
+	if _, e = f.s.ConfigureTaskApprovalAutomation(ctx, f.owner, "delegate-task-approval", domain.TaskApprovalAutomationRequest{ExpectedVersion: settings.Version + 1, Enabled: &settings.Enabled}); e != nil {
+		t.Fatal(e)
+	}
 	raw, e = f.s.SchedulePlanning(ctx, f.owner, "plan", domain.PlanningMessageRequest{ExpectedVersion: goal.Version, Text: "Plan scoped change"})
 	_ = decodeTest[domain.PlanningRun](t, raw, e)
 	plan := domain.LeaderResult{Reply: "Ready", Ready: true, MissingItems: []string{}, Clarifications: []string{}, Scopes: []domain.ScopeProposal{}, MajorDecisions: []domain.MajorDecisionProposal{}, Tasks: []domain.TaskProposal{{Key: "new", Title: "Implementation", Objective: "Edit", Acceptance: "Check", RequirementIDs: []string{req.ID}, Paths: []string{"src/base.txt"}, Dependencies: []string{}, HotResources: []string{}, BudgetSeconds: 100, MaxRunSeconds: 30, MaxRepairs: 1, MaxRetries: 2}}}

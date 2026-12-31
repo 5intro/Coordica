@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Snapshot, Task } from '../api.generated';
 import { ApiClient } from '../api/client';
-import { PoolInspection } from '../components/material/PoolInspection';
+import { WorkspaceRecords } from '../components/WorkspaceRecords';
 import { Glass } from '../components/material/Glass';
 import { Budget, Empty, Feedback, SectionTitle, Status, duration, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
@@ -11,6 +11,7 @@ import { TaskRouting } from './TaskRouting';
 import { TaskForm } from './TaskForm';
 import { WorkShares, TaskWorkShare, dispatchWaitLabel, workShareSupported, nodeIdentity, type SharedTask, type ShareSnapshot } from './WorkShares';
 import { TaskAllowedPaths, TaskApprovalEvidence } from './TaskApprovalEvidence';
+import { LeaderTaskApprovalEvidence } from './LeaderTaskApprovalEvidence';
 import { usePoolSearch } from '../hooks/usePoolSearch';
 import { routeName, routeParams, useRouteField } from '../hooks/useRouteField';
 import { matches } from './management';
@@ -56,8 +57,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
     else if (bounds.bottom > bottom) list.scrollTop += Math.ceil(bounds.bottom - bottom);
   }, [linkedTask, selected]);
   return <><SectionTitle title="任务池" actions={<>{sharesAvailable && <button onClick={() => setSelected('shares')}>工作份额</button>}<button className="primary" onClick={() => setSelected('new')}>新建任务 ＋</button></>} filters={<div className="segmented" aria-label="列表范围"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部</button><button aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>活动</button><button aria-pressed={filter === 'history'} onClick={() => setFilter('history')}>历史</button></div>} />
-    <div className="management-layout desktop-pool-layout">
-      <div className="pool-browser">
+    <WorkspaceRecords title={selected === 'shares' ? '项目工作份额' : selected === 'new' ? '新任务' : task?.title || '任务详情'} outsideResults={task && !shown.includes(task) ? task.id : undefined} browser={<>
         <div className="task-toolbar">
           <label className="search"><span className="sr-only">搜索任务</span><input type="search" placeholder="标题、工具、节点、阻断或 ID" {...search} /></label>
           <details className="filter-options">
@@ -114,9 +114,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
             })}</tbody>
           </table> : <Empty title={tasks.length ? '没有匹配任务' : '任务池为空'}>调整筛选，或建立一个新任务。</Empty>}
         </section>
-      </div>
-      <PoolInspection title={selected === 'shares' ? '项目工作份额' : selected === 'new' ? '新任务' : task?.title || '任务详情'}
-        outsideResults={task && !shown.includes(task) ? task.id : undefined}>
+      </>}>
         <div>{selected === 'shares' ? <WorkShares snapshot={snapshot} client={client} refresh={refresh} snapshotStale={snapshotStale} /> : selected === 'new' ? <TaskForm snapshot={snapshot} client={client} refresh={refresh}
           requirements={snapshot.requirements ?? []} tasks={tasks} nodes={snapshot.nodes ?? []}
           onCreated={setSelected} onCancel={() => setSelected(tasks[0]?.id ?? '')} /> :
@@ -124,8 +122,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
             snapshot={snapshot} snapshotStale={snapshotStale} client={client} refresh={refresh} /> :
             <div className="panel"><Empty title={selected ? '任务不存在于当前快照' : '选择一项任务'}>查看契约、预算与交付依据。</Empty></div>}
         </div>
-      </PoolInspection>
-    </div>
+    </WorkspaceRecords>
   </>;
 }
 
@@ -182,6 +179,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
       <p>任务契约：{pendingApproval || !task.approved_version ? '未批准' : '已批准'}</p>
       <p>当前派发：{snapshotStale ? '中心状态待核对' : snapshot.project?.paused ? '项目调度暂停（不能领取）' : pendingApproval ? '等待契约批准' : '项目未暂停，仍需满足执行前置条件'}</p>
     </div>
+    <LeaderTaskApprovalEvidence task={task} settings={snapshot.automation} stale={Boolean(snapshotStale)} />
     {pendingApproval && <TaskApprovalEvidence task={task} runner={pilotNode} nodes={snapshot.nodes ?? []} snapshotStale={Boolean(snapshotStale)} scopeIssue={scopeIssue} />}
     {explainApprovalScope && <p id={approvalScopeId} className="muted">此处仅授权 Runner 启动任务。工作台无法处理 Codex 命令审批。</p>}
     <div className="actions task-actions">

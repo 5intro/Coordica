@@ -75,6 +75,8 @@ func allowed(r *http.Request) bool {
 		return false
 	}
 	switch u.Path {
+	case "/api/v1/runner/tests":
+		return r.Method == http.MethodGet || r.Method == http.MethodPost
 	case "/api/v1/runner/state":
 		return r.Method == http.MethodGet
 	case "/api/v1/runner/node-delivery/next", "/api/v1/runner/node-delivery/authorize", "/api/v1/runner/node-delivery/receipt", "/api/v1/runner/node-delivery/input":

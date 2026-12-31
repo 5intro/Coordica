@@ -767,6 +767,7 @@ export interface ScopeConflict {
   detail: string;
 }
 export interface AutomationSettings {
+  auto_approve_tasks: boolean;
   enforce_time_limits?: boolean;
   progress_check_seconds?: number;
   version: number;
@@ -783,6 +784,10 @@ export interface AutomationSettings {
 export interface AutomationRequest {
   expected_version: number;
   settings: AutomationSettings;
+}
+export interface TaskApprovalAutomationRequest {
+  expected_version: number;
+  enabled: boolean | null;
 }
 export interface PlanningDocument {
   leader_run_id?: string;
@@ -876,6 +881,7 @@ export interface LeaderResult {
   major_decisions: (MajorDecisionProposal)[] | null;
 }
 export interface PlanningRun {
+  approval_policy_digest?: string;
   document_binding?: DocumentBinding | null;
   failure_assessment_id?: string;
   failure_result?: FailureRecoveryPlan | null;
@@ -1051,7 +1057,18 @@ export interface RequirementProposal {
   title: string;
   body: string;
 }
+export interface WorkspaceAccess {
+  role: string;
+  project_id?: string;
+  node_id?: string;
+  capabilities: (string)[] | null;
+}
 export interface NodeSnapshot {
+  claimed_pools_scoped?: boolean;
+  delivery_mode?: string;
+  node_tests_supported?: boolean;
+  workspace_access?: WorkspaceAccess | null;
+  historical_task_ids?: (string)[] | null;
   assigned_task_ids?: (string)[] | null;
   workbench?: RunnerWorkbenchReceipts | null;
   api_version: string;
@@ -1062,11 +1079,83 @@ export interface NodeSnapshot {
   runs: (Run)[] | null;
   requirements: (Requirement)[] | null;
 }
+export interface NodeTestsSnapshot {
+  checks: (NodeTestCheckRef)[] | null;
+  permission: NodeTestPermission;
+  tests: (NodeTest)[] | null;
+}
+export interface NodeTestSave {
+  expected_version: number;
+  permission_version: number;
+  test: NodeTestDraft;
+}
+export interface NodeTestPermissionSave {
+  expected_version: number;
+  enabled: boolean;
+}
+export interface NodeTest {
+  id: string;
+  task_id: string;
+  name: string;
+  description: string;
+  procedure: string;
+  expected_result: string;
+  enabled: boolean;
+  run_id?: string;
+  check_name?: string;
+  delivery_id?: string;
+  node_id: string;
+  version: number;
+  evidence?: NodeTestEvidence | null;
+}
+export interface NodeTestDraft {
+  id: string;
+  task_id: string;
+  name: string;
+  description: string;
+  procedure: string;
+  expected_result: string;
+  enabled: boolean;
+  run_id?: string;
+  check_name?: string;
+  delivery_id?: string;
+}
+export interface NodeTestEvidence {
+  state: string;
+  run_id: string;
+  check_name: string;
+  commit: string;
+  source: string;
+}
+export interface NodeTestCheckRef {
+  task_id: string;
+  delivery_id?: string;
+  state: string;
+  run_id: string;
+  check_name: string;
+  commit: string;
+  source: string;
+}
+export interface NodeTestPermission {
+  node_id: string;
+  version: number;
+  enabled: boolean;
+}
 export interface RunnerWorkbenchReceipts {
+  claimed_requirements?: (RunnerClaimedRequirement)[] | null;
   shared_documents?: (SharedRunnerDocument)[] | null;
   reviews: (RunnerReviewReceipt)[] | null;
   documents: (RunnerDocumentReceipt)[] | null;
   tests: (RunnerTestReceipt)[] | null;
+}
+export interface RunnerClaimedRequirement {
+  run_id: string;
+  task_id: string;
+  requirement_id: string;
+  content_revision: number;
+  state: string;
+  title: string;
+  body: string;
 }
 export interface DocumentShare {
   id: string;
@@ -1096,6 +1185,8 @@ export interface SharedRunnerDocument {
   body: string;
 }
 export interface RunnerReviewReceipt {
+  run_id?: string;
+  candidate_id?: string;
   id: string;
   task_id: string;
   state: string;
@@ -1116,6 +1207,7 @@ export interface RunnerTestReceipt {
   failed: number;
 }
 export interface Task {
+  leader_approval?: LeaderTaskApproval | null;
   scope_continuation?: ScopeContinuation | null;
   development_node_id?: string;
   review_node_id?: string;
@@ -1224,9 +1316,11 @@ export interface Capability {
   detail: string;
 }
 export interface Node {
+  local_center?: boolean;
   execution_preflight_version?: number;
   execution_preflights?: (ExecutionPreflightReceipt)[] | null;
   node_delivery_repository?: string;
+  node_center_merge_version?: number;
   draining: boolean;
   disabled_new_work: boolean;
   scheduling_configured: boolean;
@@ -1505,11 +1599,14 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  node_tests_supported?: boolean;
+  workspace_access?: WorkspaceAccess | null;
   check_parameter_revision_supported?: boolean;
   scope_preview_supported?: boolean;
   task_lifecycle_routing?: boolean;
   task_scope_issues?: Record<string, ScopePathIssue>;
   node_delivery_supported?: boolean;
+  node_center_merge_supported?: boolean;
   work_share_routing?: boolean;
   work_shares?: (WorkShare)[] | null;
   codex_pilot_routing?: boolean;
@@ -1588,6 +1685,7 @@ export interface ClaimRequest {
   execution_preflight_version?: number;
   execution_preflights?: (ExecutionPreflightReceipt)[] | null;
   node_delivery_repository?: string;
+  node_center_merge_version?: number;
   review_contract_version?: number;
   progress_version?: number;
   capabilities: (Capability)[] | null;
@@ -1879,12 +1977,25 @@ export interface LeaderExecution {
   state: string;
   tree_stopped: boolean;
   settled: boolean;
+  business?: LeaderBusinessProgress | null;
+}
+export interface LeaderBusinessProgress {
+  summary: string;
+  facts: (LeaderBusinessFact)[] | null;
+}
+export interface LeaderBusinessFact {
+  kind: string;
+  label: string;
+  count?: number;
+  object_kind?: string;
+  object_ids?: (string)[] | null;
 }
 export interface LeaderActivityEvent {
   sequence: number;
   execution: LeaderExecutionRef;
   key: string;
   kind: string;
+  priority?: string;
   text: string;
   time: string;
 }
@@ -1902,6 +2013,22 @@ export interface PlanningAnswerReceipt {
   reply_to_run_id: string;
   run: PlanningRun;
   message: LeaderMessage;
+}
+export interface LeaderTaskApproval {
+  policy_version: number;
+  test_policy_version: number;
+  policy_digest: string;
+  planning_run_id: string;
+  planning_generation: number;
+  automation_version: number;
+  task_version: number;
+  authorization_version: number;
+  baseline_version: number;
+  baseline_digest: string;
+  goal_version: number;
+  goal_authorization_version: number;
+  reason: string;
+  approved_at: string;
 }
 export interface CriterionRef {
   requirement_id: string;

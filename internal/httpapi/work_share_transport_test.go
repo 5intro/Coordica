@@ -285,6 +285,12 @@ func TestWorkShareClaimOverDirectAndRelay(t *testing.T) {
 				}
 			}
 			waitReady()
+			project, e := f.server.Service.Project(ctx)
+			if e != nil {
+				t.Fatal(e)
+			}
+			verifyWorkspaceTransportAudience(t, clients[0], origin, f.owner, f.node.Token, f.node.NodeID, project.ID, mode == "relay")
+			verifyWorkspaceTransportAudience(t, clients[1], origin, f.owner, other.Token, other.NodeID, project.ID, mode == "relay")
 			postBody := func(i int, key, route string, input, out any) error {
 				token := f.node.Token
 				if i == 1 {

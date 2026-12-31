@@ -1,9 +1,9 @@
 import type { Candidate, CheckResult, Node, Project, Snapshot } from '../api.generated';
 import { nodeIdentity } from './WorkShares';
 
-export type DeliveryMode = 'center' | 'node';
+export type DeliveryMode = 'center' | 'node' | 'node_center_merge';
 export type DeliveryNode = Node & { node_delivery_repository?: string };
-export type DeliverySnapshot = { node_delivery_supported?: boolean };
+export type DeliverySnapshot = { node_delivery_supported?: boolean; node_center_merge_supported?: boolean };
 export type NodeDeliveryReceipt = {
   node_id: string; phase: string; head: string; checks?: CheckResult[] | null;
   self_review: boolean; pull_request_number?: number; wait_reason?: string; quiescent?: boolean;
@@ -11,7 +11,7 @@ export type NodeDeliveryReceipt = {
 
 export function deliveryMode(project: Project): DeliveryMode {
   const publication = project.publication as (Project['publication'] & { delivery_mode?: string }) | undefined;
-  return publication?.delivery_mode === 'node' ? 'node' : 'center';
+  return publication?.delivery_mode === 'node_center_merge' ? 'node_center_merge' : publication?.delivery_mode === 'node' ? 'node' : 'center';
 }
 
 function expectedRepo(project: Project) {
@@ -21,11 +21,12 @@ function expectedRepo(project: Project) {
   return `${match[1]}/${match[2].replace(/\.git$/, '')}`;
 }
 
-export function NodeDeliveryCapabilities({ project, nodes }: { project: Project; nodes: DeliveryNode[] }) {
+export function NodeDeliveryCapabilities({ project, nodes, mode = 'node' }: { project: Project; nodes: DeliveryNode[]; mode?: DeliveryMode }) {
   const repo = expectedRepo(project);
   return <div className="settings-advanced">
     <p>主责 Runner 必须先完成工作份额绑定，并在本机配置该项目仓库的独立 GitHub 授权。凭据文件留在 Runner，本页面不收集凭据。</p>
     <p>中心仍独立核对固定候选、必需检查、审查及分支规则；权限不足、离线或旧节点不支持时保留等待，不回退为中心代传。</p>
+    {mode === 'node_center_merge' && <p>开发主责本机自测、记录自审并创建或更新 PR；独立复核由其他合格节点承担，不得由开发者替代。最终合并仅由 Center 按现有授权与 GitHub 门禁执行。无合格复核节点则等待。</p>}
     {!repo && <p className="hold">项目仓库需为有效的 HTTPS GitHub 地址。</p>}
     {nodes.length ? <ul>{nodes.map((node) => {
       const match = Boolean(repo && node.node_delivery_repository === repo);
@@ -58,7 +59,8 @@ export function NodeDeliveryEvidence({ candidate, snapshot, retryTest, busy = fa
   const receipt = candidate.node_delivery;
   // Historical node delivery stays visible after a policy change; do not infer
   // completion or capability from the current mode.
-  if (!receipt && (!snapshot.project || deliveryMode(snapshot.project) !== 'node')) return null;
+  if (!receipt && (!snapshot.project || deliveryMode(snapshot.project) === 'center')) return null;
+  const hybrid = !!snapshot.project && deliveryMode(snapshot.project) === 'node_center_merge';
   const task = snapshot.tasks?.find(t => t.id === candidate.task_id);
   if (!receipt) return <section aria-label="节点自主交付"><h3>节点自主交付</h3>
     <p>仍无节点交付回执。等待中心固定并授权主责节点，不自动改为中心代传。</p>
@@ -70,7 +72,8 @@ export function NodeDeliveryEvidence({ candidate, snapshot, retryTest, busy = fa
     && Boolean(candidate.pull_request.merge_commit) && candidate.pull_request.number === receipt.pull_request_number;
   return <section aria-label="节点自主交付" className="form-stack">
     <h3>节点自主交付</h3>
-    <p>{nodeIdentity(receipt.node_id, snapshot.nodes ?? [])} · {phaseLabels[receipt.phase] ?? '未知阶段，请等待中心核对'}</p>
+    <p>{nodeIdentity(receipt.node_id, snapshot.nodes ?? [])} · {hybrid && receipt.phase === 'review_wait' ? '等待独立复核与中心核对 GitHub 检查' : phaseLabels[receipt.phase] ?? '未知阶段，请等待中心核对'}</p>
+    {hybrid && <p>当前项目采用成员自测交付、Center 最终合并。历史交付回执以其原授权方式为准。</p>}
     {receipt.wait_reason && <p className="hold">{deliveryWaitLabels[receipt.wait_reason] ?? '交付等待原因尚未核实'}；不会自动改派或重复合并。</p>}
     {receipt.phase === 'failed' && receipt.quiescent !== true && <p className="hold">原本机检查尚未确认停止，不允许重试。</p>}
     {!historical && candidate.state === 'reviewing' && receipt.phase === 'failed' && receipt.quiescent === true && !receipt.pull_request_number && retryTest && <button type="button" disabled={busy} onClick={retryTest}>重试主责节点自测</button>}

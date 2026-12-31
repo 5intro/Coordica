@@ -67,8 +67,22 @@ func (s *Service) ConfigurePublication(ctx context.Context, a Actor, key string,
 		}
 		for _, t := range tasks {
 			if !domain.TaskFinished(t) && t.MergeNodeID != "" {
-				if domain.NodePublication(p) == (t.MergeNodeID == "center") {
+				if domain.NodeFinalMerge(p) == (t.MergeNodeID == "center") {
 					return nil, domain.Fail("conflict", "未结束任务有明确合并责任，请先核对任务配置再切换交付模式")
+				}
+			}
+		}
+		if domain.NodeCenterFinalMerge(p) {
+			for _, t := range tasks {
+				if domain.TaskFinished(t) || t.ReviewNodeID == "" {
+					continue
+				}
+				dev, err := developmentNode(tx, t)
+				if err != nil {
+					return nil, err
+				}
+				if dev != "" && t.ReviewNodeID == dev {
+					return nil, domain.Fail("conflict", "独立复核节点不能是原开发节点")
 				}
 			}
 		}
@@ -120,6 +134,7 @@ func (w *Integrator) syncPullRequest(ctx context.Context, c domain.Candidate, fo
 	var b pullRequestBinding
 	var pending *pullRequestBinding
 	due := false
+	memberOwned := false
 	e := s.DB.Update(ctx, func(tx *store.Tx) error {
 		var e error
 		p, e = getProject(tx)
@@ -138,17 +153,22 @@ func (w *Integrator) syncPullRequest(ctx context.Context, c domain.Candidate, fo
 		if !candidateAuthority(tx, t, p, c) || c.Commit == "" || (c.State != "reviewing" && c.State != "ready_to_land") {
 			return nil
 		}
+		local, err := localCenterCandidate(tx, p, c)
+		if err != nil {
+			return err
+		}
+		memberOwned = domain.NodePublication(p) && !local
 		e = tx.Get("pull_request", t.ID, &b)
 		if e != nil && !errors.Is(e, domain.ErrNotFound) {
 			return e
 		}
-		if b.TaskID == "" && domain.NodePublication(p) {
+		if b.TaskID == "" && memberOwned {
 			return nil
 		}
 		if b.TaskID == "" {
 			b = pullRequestBinding{TaskID: t.ID, Branch: "coordica/" + t.ID}
 		}
-		if domain.NodePublication(p) && (b.CandidateID != c.ID || b.Desired != c.Commit || b.Head != c.Commit || b.Number == 0) {
+		if memberOwned && (b.CandidateID != c.ID || b.Desired != c.Commit || b.Head != c.Commit || b.Number == 0) {
 			return nil
 		}
 		if b.Desired != "" && b.Head != b.Desired && (b.CandidateID != c.ID || b.Desired != c.Commit) {
@@ -186,7 +206,7 @@ func (w *Integrator) syncPullRequest(ctx context.Context, c domain.Candidate, fo
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	spec := pullSpec(p, t, c, b)
-	if !domain.NodePublication(p) {
+	if !memberOwned {
 		w.mu.Lock()
 		e = w.Git.UpdateWorkBranch(ctx, w.repo(), p.RepositoryURL, "refs/heads/"+b.Branch, gitops.OID(b.Head), gitops.OID(c.Commit))
 		w.mu.Unlock()
@@ -218,7 +238,7 @@ func (w *Integrator) syncPullRequest(ctx context.Context, c domain.Candidate, fo
 		return c, e
 	}
 	var facts domain.PullRequestStatus
-	if domain.NodePublication(p) {
+	if memberOwned {
 		facts, e = w.PullRequests.Inspect(ctx, spec)
 	} else {
 		facts, e = w.PullRequests.Ensure(ctx, spec)

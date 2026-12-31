@@ -4,6 +4,7 @@ import "time"
 
 // Goal authorization is independent of the mandatory shared project baseline.
 type AutomationSettings struct {
+	AutoApproveTasks       bool   `json:"auto_approve_tasks"`
 	EnforceTimeLimits      bool   `json:"enforce_time_limits,omitempty"`
 	ProgressCheckSeconds   int64  `json:"progress_check_seconds,omitempty"`
 	Version                int64  `json:"version"`
@@ -20,6 +21,30 @@ type AutomationSettings struct {
 
 func DefaultAutomationSettings() AutomationSettings {
 	return AutomationSettings{Version: 1, ProgressCheckSeconds: DefaultProgressCheckSeconds, DevelopmentTool: "codex", DevelopmentModel: "gpt-6.1-sol", LeaderTool: "codex", LeaderModel: "gpt-6.1-sol", PlanningTimeoutSeconds: 300, PlanningMaxRetries: 2}
+}
+
+type TaskApprovalAutomationRequest struct {
+	ExpectedVersion int64 `json:"expected_version"`
+	Enabled         *bool `json:"enabled"`
+}
+
+// LeaderTaskApproval records who and which stopped execution approved the
+// exact task contract. It is an audit receipt, not a source of authority.
+type LeaderTaskApproval struct {
+	PolicyVersion            int64     `json:"policy_version"`
+	TestPolicyVersion        int64     `json:"test_policy_version"`
+	PolicyDigest             string    `json:"policy_digest"`
+	PlanningRunID            string    `json:"planning_run_id"`
+	PlanningGeneration       int64     `json:"planning_generation"`
+	AutomationVersion        int64     `json:"automation_version"`
+	TaskVersion              int64     `json:"task_version"`
+	AuthorizationVersion     int64     `json:"authorization_version"`
+	BaselineVersion          int64     `json:"baseline_version"`
+	BaselineDigest           string    `json:"baseline_digest"`
+	GoalVersion              int64     `json:"goal_version"`
+	GoalAuthorizationVersion int64     `json:"goal_authorization_version"`
+	Reason                   string    `json:"reason"`
+	ApprovedAt               time.Time `json:"approved_at"`
 }
 
 type AutomationRequest struct {
@@ -119,6 +144,7 @@ type ProposalTaskMapping struct {
 	TaskID string `json:"task_id"`
 }
 type PlanningRun struct {
+	ApprovalPolicyDigest string                `json:"approval_policy_digest,omitempty"`
 	DocumentBinding      *DocumentBinding      `json:"document_binding,omitempty"`
 	FailureAssessmentID  string                `json:"failure_assessment_id,omitempty"`
 	FailureResult        *FailureRecoveryPlan  `json:"failure_result,omitempty"`

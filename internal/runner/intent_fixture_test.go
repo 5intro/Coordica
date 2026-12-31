@@ -147,6 +147,9 @@ func admitIntentTask(t *testing.T, f *intentFixture, requirement domain.Requirem
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.s.ConfigureTaskApprovalAutomation(ctx, f.owner, "intent-task-approval", domain.TaskApprovalAutomationRequest{ExpectedVersion: settings.Version + 1, Enabled: &settings.Enabled}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.s.SchedulePlanning(ctx, f.owner, "plan", domain.PlanningMessageRequest{ExpectedVersion: doc.Version}); err != nil {
 		t.Fatal(err)
 	}

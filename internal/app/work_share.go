@@ -217,7 +217,30 @@ func inheritWorkShare(tx *store.Tx, t *domain.Task) error {
 // Apply to implementation and repair, but retain independent review routing.
 func shareClaimEligible(tx *store.Tx, t domain.Task, n domain.Node) (bool, error) {
 	if t.State == "awaiting_integration" {
-		return reviewEligible(t, n), nil
+		if !reviewEligible(t, n) {
+			return false, nil
+		}
+		p, err := getProject(tx)
+		if err != nil {
+			return false, err
+		}
+		if !domain.NodeCenterFinalMerge(p) {
+			return true, nil
+		}
+		// Claim eligibility for independent review is not the member's
+		// self-review. Use the actual source Run, not display-name/role guesses.
+		if t.CurrentCandidateID == "" {
+			return false, nil
+		}
+		var c domain.Candidate
+		if err = tx.Get("candidate", t.CurrentCandidateID, &c); err != nil {
+			return false, err
+		}
+		var source domain.Run
+		if err = tx.Get("run", c.SourceRunID, &source); err != nil {
+			return false, err
+		}
+		return source.Kind == "implement" && source.TaskID == t.ID && source.NodeID != "" && source.NodeID != n.ID, nil
 	}
 	if t.State != "ready" || t.CodexPilotNodeID != "" || t.Verification != nil {
 		return true, nil

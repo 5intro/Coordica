@@ -29,6 +29,9 @@ func admitRecoveryGoal(t *testing.T, f *itFixture) domain.Requirement {
 	if _, err := f.s.ConfigureAutomation(ctx, f.owner, ID("auto_"), domain.AutomationRequest{ExpectedVersion: settings.Version, Settings: settings}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err = f.s.ConfigureTaskApprovalAutomation(ctx, f.owner, ID("delegate_"), domain.TaskApprovalAutomationRequest{ExpectedVersion: settings.Version + 1, Enabled: &settings.Enabled}); err != nil {
+		t.Fatal(err)
+	}
 	sf := &serviceFixture{s: f.s, owner: f.owner, node: f.node}
 	scheduleTest(t, sf, goal, ID("plan_"))
 	result := domain.LeaderResult{Reply: "Admitted", Ready: true, Tasks: []domain.TaskProposal{}, Scopes: []domain.ScopeProposal{},

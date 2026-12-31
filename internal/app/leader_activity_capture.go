@@ -6,7 +6,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"coordica/internal/domain"
 	"coordica/internal/store"
@@ -70,14 +69,8 @@ func (c *activityCapture) report(signal domain.LeaderActivitySignal) {
 		c.dropped.Add(1)
 		return
 	}
-	text := redacted(signal.Text)
-	if len(text) > domain.MaxLeaderEventText {
-		text = text[:domain.MaxLeaderEventText]
-		for !utf8.ValidString(text) {
-			text = text[:len(text)-1]
-		}
-	}
-	event := domain.LeaderActivityEvent{Execution: c.ref, Key: Hash(signal.Key), Kind: signal.Kind, Text: text, Time: c.service.Now()}
+	kind, text := safeLeaderStatus(signal.Kind)
+	event := domain.LeaderActivityEvent{Execution: c.ref, Key: Hash(signal.Key), Kind: kind, Text: text, Priority: leaderStatusPriority(kind), Time: c.service.Now()}
 	select {
 	case c.queue <- event:
 	default:

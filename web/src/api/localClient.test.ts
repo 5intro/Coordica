@@ -132,13 +132,15 @@ describe('local Runner client', () => {
 describe('Runner scope in mixed versions', () => {
   const task = { ...nodeSnapshot.tasks![0], id: 'only-assigned', assigned_node_id: nodeSnapshot.node.id };
   const workbench = { documents: [], reviews: [], tests: [] };
-  const snapshot = { ...nodeSnapshot, tasks: [task, ...nodeSnapshot.tasks!], assigned_task_ids: [task.id], workbench };
+  const snapshot = { ...nodeSnapshot, assigned_task_ids: [localRun.task_id], workbench };
   const candidate = { id: 'candidate', task_id: localRun.task_id, commit: 'fixed', state: 'reviewing' };
   const counts = { ...candidate, passed: 2, failed: 1 };
 
-  it('recognizes a confirmed assignment without implying an execution or a candidate', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(snapshot)));
+  it('accepts actual own claimed work but refuses confirmed assignment without a Run', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(snapshot))
+      .mockResolvedValueOnce(Response.json({ ...snapshot, tasks: [task, ...snapshot.tasks!], assigned_task_ids: [task.id] })));
     expect(await new LocalClient().snapshot()).toEqual(snapshot);
+    await expect(new LocalClient().snapshot()).rejects.toMatchObject({ code: 'incompatible_response' });
   });
 
   it.each([
@@ -169,4 +171,41 @@ it('uses only loopback DSH configuration endpoints and validates exact override 
  expect(fetch.mock.calls[1][0]).toBe('/api/v1/local/dsh-cli');
  expect(fetch.mock.calls[1][1]).toMatchObject({method:'POST',body:JSON.stringify({executable}),headers:{'X-Coordica-Local':'1'}});
  expect(fetch.mock.calls[1][1].headers.Authorization).toBeUndefined();
+});
+
+describe('authenticated workspace access descriptor', () => {
+  const fixture = { role: 'node', node_id: nodeSnapshot.node.id, project_id: 'project_fixture',
+    capabilities: ['read_own_runs', 'read_assigned_tasks', 'submit_requirement'] };
+
+  it('accepts a matching restricted descriptor without converting it into owner access', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...nodeSnapshot, workspace_access: fixture })));
+    expect((await new LocalClient().snapshot()).workspace_access).toEqual(fixture);
+  });
+  it.each([
+    { role: 'owner' }, { node_id: 'foreign-node' }, { capabilities: ['manage_nodes'] },
+    { capabilities: ['read_own_runs', 'read_own_runs'] }, { project_id: '' },
+  ])('rejects malformed or cross-role descriptor %o', async mismatch => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...nodeSnapshot, workspace_access: { ...fixture, ...mismatch } })));
+    await expect(new LocalClient().snapshot()).rejects.toMatchObject({ code: 'incompatible_response' });
+  });
+  it('rejects a historical record whose Run is not owned by the node', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ ...nodeSnapshot,
+      historical_task_ids: ['foreign-task'] })));
+    await expect(new LocalClient().snapshot()).rejects.toMatchObject({ code: 'incompatible_response' });
+  });
+});
+
+it('validates fixed requirement and exact reviewer Run relationships instead of accepting foreign pool rows', async () => {
+  const run = { ...localRun, requirement_revisions: { req_fixed: 2 }, kind: 'review', candidate_id: 'candidate_fixture' };
+  const claimed = { run_id: run.id, task_id: run.task_id, requirement_id:'req_fixed',content_revision:2,
+    state:'active',title:'Fixed requirement',body:'Pinned body' };
+  const review = { id:run.id,run_id:run.id,task_id:run.task_id,candidate_id:run.candidate_id,
+    state:run.state,commit:run.base };
+  const snapshot = {...nodeSnapshot,runs:[run],workbench:{reviews:[review],documents:[],tests:[],claimed_requirements:[claimed]}};
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(snapshot))
+    .mockResolvedValueOnce(Response.json({...snapshot,workbench:{...snapshot.workbench,claimed_requirements:[{...claimed,content_revision:3}]}}))
+    .mockResolvedValueOnce(Response.json({...snapshot,workbench:{...snapshot.workbench,reviews:[{...review,candidate_id:'foreign'}]}})));
+  expect((await new LocalClient().snapshot()).workbench?.claimed_requirements).toEqual([claimed]);
+  await expect(new LocalClient().snapshot()).rejects.toMatchObject({code:'incompatible_response'});
+  await expect(new LocalClient().snapshot()).rejects.toMatchObject({code:'incompatible_response'});
 });

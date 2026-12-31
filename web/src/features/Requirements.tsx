@@ -7,8 +7,7 @@ import { matches } from './management';
 import { usePoolSearch } from '../hooks/usePoolSearch';
 import { routeName, useRouteField } from '../hooks/useRouteField';
 import { PrepareFromRequirement } from './initialization/PreparationRequirement';
-import { PoolInspection } from '../components/material/PoolInspection';
-import { Glass } from '../components/material/Glass';
+import { WorkspaceRecords, WorkspaceRecord, WorkspaceRecordFacts } from '../components/WorkspaceRecords';
 import { RequirementComposer } from './RequirementComposer';
 import { RequirementOriginalLookup } from './RequirementOriginal';
 import { RequirementLifecycle, RequirementRevisionReadback } from './RequirementLifecycle';
@@ -60,8 +59,7 @@ export function Requirements({
         if (importedID) selectRequirement(importedID);
       }} />
     </section>}
-    <div className="management-layout desktop-pool-layout">
-      <div className="pool-browser">
+    <WorkspaceRecords title={requirement?.title || '需求详情'} outsideResults={requirement && !shown.includes(requirement) ? requirement.id : undefined} browser={<>
         <div className="task-toolbar">
           <input aria-label="搜索需求" type="search" placeholder="标题、内容、来源或 ID" {...search} />
           <details className="filter-options">
@@ -78,23 +76,18 @@ export function Requirements({
           <thead className="sr-only"><tr><th>需求</th></tr></thead>
           <tbody>{shown.map((r) => {
             const { current: linked } = requirementTasks(r, tasks);
-            return <tr key={r.id}><td><Glass className={`work-card ${selected === r.id ? 'selected-record' : ''}`} radius={14}>
-              <button className="collection-item" aria-label={r.title} aria-pressed={selected === r.id} onClick={() => selectRequirement(r.id)}>
-                <strong>{r.title}</strong>{r.state === 'withdrawn' && <small>已撤回</small>}
+            return <tr key={r.id}><td><WorkspaceRecord title={r.title} ariaLabel={r.title} cardClassName={selected === r.id ? 'selected-record' : ''} selected={selected === r.id} onSelect={() => selectRequirement(r.id)}>{r.state === 'withdrawn' && <small>已撤回</small>}
                 <span><small>{r.source_node_id ? nodes.find((node) => node.id === r.source_node_id)?.name || '节点来源' : r.source ? '聊天来源' : '中心记录'}</small>
                   <small>本版关联 / 已完成 <span>{linked.length} / {linked.filter((t) => completedTask(t.state)).length}</span></small></span>
-              </button>
-            </Glass></td></tr>;
+              </WorkspaceRecord></td></tr>;
           })}</tbody>
         </table> : <Empty title={requirements.length ? '没有匹配需求' : '需求池为空'}>调整搜索与来源，或记录要解决的问题。</Empty>}</section>
-      </div>
-    <PoolInspection title={requirement?.title || '需求详情'}
-      outsideResults={requirement && !shown.includes(requirement) ? requirement.id : undefined}>
+      </>}>
     <article className="panel">{requirement ? linkedRevision
       ? routeName() === 'requirements' && <RequirementRevisionReadback key={`${requirement.id}:${linkedRevision}`}
         client={client} id={requirement.id} revision={linkedRevision} />
       : <>
-      <h2>{requirement.title}</h2>
+      <WorkspaceRecordFacts title={requirement.title}/>
       {requirement.state === 'withdrawn' && <span className="status neutral">已撤回</span>}
       <p className="muted">
         来源：{requirement.source_node_id ? nodes.find((node) => node.id === requirement.source_node_id)?.name || '节点来源'
@@ -138,7 +131,7 @@ export function Requirements({
       <WorkHistory key={`work:${requirement.id}`} client={client} anchor={{ kind: 'requirement', id: requirement.id }} />
       <RequirementLifecycle key={requirement.id} requirement={requirement} client={client} refresh={refresh} />
     </> : <Empty title={selected ? "需求不存在于当前快照" : "选择一项需求"}>查看原始内容与实际关联任务。</Empty>}</article>
-  </PoolInspection></div></>;
+  </WorkspaceRecords></>;
 }
 
 function RequirementTaskRow({ task, runs, revision, navigate }: {

@@ -144,6 +144,7 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 				return s.decision(tx, "planning_run", r.ID, r.Version, d, "budget", r.Detail, []string{"dismiss", "edit_budget"})
 			}
 			r.State = "running"
+			r.ApprovalPolicyDigest = taskApprovalPolicyDigest(p)
 			r.ExecutionAdapter = "injected"
 			if w.ExecutionAdapter != "" {
 				r.ExecutionAdapter = w.ExecutionAdapter

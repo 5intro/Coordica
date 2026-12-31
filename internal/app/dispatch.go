@@ -53,6 +53,7 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 		n.Capabilities = req.Capabilities
 		copyPreflightReceipt(&n, req)
 		n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
+		n.NodeCenterMergeVersion = validNodeCenterMergeVersion(req.NodeCenterMergeVersion)
 		runs, e := store.List[domain.Run](tx, "run")
 		if e != nil {
 			return e

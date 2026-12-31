@@ -48,3 +48,27 @@ it('retains an invalid-cursor code from the actual HTTP stream response', async 
   await expect(followActivity('owner', 50, new AbortController().signal, vi.fn()))
     .rejects.toMatchObject({ code: 'invalid_cursor' });
 });
+
+
+it('accepts bounded structured business facts, rejects malformed and excessive references', () => {
+  const valid = { ...activityFixture, executions: [{ ...activityFixture.executions![0], business: {
+    summary: '当前目标已登记', facts: [{ kind: 'requirements', label: '关联需求', count: 1, object_kind: 'requirement', object_ids: ['req_1'] }],
+  } }] };
+  expect(activityPage(valid)).toEqual(valid);
+  const invalid = [
+    { summary: 'x', facts: [{ kind: 'bad', label: 'x', count: 0 }] },
+    { summary: 'x', facts: [{ kind: 'bad', label: 'x', object_kind: 'private_log', object_ids: ['ok'] }] },
+    { summary: 'x', facts: [{ kind: 'bad', label: 'x', object_kind: 'task', object_ids: ['#malformed'] }] },
+    { summary: 'x', facts: [{ kind: 'bad', label: 'x', object_kind: 'task', object_ids: Array.from({ length: 9 }, (_, i) => 'id_' + i) }] },
+    { summary: 'x', facts: [{ kind: 'bad', label: 'x', object_kind: 'task', object_ids: ['id', 'id'] }] },
+    { summary: 'x', facts: null },
+    { summary: 'x'.repeat(129), facts: [] },
+  ];
+  for (const business of invalid) expect(() => activityPage({ ...activityFixture,
+    executions: [{ ...activityFixture.executions![0], business }] })).toThrow();
+  const facts = Array.from({length: 3}, (_, i) => ({ kind: 'tasks', label: '任务', object_kind: 'task',
+    object_ids: Array.from({length: 8}, (_, n) => 'id_' + i + '_' + n) }));
+  expect(() => activityPage({ ...activityFixture,
+    executions: Array.from({length: 6}, (_, i) => ({ ...activityFixture.executions![0], ref: { ...activityFixture.executions![0].ref, id: 'run_' + i },
+      business: { summary: '工作记录', facts } })) })).toThrow();
+});

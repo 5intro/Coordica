@@ -15,6 +15,12 @@ import (
 	"coordica/internal/nodedelivery"
 )
 
+func (r *Runner) nodeCenterMergeVersion() int {
+	if r.deliveryRepository() != "" {
+		return domain.NodeCenterMergeVersion
+	}
+	return 0
+}
 func (r *Runner) deliveryRepository() string {
 	name := r.config.NodeDeliveryRepository
 	if name == "" || !filepath.IsAbs(r.config.NodeDeliveryTokenFile) {

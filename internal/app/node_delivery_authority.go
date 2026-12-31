@@ -39,7 +39,7 @@ func nodeDeliveryContract(tx *store.Tx, a Actor, candidateID string) (nodedelive
 	if err != nil {
 		return g, err
 	}
-	if !domain.NodePublication(p) || !nodeDeliveryEligible(p, n) {
+	if !domain.NodePublication(p) || !nodeDeliveryEligible(p, n) || domain.NodeCenterFinalMerge(p) && n.LocalCenter {
 		return g, domain.Fail("conflict", "项目未配置 GitHub 交付")
 	}
 	if err = domain.ValidatePublication(p); err != nil {
@@ -61,7 +61,8 @@ func nodeDeliveryContract(tx *store.Tx, a Actor, candidateID string) (nodedelive
 	if err != nil {
 		return g, err
 	}
-	if (t.MergeNodeID != "" && t.MergeNodeID != a.NodeID) || !bound || !candidateAuthority(tx, t, p, c) || t.State != "awaiting_integration" ||
+	mergeRouteOK := t.MergeNodeID == "" || domain.NodeFinalMerge(p) && t.MergeNodeID == a.NodeID || domain.NodeCenterFinalMerge(p) && t.MergeNodeID == "center"
+	if !mergeRouteOK || !bound || !candidateAuthority(tx, t, p, c) || t.State != "awaiting_integration" ||
 		(c.State != "reviewing" && c.State != "ready_to_land" && c.State != "landing") {
 		return g, domain.Fail("forbidden", "候选、项目或主责节点授权不符")
 	}
@@ -79,7 +80,7 @@ func nodeDeliveryContract(tx *store.Tx, a Actor, candidateID string) (nodedelive
 	g = nodedelivery.Grant{ProjectID: p.ID, TaskID: t.ID, NodeID: n.ID, RunID: r.ID, CandidateID: c.ID, Generation: r.Generation,
 		AuthorizationVersion: c.AuthorizationVersion, PolicyVersion: c.PolicyVersion,
 		Spec:   domain.PullRequestSpec{Repository: repo, Branch: "coordica/" + t.ID, TargetBranch: p.TargetBranch, Head: c.Commit, Base: c.Main, Title: t.Title, RequiredChecks: p.Publication.RequiredChecks, ReviewProviders: p.Publication.ReviewProviders},
-		Checks: candidateChecks(p, c), AllowedPaths: t.AllowedPaths, ProtectedPaths: p.ProtectedPaths}
+		Checks: candidateChecks(p, c), AllowedPaths: t.AllowedPaths, ProtectedPaths: p.ProtectedPaths, CenterFinalMerge: domain.NodeCenterFinalMerge(p)}
 	if c.CheckPlan != nil {
 		// Bind the exact selected suite output authority, not every current
 		// project suite. The additional paths are part of the immutable grant
@@ -203,6 +204,9 @@ func authorizeNodeDelivery(tx *store.Tx, a Actor, g nodedelivery.Grant, action s
 	}
 	if err := checkCurrentDelivery(tx, a, g); err != nil {
 		return err
+	}
+	if g.CenterFinalMerge && action == "merge" {
+		return domain.Fail("forbidden", "本项目仅 Center 可执行最终合并")
 	}
 	if action == "inspect" {
 		if b.Phase != "review_wait" && b.Phase != "merge" {

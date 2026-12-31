@@ -33,7 +33,7 @@ func nodeConsoleActor(tx *store.Tx, a Actor) (domain.Node, error) {
 // NodeSnapshot exposes only this node's work and requirement proposals. It
 // never derives its response from the owner snapshot or its audit event feed.
 func (s *Service) NodeSnapshot(ctx context.Context, a Actor) (domain.NodeSnapshot, error) {
-	result := domain.NodeSnapshot{APIVersion: domain.APIVersion, Tasks: []domain.Task{}, Runs: []domain.Run{}, Requirements: []domain.Requirement{}}
+	result := domain.NodeSnapshot{APIVersion: domain.APIVersion, ClaimedPoolsScoped: true, NodeTestsSupported: true, Tasks: []domain.Task{}, Runs: []domain.Run{}, Requirements: []domain.Requirement{}}
 	err := s.DB.View(ctx, func(tx *store.Tx) error {
 		var err error
 		if result.Node, err = nodeConsoleActor(tx, a); err != nil {
@@ -43,31 +43,69 @@ func (s *Service) NodeSnapshot(ctx context.Context, a Actor) (domain.NodeSnapsho
 		if err == nil {
 			result.ProjectName = project.Name
 			result.ProjectPaused = project.Paused
+			result.DeliveryMode = "center"
+			if project.Publication != nil {
+				switch project.Publication.DeliveryMode {
+				case "node", "node_center_merge":
+					result.DeliveryMode = project.Publication.DeliveryMode
+				}
+			}
 		} else if !errors.Is(err, domain.ErrNotFound) {
 			return err
+		}
+		result.WorkspaceAccess = domain.NodeWorkspaceAccess(project.ID, result.Node.ID)
+		if project.ID == "" {
+			return nil
+		}
+		readTests, manageTests, err := nodeOwnTestCapabilities(tx, result.Node.ID)
+		if err != nil {
+			return err
+		}
+		if readTests {
+			result.WorkspaceAccess.Capabilities = append(result.WorkspaceAccess.Capabilities, domain.WorkspaceReadOwnTests)
+		}
+		if readTests && manageTests {
+			result.WorkspaceAccess.Capabilities = append(result.WorkspaceAccess.Capabilities, domain.WorkspaceManageOwnTests)
 		}
 		runs, err := store.List[domain.Run](tx, "run")
 		if err != nil {
 			return err
 		}
-		taskIDs := make(map[string]bool)
+		ownRuns := make(map[string]domain.Run)
+		latest := make(map[string]domain.Run)
 		for _, run := range runs {
 			if run.NodeID == a.NodeID {
 				result.Runs = append(result.Runs, run)
-				taskIDs[run.TaskID] = true
+				ownRuns[run.ID] = run
+				prior, found := latest[run.TaskID]
+				if !found || run.Generation > prior.Generation ||
+					run.Generation == prior.Generation && run.StartedAt.After(prior.StartedAt) {
+					latest[run.TaskID] = run
+				}
 			}
 		}
 		tasks, err := store.List[domain.Task](tx, "task")
 		if err != nil {
 			return err
 		}
+		claimedIDs := make(map[string]bool)
+		for id := range latest {
+			claimedIDs[id] = true
+		}
 		var shares []domain.WorkShare
 		for _, task := range tasks {
+			run, ownsHistory := latest[task.ID]
+			if !ownsHistory {
+				// A work-share binding before claim is not permission to read
+				// the task. Only an authenticated committed Run grants scope.
+				continue
+			}
 			assigned, err := assignedShareTask(tx, task, a.NodeID)
 			if err != nil {
 				return err
 			}
-			if assigned {
+			boundCurrent := domain.TaskClaimFenceMatches(task, run) && run.PolicyVersion == project.PolicyVersion
+			if assigned && boundCurrent {
 				// Only enrich a confirmed local assignment, never a former
 				// assignee's history with another node's current diagnostics.
 				if shares == nil {
@@ -81,16 +119,38 @@ func (s *Service) NodeSnapshot(ctx context.Context, a Actor) (domain.NodeSnapsho
 				}
 				result.AssignedTaskIDs = append(result.AssignedTaskIDs, task.ID)
 			}
-			if assigned || taskIDs[task.ID] {
-				result.Tasks = append(result.Tasks, task)
+			current, ownsCurrent := ownRuns[task.CurrentRunID]
+			if assigned && boundCurrent || ownsCurrent && domain.TaskClaimFenceMatches(task, current) && current.PolicyVersion == project.PolicyVersion {
+				result.Tasks = append(result.Tasks, domain.ScopedClaimedNodeTask(task, run, a.NodeID, claimedIDs))
+			} else {
+				// A prior execution receipt is not authorization to inspect a
+				// later version of the transferred task or its new assignee.
+				result.HistoricalTaskIDs = append(result.HistoricalTaskIDs, task.ID)
+				result.Tasks = append(result.Tasks, domain.HistoricalNodeTask(run))
 			}
 		}
 		requirements, err := store.List[domain.Requirement](tx, "requirement")
 		if err != nil {
 			return err
 		}
+		ownRequirements := make(map[string]bool)
 		for _, requirement := range requirements {
 			if requirement.SourceNodeID == a.NodeID {
+				ownRequirements[requirement.ID] = true
+			}
+		}
+		for _, requirement := range requirements {
+			if ownRequirements[requirement.ID] {
+				var related []string
+				for _, id := range requirement.RelatedIDs {
+					if ownRequirements[id] {
+						related = append(related, id)
+					}
+				}
+				requirement.RelatedIDs = related
+				if _, claimed := latest[requirement.RelatedTaskID]; !claimed {
+					requirement.RelatedTaskID = ""
+				}
 				result.Requirements = append(result.Requirements, requirement)
 			}
 		}
@@ -140,11 +200,7 @@ func (s *Service) SubmitRequirement(ctx context.Context, a Actor, key string, pr
 				}
 				return nil, err
 			}
-			assigned, err := assignedShareTask(tx, task, a.NodeID)
-			if err != nil {
-				return nil, err
-			}
-			if !authorized && !assigned {
+			if !authorized {
 				return nil, domain.Fail("forbidden", "只能关联本机任务")
 			}
 		}

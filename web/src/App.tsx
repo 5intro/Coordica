@@ -26,26 +26,16 @@ import { AuditPage } from './features/Audit';
 import { Settings } from './features/Settings';
 import { ConnectionSettings } from './features/ConnectionSettings';
 import { RunnerWorkspace } from './features/RunnerWorkspace';
-import { isSettingsPage, settingsSection, SettingsNavigation, WorkspaceDock } from './features/WorkspaceNavigation';
+import { isSettingsPage, settingsSection, SettingsNavigation } from './features/WorkspaceNavigation';
 import { DetailPanel } from './components/material/DetailPanel';
-import { WorkspaceShell } from './components/WorkspaceShell';
+import { WorkspaceWorkbench, WorkspacePageSurface } from './components/WorkspaceWorkbench';
+import { ownerRoutes } from './features/workspacePages';
 import { UpdateControl, type UpdateObservation } from './components/UpdateControl';
 import { Icon } from './components/material/icons';
 import { RequirementComposer } from './features/RequirementComposer';
 import { WorkspaceSearch } from './features/WorkspaceSearch';
 
-export type Page = 'documents' | 'initialization' | 'planning' | 'automation' | 'blocks' | 'agents' | 'overview' | 'requirements' | 'tasks' | 'runs' | 'candidates' | 'audit' | 'settings' | 'connection' | 'testing';
-const pages: { id: Page; label: string; number: string }[] = [
-  { id: 'testing', label: '测试中心', number: '' },
-  { id: 'documents', label: '项目文档', number: '' },
-  { id: 'initialization', label: '项目准备', number: '00' },
-  { id: 'planning', label: 'Leader 对话追踪', number: 'B1' }, { id: 'automation', label: '系统自动化', number: 'B2' },
-  { id: 'overview', label: '项目概览', number: '01' }, { id: 'requirements', label: '需求池', number: '02' },
-  { id: 'tasks', label: '任务池', number: '03' }, { id: 'runs', label: '运行与节点', number: '04' },
-  { id: 'blocks', label: '阻断池', number: '09' }, { id: 'agents', label: 'Agent 管理', number: '10' },
-  { id: 'candidates', label: '集成候选', number: '05' }, { id: 'audit', label: '审计记录', number: '06' },
-  { id: 'settings', label: '政策与恢复', number: '07' }, { id: 'connection', label: '中心配置与接入', number: '08' },
-];
+export type { Page } from './features/workspacePages';
 function storedToken() { try { return sessionStorage.getItem(TOKEN_KEY) ?? ''; } catch { return ''; } }
 
 
@@ -93,7 +83,7 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
   const client = useMemo(() => new ApiClient(token), [token]);
   const { snapshot, error, updatedAt, loading, refresh, refreshVersion } = useSnapshot(client);
   const connection = useConnectionInfo(client);
-  const { page, focusId, visited, navigate } = useWorkspaceRoute(pages);
+  const { page, focusId, visited, navigate } = useWorkspaceRoute(ownerRoutes,'overview');
   const [composer, setComposer] = useState(false);
   const [requirementNotice, setRequirementNotice] = useState('');
   const [searching, setSearching] = useState(false);
@@ -117,9 +107,9 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
     </DetailPanel>}
     {searching && snapshot && <WorkspaceSearch snapshot={snapshot} onClose={() => setSearching(false)} navigate={(page,id) => { setSearching(false); navigate(page,id); }}/>}
   </>;
-  return <WorkspaceShell homeLabel="Coordica 项目概览" onHome={() => navigate('overview')}
-    actions={<>{updateSupported && <UpdateControl client={client} onObservation={setUpdateObservation} />}<button className="workspace-search" aria-label="搜索工作台" onClick={() => setSearching(true)}><Icon name="search" size={17}/><kbd>⌘ K</kbd></button></>}
-    dock={<WorkspaceDock page={page} navigate={navigate} />} overlays={overlays}
+  return <WorkspaceWorkbench role="owner" page={page} navigate={navigate} ready
+    controls={<>{updateSupported && <UpdateControl client={client} onObservation={setUpdateObservation} />}<button className="workspace-search" aria-label="搜索工作台" onClick={() => setSearching(true)}><Icon name="search" size={17}/><kbd>⌘ K</kbd></button></>}
+    overlays={overlays}
     footer={<>
       <span>Coordica {updateObservation.build?.tag || SOURCE_VERSION}{updateObservation.build?.commit && ` · ${updateObservation.build.commit.slice(0,8)}`}</span>
       {!error && !loading && <span>中心已连接 · {updatedAt ? time(updatedAt) : '等待快照'}</span>}
@@ -145,11 +135,11 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
             </div>}
           </div>
             : !project && !['agents', 'automation', 'planning'].includes(page) ? <ProjectSetup client={client} refresh={refresh} />
-              : <div className={`feature-page feature-${page}`}>
+              : <WorkspacePageSurface page={page}>
                 {page === 'documents' && <ProjectDocuments snapshot={snapshot} client={client} snapshotStale={Boolean(error)} />}
                 {page === 'initialization' && <ProjectInitialization snapshot={snapshot} client={client} refresh={refresh} snapshotStale={Boolean(error)} />}
                 {page === 'planning' && <Planning snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
-                {page === 'automation' && <Automation settings={snapshot.automation} nodes={snapshot.nodes ?? []} client={client} refresh={refresh} />}
+                {page === 'automation' && <Automation settings={snapshot.automation} nodes={snapshot.nodes ?? []} client={client} refresh={refresh} snapshotStale={Boolean(error)} />}
                 {page === 'overview' && <Overview snapshot={snapshot} snapshotStale={Boolean(error)} navigate={navigate}
                   onNewRequirement={() => { setRequirementNotice(''); setComposer(true); }} />}
                 {visited.has('requirements') && <div hidden={page !== 'requirements'}>
@@ -175,8 +165,8 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
                 {page === 'audit' && <AuditPage snapshot={snapshot} client={client} focusId={focusId}
                   stale={Boolean(error)} refreshVersion={refreshVersion} />}
                 {page === 'settings' && project && <Settings section={section} project={project} snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} />}
-              </div>}
+              </WorkspacePageSurface>}
       </div>
     </div>
-  </WorkspaceShell>;
+  </WorkspaceWorkbench>;
 }

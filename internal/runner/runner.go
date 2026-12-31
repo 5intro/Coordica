@@ -59,8 +59,11 @@ type Runner struct {
 	// The default emits concise local stderr logs; callbacks must return promptly.
 	OnEvent func(Event)
 	// OnReady is an optional trusted startup permit before ordinary admission.
-	OnReady     func(context.Context) error
-	maintenance chan maintenanceRequest
+	OnReady func(context.Context) error
+	// LocalAdmission is a trusted in-process policy for the embedded Center node only.
+	// Presence and existing receipt recovery must continue while it is false.
+	LocalAdmission func(context.Context) bool
+	maintenance    chan maintenanceRequest
 	// DSHAssignment runs only an explicitly configured DSH implementation
 	// after this Runner has claimed it and prepared its original workspace.
 	DSHAssignment func(context.Context, domain.Assignment, agent.Request) (agent.Result, error)
@@ -319,7 +322,13 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 		idle := count == 0 && !deliveryUnsettled && !unsettledBeforeProbe && errors.Is(dshMarkerErr, os.ErrNotExist)
 		capabilities := r.runnerCapabilities(ctx, idle)
-		r.preflightReceipts = r.collectExecutionPreflights(ctx, capabilities, idle && !r.dshProbeBlocksAdmission())
+		admit := r.LocalAdmission == nil || r.LocalAdmission(ctx)
+		_, pendingClaimErr := os.Lstat(filepath.Join(r.config.DataDir, "claim.json"))
+		pendingClaim := pendingClaimErr == nil
+		if pendingClaimErr != nil && !errors.Is(pendingClaimErr, os.ErrNotExist) {
+			return pendingClaimErr
+		}
+		r.preflightReceipts = r.collectExecutionPreflights(ctx, capabilities, admit && idle && !r.dshProbeBlocksAdmission())
 		r.setDSHCanConfigure(idle && !r.dshProbeBlocksAdmission() && r.maintenanceReady() == nil)
 		// Even if connectivity returns after the probe, the Center must
 		// observe pending before it can accept another positive receipt.
@@ -343,8 +352,8 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.report("recovery.failed", "", shortDetail(err))
 			return err
 		}
-		if presenceErr == nil && !pendingOnly && !r.dshProbeBlocksAdmission() && !r.preflightBlocked() && !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
-			if r.deliveryRepository() != "" && time.Now().After(nextDeliveryPoll) {
+		if (admit || pendingClaim) && presenceErr == nil && !pendingOnly && !r.dshProbeBlocksAdmission() && !r.preflightBlocked() && !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
+			if admit && r.deliveryRepository() != "" && time.Now().After(nextDeliveryPoll) {
 				nextDeliveryPoll = time.Now().Add(5 * time.Second)
 				if r.startNodeDelivery(ctx, &workers) {
 					continue
@@ -416,7 +425,7 @@ func (r *Runner) pendingClaim(ctx context.Context, capabilities []domain.Capabil
 	var pending claimPending
 	if err := readJSON(path, &pending); errors.Is(err, os.ErrNotExist) {
 		pending = claimPending{Key: randomKey(), Request: domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities,
-			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), ScopeContinuationVersion: 1}}
+			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), NodeCenterMergeVersion: r.nodeCenterMergeVersion(), ScopeContinuationVersion: 1}}
 		r.attachExecutionPreflight(&pending.Request)
 		if err := writePrivateJSON(path, pending); err != nil {
 			return claimPending{}, err
@@ -431,7 +440,7 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 	// Presence uses current cached discovery, independently of durable claims.
 	// It never creates claim.json while recovery holds every execution slot.
 	request := domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities, AssignmentContextVersion: domain.AssignmentContextVersion,
-		ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), ScopeContinuationVersion: 1}
+		ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), NodeCenterMergeVersion: r.nodeCenterMergeVersion(), ScopeContinuationVersion: 1}
 	r.attachExecutionPreflight(&request)
 	_, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, nil)
 	if err != nil {

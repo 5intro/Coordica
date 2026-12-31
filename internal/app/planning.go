@@ -72,6 +72,9 @@ func (s *Service) ConfigureAutomation(ctx context.Context, a Actor, key string, 
 				return nil, e
 			}
 		}
+		// The delegated approval grant has its own explicitly versioned
+		// Owner operation. Older settings clients must not change it.
+		v.AutoApproveTasks = old.AutoApproveTasks
 		v.Version = old.Version + 1
 		if e = tx.Put("automation", "current", v); e != nil {
 			return nil, e

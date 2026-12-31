@@ -36,6 +36,14 @@ func (l LeaderActivities) Read(ctx context.Context, actor Actor, query domain.Le
 			refs = append(refs, head.Ref)
 		}
 		page, err = store.ReadLeaderActivity(tx, query, refs)
+		if err != nil {
+			return err
+		}
+		if actor.Role == "owner" {
+			if err = projectLeaderBusiness(tx, heads); err != nil {
+				return err
+			}
+		}
 		projectLeaderActivityAudience(actor, &page)
 		page.Executions = heads
 		page.QueriedAt = l.Service.Now()

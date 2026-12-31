@@ -129,10 +129,10 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 // paths never fall through to owner dispatch when new admin operations appear.
 func runnerRoute(r *http.Request) bool {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
-	if r.Method == http.MethodGet && (path == "runner/state" || path == "runner/local-entry" || path == "runner/dsh-resume-request") {
+	if r.Method == http.MethodGet && (path == "runner/tests" || path == "runner/state" || path == "runner/local-entry" || path == "runner/dsh-resume-request") {
 		return true
 	}
-	if r.Method == http.MethodPost && (path == "runner/register" || path == "runner/claim" || path == "runner/claim-retire" || path == "runner/presence" || path == "runner/requirements" || path == "runner/chat-credentials") {
+	if r.Method == http.MethodPost && (path == "runner/tests" || path == "runner/register" || path == "runner/claim" || path == "runner/claim-retire" || path == "runner/presence" || path == "runner/requirements" || path == "runner/chat-credentials") {
 		return true
 	}
 	parts := strings.Split(path, "/")
@@ -251,6 +251,14 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			result = s.ConnectionInfo
 		case path == "runner/dsh-resume-request":
 			result, err = s.Service.NextDSHResumeRequest(ctx, a)
+		case path == "runner/tests":
+			result, err = s.Service.NodeTests(ctx, a, a.NodeID)
+		case len(parts) == 3 && parts[0] == "nodes" && parts[2] == "tests":
+			result, err = s.Service.NodeTests(ctx, a, parts[1])
+		case len(parts) == 4 && parts[0] == "nodes" && parts[2] == "tests" && parts[3] == "permission":
+			var v domain.NodeTestsSnapshot
+			v, err = s.Service.NodeTests(ctx, a, parts[1])
+			result = v.Permission
 		case path == "runner/state":
 			result, err = s.runnerState(w, r, a)
 		case path == "runner/local-entry":
@@ -298,6 +306,16 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.RequirementEdit
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.EditRequirement(ctx, a, key, parts[1], parts[2], in)
+		}
+	case path == "runner/tests":
+		var in domain.NodeTestSave
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.SaveNodeTest(ctx, a, key, in)
+		}
+	case len(parts) == 4 && parts[0] == "nodes" && parts[2] == "tests" && parts[3] == "permission":
+		var in domain.NodeTestPermissionSave
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.SetNodeTestPermission(ctx, a, key, parts[1], in)
 		}
 	case path == "tests/suites":
 		var in domain.TestSuiteSave
@@ -385,6 +403,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.StopConfirmation
 		if err = decodeChat(r, &in); err == nil {
 			result, err = s.Service.ConfirmConsultationStopped(ctx, a, key, parts[1], in)
+		}
+	case path == "system/automation/task-approval":
+		var in domain.TaskApprovalAutomationRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.ConfigureTaskApprovalAutomation(ctx, a, key, in)
 		}
 	case path == "system/automation":
 		var in domain.AutomationRequest

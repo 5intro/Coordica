@@ -31,6 +31,7 @@ func (s *Service) ReportNodePresence(ctx context.Context, a Actor, in domain.Cla
 		node.Capabilities = in.Capabilities
 		copyPreflightReceipt(&node, in)
 		node.NodeDeliveryRepository = validDeliveryRepository(in.NodeDeliveryRepository)
+		node.NodeCenterMergeVersion = validNodeCenterMergeVersion(in.NodeCenterMergeVersion)
 		if err := rememberClaimPresence(tx, node, in, node.LastSeen); err != nil {
 			return err
 		}

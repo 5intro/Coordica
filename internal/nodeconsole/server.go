@@ -28,12 +28,13 @@ type Client interface {
 }
 
 type Server struct {
-	API        Client
-	UI         fs.FS
-	CenterURL  string
-	DshResults DshResultsReader
-	DSHCLI     DSHCLIConfigurator
-	Updates    *selfupdate.Manager
+	API            Client
+	UI             fs.FS
+	CenterURL      string
+	ExpectedNodeID string
+	DshResults     DshResultsReader
+	DSHCLI         DSHCLIConfigurator
+	Updates        *selfupdate.Manager
 }
 
 func (s *Server) Handler() http.Handler {
@@ -48,6 +49,8 @@ func (s *Server) Handler() http.Handler {
 		}
 	}
 	mux.HandleFunc("GET /api/v1/local/state", s.state)
+	mux.HandleFunc("GET /api/v1/local/tests", s.nodeTests)
+	mux.HandleFunc("POST /api/v1/local/tests", s.saveNodeTest)
 	if s.DSHCLI != nil {
 		mux.HandleFunc("GET /api/v1/local/dsh-cli", s.dshCLIStatus)
 		mux.HandleFunc("POST /api/v1/local/dsh-cli", s.dshCLIChange)
@@ -87,9 +90,16 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	var snapshot domain.NodeSnapshot
 	if s.call(w, r, http.MethodGet, "/api/v1/runner/state", "", nil, &snapshot) {
-		if snapshot.APIVersion != domain.APIVersion || snapshot.Node.ID == "" {
+		if snapshot.APIVersion != domain.APIVersion || snapshot.Node.ID == "" || (s.ExpectedNodeID != "" && snapshot.Node.ID != s.ExpectedNodeID) ||
+			!domain.ValidNodeWorkspaceAccess(snapshot.WorkspaceAccess, snapshot.Node.ID) {
 			problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回了无效数据，请稍后重试")
 			return
+		}
+		// Before presenting legacy Center snapshots, remove pre-claim task
+		// material and later transferred versions locally as well. New
+		// Centers enforce this in the authenticated data projection itself.
+		if !snapshot.ClaimedPoolsScoped {
+			restrictLegacyClaimScope(&snapshot)
 		}
 		// The workbench displays the newest Center receipt first. Preserve snapshot order for equal instants.
 		slices.SortStableFunc(snapshot.Requirements, func(a, b domain.Requirement) int {
