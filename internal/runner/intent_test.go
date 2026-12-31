@@ -88,8 +88,9 @@ func (f *intentFixture) perform(ctx context.Context) {
 	f.r.perform(ctx, f.record, responseClock{Server: now, Sent: now, Received: now})
 }
 
-func TestNativeScopeIntentStopsAndAutomaticallyExtendsOriginalTask(t *testing.T) {
-	f := newIntentFixture(t)
+func TestNativeScopeIntentRequiresOwnerAndResumesOriginalNodeWithPreservedWork(t *testing.T) {
+	f := newIntentFixtureWithRemote(t, true)
+	ctx := context.Background()
 	f.r.execute = func(_ context.Context, req agent.Request, _ func(agent.Event)) (agent.Result, error) {
 		if req.OutputSchemaPath != filepath.Join("..", "execution.schema.json") {
 			t.Fatalf("expected the schema beside the run workspace, got %q", req.OutputSchemaPath)
@@ -97,6 +98,9 @@ func TestNativeScopeIntentStopsAndAutomaticallyExtendsOriginalTask(t *testing.T)
 		b, err := os.ReadFile(filepath.Join(req.WorkDir, req.OutputSchemaPath))
 		if err != nil || !bytes.Equal(b, executionOutputSchema) || !strings.Contains(req.Prompt, nativeIntentPrompt) || strings.Contains(req.Prompt, f.r.config.Token) {
 			t.Fatal("native schema/prompt boundary lost", err)
+		}
+		if err := os.WriteFile(filepath.Join(req.WorkDir, "test/greeting.test.mjs"), []byte("// preserved regression test\n"), 0600); err != nil {
+			t.Fatal(err)
 		}
 		return agent.Result{ExitCode: 0, TreeStopped: true, OutputText: scopeIntentText(), SessionID: "native-fixture"}, nil
 	}
@@ -126,9 +130,111 @@ func TestNativeScopeIntentStopsAndAutomaticallyExtendsOriginalTask(t *testing.T)
 	if err = f.w.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	awaiting := f.snapshot(t)
+	if len(awaiting.Tasks) != 1 || awaiting.Tasks[0].ID != task.ID || awaiting.Tasks[0].State != "executing" || awaiting.Tasks[0].HoldReason != "scope_requested" ||
+		awaiting.Tasks[0].UsedSeconds != task.UsedSeconds || awaiting.Tasks[0].Repairs != task.Repairs || awaiting.Tasks[0].Retries != task.Retries ||
+		awaiting.ScopeRequests[0].State != "awaiting_owner" || awaiting.Tasks[0].AuthorizationVersion != task.AuthorizationVersion ||
+		!reflect.DeepEqual(awaiting.Tasks[0].AllowedPaths, task.AllowedPaths) {
+		t.Fatal("Leader proposal automatically expanded scope", awaiting)
+	}
+	proposal := awaiting.ScopeRequests[0]
+	held := awaiting.Tasks[0]
+	if req.Preservation == nil || req.Preservation.State != "preserved" || len(req.Preservation.Changes) != 1 ||
+		req.Preservation.Changes[0].Path != "test/greeting.test.mjs" || proposal.Preservation == nil ||
+		!reflect.DeepEqual(proposal.Preservation, req.Preservation) || !reflect.DeepEqual(awaiting.Runs[0].ScopePreservation, req.Preservation) {
+		t.Fatal("original stopped preservation receipt lost", proposal, req)
+	}
+	claimReq := domain.ClaimRequest{ScopeContinuationVersion: 1, ProgressVersion: domain.ProgressVersion, AssignmentContextVersion: domain.AssignmentContextVersion,
+		ExecutionIntentVersion: domain.ExecutionIntentVersion, Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Review: true, Cancel: true}}}
+	if raw, err := f.s.Claim(ctx, f.node, "before-owner", claimReq, f.base.String()); err != nil || string(raw) != "null" {
+		t.Fatal("scope claimed before Owner approval", string(raw), err)
+	}
+	integration := &app.Integrator{Service: f.s, Git: f.r.git}
+	resolution := domain.ScopeResolutionRequest{ExpectedVersion: proposal.Version, ExpectedTaskVersion: held.Version, Action: "approve", Reason: "Owner verified original work and exact additional source path"}
+	if _, err = integration.ResolveScopeRequest(ctx, f.node, "forged-owner", proposal.ID, resolution); err == nil {
+		t.Fatal("Runner granted its own scope")
+	}
+	if _, err = integration.ResolveScopeRequest(ctx, f.owner, "owner-approval", proposal.ID, resolution); err != nil {
+		t.Fatal("explicit Owner approval failed", err)
+	}
 	after := f.snapshot(t)
-	if len(after.Tasks) != 1 || after.Tasks[0].ID != task.ID || after.Tasks[0].State != "ready" || after.Tasks[0].UsedSeconds != task.UsedSeconds || after.Tasks[0].Repairs != task.Repairs || after.Tasks[0].Retries != task.Retries || after.ScopeRequests[0].State != "consumed" || after.Tasks[0].AuthorizationVersion != task.AuthorizationVersion+1 {
-		t.Fatal("center did not assess original scope cumulatively", after)
+	continued := after.Tasks[0]
+	if len(after.Tasks) != 1 || continued.ID != task.ID || continued.State != "ready" || continued.UsedSeconds != task.UsedSeconds || continued.Repairs != task.Repairs || continued.Retries != task.Retries ||
+		after.ScopeRequests[0].State != "consumed" || continued.AuthorizationVersion != task.AuthorizationVersion+1 || !reflect.DeepEqual(continued.AllowedPaths, []string{"test/**", "src/greeting.mjs"}) || continued.ScopeContinuation == nil {
+		t.Fatal("Owner approval did not preserve original task and accounting", after)
+	}
+	// Legacy and a different authenticated node cannot accidentally take a
+	// preserved continuation and run it from scratch.
+	legacy := claimReq
+	legacy.ScopeContinuationVersion = 0
+	if raw, err := f.s.Claim(ctx, f.node, "legacy-continuation", legacy, f.base.String()); err != nil || string(raw) != "null" {
+		t.Fatal("legacy Runner received continuation", string(raw), err)
+	}
+	otherPair, err := f.s.CreatePairing(ctx, f.owner, "other-pair", "same role")
+	pair := decodeIntent[map[string]string](t, otherPair, err)
+	otherRegistration, err := f.s.Register(ctx, domain.RegisterRequest{Code: pair["code"], Name: "same role", Platform: "test", Capacity: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := f.s.Authenticate(ctx, otherRegistration.Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := f.s.Claim(ctx, other, "other-continuation", claimReq, f.base.String()); err != nil || string(raw) != "null" {
+		t.Fatal("wrong node received continuation", string(raw), err)
+	}
+	raw, err := integration.Claim(ctx, f.node, "original-node-continuation", claimReq)
+	resumed := decodeIntent[*domain.Assignment](t, raw, err)
+	if resumed == nil || resumed.Run.ID == run.ID || resumed.Run.Generation <= run.Generation || resumed.Run.NodeID != run.NodeID || resumed.Run.Base != run.Base ||
+		resumed.Run.AuthorizationVersion != continued.AuthorizationVersion || resumed.ScopeContinuation == nil || resumed.ScopeContinuation.OriginalRunID != run.ID ||
+		!reflect.DeepEqual(resumed.ScopeContinuation.Preservation, req.Preservation) {
+		t.Fatal("wrong continued assignment", resumed)
+	}
+	bundle, err := integration.InputBundle(ctx, resumed.Run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.record = spool{ScopeHandoffVersion: 1, Assignment: *resumed, Key: "resumed-native-complete", StartedAt: time.Now(), WorkDir: AssignmentWorkspace(f.r.config.DataDir, resumed.Run.ID)}
+	if err = writePrivateJSON(f.r.spoolPath(resumed.Run.ID), f.record); err != nil {
+		t.Fatal(err)
+	}
+	f.r.http.Transport = intentHTTPTransport(t, f, bundle, resumed.Run.ID)
+	called := false
+	f.r.execute = func(_ context.Context, req agent.Request, _ func(agent.Event)) (agent.Result, error) {
+		called = true
+		got, err := os.ReadFile(filepath.Join(req.WorkDir, "test/greeting.test.mjs"))
+		if err != nil || string(got) != "// preserved regression test\n" {
+			t.Fatal("resumed agent did not receive preserved actual work", err, string(got))
+		}
+		if !strings.Contains(req.Prompt, "original approved scope preservation has been restored") {
+			t.Fatal("resumed prompt did not identify prior work")
+		}
+		if err = os.WriteFile(filepath.Join(req.WorkDir, "src/greeting.mjs"), []byte("export const greeting = () => 'Hello again';\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return agent.Result{TreeStopped: true, OutputText: `{"version":1,"status":"completed","requested_paths":[],"reason":"","summary":"Continuation finished"}`}, nil
+	}
+	f.perform(ctx)
+	final := f.snapshot(t)
+	if !called || f.artifactCalls != 1 || len(final.Candidates) != 1 || final.Candidates[0].SourceRunID != resumed.Run.ID {
+		t.Fatal("actual continuation did not produce one authorized candidate", final)
+	}
+	resumedHead, err := f.r.git.Head(ctx, f.record.WorkDir)
+	if err != nil || resumedHead == f.base {
+		t.Fatal("continuation Git head absent", err)
+	}
+	changes, err := f.r.git.DiffPaths(ctx, f.record.WorkDir, f.base, resumedHead)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotPaths := map[string]bool{}
+	for _, change := range changes {
+		for _, name := range change.Paths() {
+			gotPaths[name] = true
+		}
+	}
+	if len(gotPaths) != 2 || !gotPaths["test/greeting.test.mjs"] || !gotPaths["src/greeting.mjs"] {
+		t.Fatal("resumed candidate missed preserved or new authorized diff", gotPaths)
 	}
 }
 
