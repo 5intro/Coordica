@@ -149,6 +149,13 @@ func (c FailureRecoveries) followup(tx *store.Tx, f *domain.FailureAssessment,
 		return domain.Fail("invalid_result", "follow-up may only cite its actual failed verification")
 	}
 	q := *proposal
+	// Failure follow-up is subordinate to the stopped source; model output
+	// cannot redirect responsibility to another host.
+	if q.WorkShareTitle != "" || q.ProposedNodeID != "" || (q.WorkShareID != "" && q.WorkShareID != f.SourceTask.WorkShareID) ||
+		(q.ParentTaskID != "" && q.ParentTaskID != f.SourceTask.ID) {
+		return domain.Fail("scope", "失败后续任务必须沿用原任务主责")
+	}
+	q.WorkShareID, q.ParentTaskID = f.SourceTask.WorkShareID, f.SourceTask.ID
 	if f.SourceTask.Verification != nil {
 		q.TestRunID = f.SourceRunID
 	}

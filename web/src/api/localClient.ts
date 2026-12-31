@@ -49,11 +49,26 @@ export class LocalClient {
     if (ownRuns.some((run) => !run || typeof run.started_at !== 'string')) {
       throw new ApiError('incompatible_response', '本机执行记录格式无效，请更新 Coordica。');
     }
-    const taskIDs = new Set(ownRuns.map((run) => run.task_id));
+    const assignedIDs = snapshot.assigned_task_ids ?? [];
+    if (!Array.isArray(assignedIDs) || assignedIDs.some(id => typeof id !== 'string' || !id || !(snapshot.tasks ?? []).some(t => t?.id === id))) {
+      throw new ApiError('incompatible_response', '本机主责任务记录无效。');
+    }
+    const taskIDs = new Set([...ownRuns.map((run) => run.task_id), ...assignedIDs]);
     if (ownRuns.some((run) => !run || run.node_id !== snapshot.node.id || typeof run.started_at !== 'string')
       || (snapshot.requirements ?? []).some((requirement) => !requirement || requirement.source_node_id !== snapshot.node.id || typeof requirement.created_at !== 'string')
       || (snapshot.tasks ?? []).some((task) => !task || !taskIDs.has(task.id))) {
       throw new ApiError('incompatible_response', '本机状态包含不属于此节点的记录，已停止显示。');
+    }
+    const projection = snapshot.workbench;
+    const reqIDs = new Set((snapshot.requirements ?? []).map(r => r.id));
+    if (projection && (!Array.isArray(projection.reviews) || !Array.isArray(projection.documents) || !Array.isArray(projection.tests)
+      || projection.reviews.some(r => !r || !taskIDs.has(r.task_id))
+      || projection.tests.some(r => !r || !taskIDs.has(r.task_id))
+      || projection.documents.some(d => !d || !reqIDs.has(d.requirement_id))
+      || (projection.shared_documents !== undefined && (!Array.isArray(projection.shared_documents)
+        || projection.shared_documents.some(d => !d || d.node_id !== snapshot.node.id || !d.id || d.version <= 0
+          || typeof d.body !== 'string' || typeof d.title !== 'string' || !/^[0-9a-f]{64}$/.test(d.digest)))))) {
+      throw new ApiError('incompatible_response', '本机回执包含不属于此节点的记录，已停止显示。');
     }
     return snapshot;
   }
@@ -68,6 +83,7 @@ export class LocalClient {
           && receipt.version === 1 && (receipt.content_revision === undefined || receipt.content_revision === 1)
           && (receipt.state === undefined || receipt.state === 'active')
           && title !== '' && body !== '' && receipt.title === title && receipt.body === body
+          && (receipt.related_task_id ?? '') === (proposal.related_task_id ?? '')
           && typeof receipt.created_at === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(receipt.created_at)
           && receipt.created_at !== '0001-01-01T00:00:00Z' && Number.isFinite(Date.parse(receipt.created_at)),
         expectedNodeID);

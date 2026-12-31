@@ -75,6 +75,11 @@ type PlanningMessageRequest struct {
 	Text            string `json:"text"`
 }
 type TaskProposal struct {
+	WorkShareID    string `json:"work_share_id,omitempty"`
+	WorkShareTitle string `json:"work_share_title,omitempty"`
+	ProposedNodeID string `json:"proposed_node_id,omitempty"`
+	ParentTaskID   string `json:"parent_task_id,omitempty"`
+
 	TestRunID      string   `json:"test_run_id,omitempty"`
 	Key            string   `json:"key"`
 	Title          string   `json:"title"`
@@ -181,12 +186,13 @@ type ToolScheduling struct {
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 type NodeConfigureRequest struct {
-	ExpectedVersion int64            `json:"expected_version"`
-	Name            string           `json:"name"`
-	Capacity        int              `json:"capacity"`
-	Draining        bool             `json:"draining"`
-	DisabledNewWork bool             `json:"disabled_new_work"`
-	Tools           []ToolScheduling `json:"tools"`
+	SaveUnverifiedPreferences bool             `json:"save_unverified_preferences,omitempty"`
+	ExpectedVersion           int64            `json:"expected_version"`
+	Name                      string           `json:"name"`
+	Capacity                  int              `json:"capacity"`
+	Draining                  bool             `json:"draining"`
+	DisabledNewWork           bool             `json:"disabled_new_work"`
+	Tools                     []ToolScheduling `json:"tools"`
 }
 type BlockItem struct {
 	Kind     string   `json:"kind"`

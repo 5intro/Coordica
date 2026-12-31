@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -18,10 +19,23 @@ import (
 // raw platform artifacts. It refuses mismatched or dirty Go build provenance;
 // neither this function nor its caller publishes a release or stores secrets.
 func SignedRelease(dir, tag, expectedRevision, apiVersion string, expires, now time.Time, seed []byte) ([]byte, error) {
+	return signedRelease(dir, tag, expectedRevision, apiVersion, "", expires, now, seed, readInstalledBuild)
+}
+
+// SignedPlatformRelease is intentionally limited to the explicitly approved
+// Windows-first rollout. Normal SignedRelease still requires all three builds.
+func SignedPlatformRelease(dir, tag, expectedRevision, apiVersion, platform string, expires, now time.Time, seed []byte) ([]byte, error) {
+	if platform != "windows-amd64" {
+		return nil, errors.New("a single-platform release requires windows-amd64")
+	}
+	return signedRelease(dir, tag, expectedRevision, apiVersion, platform, expires, now, seed, readInstalledBuild)
+}
+
+func signedRelease(dir, tag, expectedRevision, apiVersion, platform string, expires, now time.Time, seed []byte, read func(string) (Build, error)) ([]byte, error) {
 	if len(seed) != ed25519.SeedSize || !revisionRE.MatchString(expectedRevision) {
 		return nil, errors.New("release requires exact revision and a 32-byte signing seed")
 	}
-	m, err := collectReleaseArtifacts(dir, tag, expectedRevision, apiVersion, expires, now, readInstalledBuild)
+	m, err := collectReleaseArtifactsFor(dir, tag, expectedRevision, apiVersion, platform, expires, now, read)
 	if err != nil {
 		return nil, err
 	}
@@ -40,8 +54,28 @@ func SignedRelease(dir, tag, expectedRevision, apiVersion string, expires, now t
 	return raw, nil
 }
 func collectReleaseArtifacts(dir, tag, expectedRevision, apiVersion string, expires, now time.Time, read func(string) (Build, error)) (Manifest, error) {
+	return collectReleaseArtifactsFor(dir, tag, expectedRevision, apiVersion, "", expires, now, read)
+}
+func collectReleaseArtifactsFor(dir, tag, expectedRevision, apiVersion, selected string, expires, now time.Time, read func(string) (Build, error)) (Manifest, error) {
+	platforms := []string{"linux-amd64", "darwin-arm64", "windows-amd64"}
+	if selected != "" {
+		if selected != "windows-amd64" {
+			return Manifest{}, errors.New("a single-platform release requires windows-amd64")
+		}
+		// Keep partial releases in independent artifact directories. Do not
+		// quietly ignore raw files for an older or different platform commit.
+		for _, p := range platforms {
+			if p == selected {
+				continue
+			}
+			if _, err := os.Lstat(filepath.Join(dir, ArtifactName(p))); !os.IsNotExist(err) {
+				return Manifest{}, errors.New("single-platform release directory contains another platform artifact or cannot be verified")
+			}
+		}
+		platforms = []string{selected}
+	}
 	m := Manifest{Format: 1, Repository: Repository, Tag: tag, Commit: expectedRevision, APIVersion: apiVersion, Expires: expires}
-	for _, platform := range []string{"linux-amd64", "darwin-arm64", "windows-amd64"} {
+	for _, platform := range platforms {
 		name := ArtifactName(platform)
 		path := filepath.Join(dir, name)
 		b, err := read(path)

@@ -70,14 +70,11 @@ export function WorkspaceDock({ page, navigate }: Props) {
 }
 
 const runnerPages = [
-  { id: 'activity', name: '本机活动', icon: 'home' },
-  { id: 'requirements', name: '提交需求', icon: 'idea' },
-  { id: 'history', name: '执行记录', icon: 'activity' },
-  { id: 'tools', name: '工具与诊断', icon: 'agents' },
-] as const satisfies readonly DockItem[];
-export type RunnerPage = typeof runnerPages[number]['id'];
+  ...dockPages.map((entry) => entry.id === 'planning' ? { ...entry, id: 'leader', name: '向 Leader 提要求' } : entry),
+] satisfies readonly DockItem[];
+export type RunnerPage = 'overview' | 'requirements' | 'tasks' | 'candidates' | 'blocks' | 'agents' | 'documents' | 'leader' | 'testing' | 'settings' | 'history';
 
 export function RunnerDock({ page, navigate }: { page: RunnerPage; navigate: (page: RunnerPage) => void }) {
-  return <GlassDock label="本机工作台页面" items={runnerPages} active={page}
+  return <GlassDock label="本机工作台页面" items={runnerPages} active={page === 'history' ? 'tasks' : page}
     onSelect={(id) => navigate(id as RunnerPage)} appearance={dockAppearance} />;
 }

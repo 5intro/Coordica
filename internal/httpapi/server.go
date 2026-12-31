@@ -17,6 +17,7 @@ import (
 	"coordica/internal/domain"
 	"coordica/internal/jsoninput"
 	"coordica/internal/localhttp"
+	"coordica/internal/nodedelivery"
 	"coordica/internal/selfupdate"
 )
 
@@ -135,6 +136,12 @@ func runnerRoute(r *http.Request) bool {
 		return true
 	}
 	parts := strings.Split(path, "/")
+	if r.Method == http.MethodPost && len(parts) == 3 && parts[0] == "runner" && parts[1] == "node-delivery" {
+		switch parts[2] {
+		case "next", "authorize", "receipt", "input":
+			return true
+		}
+	}
 	if r.Method == http.MethodPost && len(parts) == 4 && parts[0] == "runner" && parts[1] == "chat-credentials" && parts[2] != "" && parts[3] == "revoke" {
 		return true
 	}
@@ -219,6 +226,8 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			result, err = s.Service.InitializationConfirmation(ctx, a, query.Get("project"), approvedVersion, query.Get("digest"))
+		case path == "initialization/agreement-history":
+			result, err = s.Service.AgreementHistory(ctx, a)
 		case path == "initialization/operation":
 			result, err = s.Service.InitializationOperation(ctx, a)
 		case path == "initialization":
@@ -334,6 +343,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.AnswerInitialization(ctx, a, key, in)
 		}
+	case path == "initialization/revise-agreement":
+		var in domain.AgreementRevisionRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.ReviseAgreement(ctx, a, key, in)
+		}
 	case path == "initialization/confirm":
 		var in domain.InitializationConfirm
 		if err = decode(r, &in); err == nil {
@@ -446,6 +460,21 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.Requirement
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.CreateRequirement(ctx, a, key, in)
+		}
+	case path == "work-shares":
+		var in domain.WorkShareCreateRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.CreateWorkShare(ctx, a, key, in)
+		}
+	case len(parts) == 3 && parts[0] == "work-shares" && parts[2] == "bind":
+		var in domain.WorkShareBindRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.BindWorkShare(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "work-share":
+		var in domain.TaskWorkShareRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.BindTaskWorkShare(ctx, a, key, parts[1], in)
 		}
 	case path == "tasks":
 		var in domain.Task
@@ -601,6 +630,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		}
 	case len(parts) == 3 && parts[0] == "nodes" && parts[2] == "revoke":
 		result, err = s.Service.RevokeNode(ctx, a, key, parts[1])
+	case len(parts) == 3 && parts[0] == "candidates" && parts[2] == "node-delivery-retry":
+		var in domain.VersionRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.RetryNodeDeliveryTest(ctx, a, key, parts[1], in)
+		}
 	case len(parts) == 3 && parts[0] == "candidates" && parts[2] == "approve":
 		var in domain.VersionRequest
 		if err = decode(r, &in); err == nil {
@@ -610,6 +644,29 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.ClaimRequest
 		if err = decode(r, &in); err == nil {
 			err = s.Service.ReportNodePresence(ctx, a, in)
+		}
+	case path == "runner/node-delivery/next":
+		result, err = s.Service.NextNodeDelivery(ctx, a)
+	case path == "runner/node-delivery/authorize":
+		var in app.NodeDeliveryOperation
+		if err = decode(r, &in); err == nil {
+			err = s.Service.AuthorizeNodeDelivery(ctx, a, in)
+		}
+	case path == "runner/node-delivery/receipt":
+		var in nodedelivery.Receipt
+		if err = decode(r, &in); err == nil {
+			err = s.Service.ReceiveNodeDelivery(ctx, a, in)
+		}
+	case path == "runner/node-delivery/input":
+		var in nodedelivery.Grant
+		if err = decode(r, &in); err == nil {
+			var path string
+			path, err = s.Integration.NodeDeliveryBundle(ctx, a, in)
+			if err == nil {
+				w.Header().Set("Content-Type", "application/octet-stream")
+				http.ServeFile(w, r, path)
+				return
+			}
 		}
 	case path == "runner/claim-retire":
 		var in domain.ClaimRequest

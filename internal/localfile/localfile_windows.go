@@ -43,10 +43,26 @@ func Protect(path string) error {
 	if err != nil {
 		return fmt.Errorf("private security descriptor: %w", err)
 	}
-	// Set owner and DACL together while the existing access still permits
-	// WRITE_OWNER and WRITE_DAC. Do not enable privileges or accept another owner.
-	const security = windows.OWNER_SECURITY_INFORMATION | windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION
-	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, security, user.User.Sid, nil, dacl, nil); err != nil {
+	// A user-owned object can allow WRITE_DAC without WRITE_OWNER (for
+	// example when a non-system volume grants Modify rather than Full Control).
+	// Asking to set the same owner again unnecessarily demands WRITE_OWNER.
+	current, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return fmt.Errorf("read private file owner: %w", err)
+	}
+	owner, _, err := current.Owner()
+	if err != nil || owner == nil {
+		return fmt.Errorf("private file owner unavailable: %w", os.ErrPermission)
+	}
+	security := windows.SECURITY_INFORMATION(windows.DACL_SECURITY_INFORMATION | windows.PROTECTED_DACL_SECURITY_INFORMATION)
+	var ownerToSet *windows.SID
+	if !owner.Equals(user.User.Sid) {
+		// Preserve the existing group-owner handling: set both together when
+		// ownership really differs. Never enable privileges or accept a foreign owner.
+		security |= windows.OWNER_SECURITY_INFORMATION
+		ownerToSet = user.User.Sid
+	}
+	if err := windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, security, ownerToSet, nil, dacl, nil); err != nil {
 		return fmt.Errorf("private file owner and ACL: %w", err)
 	}
 	return nil

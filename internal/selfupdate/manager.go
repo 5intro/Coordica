@@ -130,6 +130,10 @@ func (m *Manager) check() {
 		m.status.State = "unavailable"
 		m.status.Message = "已验证的发布不适用于当前安装或协议。"
 		m.status.FailureCode = "incompatible"
+		if errors.Is(err, ErrPlatformUnpublished) {
+			m.status.FailureCode = "platform_unpublished"
+			m.status.Message = "官方签名更新渠道暂未发布本平台制品；保留当前安装，等待本平台发布。"
+		}
 		m.keepStagedLocked()
 		return
 	}

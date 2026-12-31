@@ -74,8 +74,9 @@ func initializationDigest(v domain.Initialization) string {
 		Leader                        *domain.LeaderSelection                 `json:"leader,omitempty"`
 		CheckInputs                   []string                                `json:"check_inputs,omitempty"`
 		SourceRequirement             *domain.InitializationRequirementSource `json:"source_requirement,omitempty"`
+		AgreementRevision             *domain.AgreementRevision               `json:"agreement_revision,omitempty"`
 	}{v.Version, v.Kind, v.SourceSHA, v.PolicyDigest, v.AvailablePaths, v.CoveredPaths, v.Omissions,
-		v.Result, v.Feedback, v.Leader, v.CheckInputPaths, v.SourceRequirement})
+		v.Result, v.Feedback, v.Leader, v.CheckInputPaths, v.SourceRequirement, v.AgreementRevision})
 	return Hash(string(b))
 }
 func baselineGate(tx *store.Tx, t *domain.Task, bind bool) error {
@@ -94,7 +95,11 @@ func baselineGate(tx *store.Tx, t *domain.Task, bind bool) error {
 		return domain.Fail("initialization_required", "approved structured baseline missing")
 	}
 	normative, _ := json.Marshal(v.ApprovedBaseline)
-	proposed, _ := json.Marshal(v.Result.Baseline)
+	proposedBaseline := v.Result.Baseline
+	if v.AgreementRevision != nil {
+		proposedBaseline = v.AgreementRevision.Baseline
+	}
+	proposed, _ := json.Marshal(proposedBaseline)
 	if string(normative) != string(proposed) {
 		return domain.Fail("baseline_changed", "approved normative context differs from confirmed digest")
 	}
@@ -332,6 +337,7 @@ func (s *Service) RequestInitialization(ctx context.Context, a Actor, key string
 			v.Feedback = []domain.InitializationFeedback{}
 		}
 		v.SourceRequirement = binding
+		v.AgreementRevision = nil
 		v.Version++
 		v.AvailablePaths = []string{}
 		v.CheckInputPaths = nil

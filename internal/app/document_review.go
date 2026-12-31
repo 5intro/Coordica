@@ -34,7 +34,19 @@ func (d DocumentReviews) Read(ctx context.Context, a Actor) (domain.DocumentProp
 			return err
 		}
 		out, err = documentHistory(tx, project.ID)
-		return err
+		if err != nil {
+			return err
+		}
+		shares, err := store.List[domain.DocumentShare](tx, "document_share")
+		if err != nil {
+			return err
+		}
+		for _, share := range shares {
+			if share.ProjectID == project.ID {
+				out.Shares = append(out.Shares, share)
+			}
+		}
+		return nil
 	})
 	return out, err
 }

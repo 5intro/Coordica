@@ -164,6 +164,10 @@ func upstreamProblem(w http.ResponseWriter, err error) {
 		problem(w, upstream.Status, code, message)
 		return
 	}
+	if code, message, ok := connectionDiagnostic(err); ok {
+		problem(w, http.StatusBadGateway, code, message)
+		return
+	}
 	problem(w, http.StatusBadGateway, "center_unavailable", "暂时无法连接中心，请稍后重试")
 }
 

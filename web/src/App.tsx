@@ -161,7 +161,7 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
                 </div>}
                 {page === 'audit' && <AuditPage snapshot={snapshot} client={client} focusId={focusId}
                   stale={Boolean(error)} refreshVersion={refreshVersion} />}
-                {page === 'settings' && project && <Settings section={section} project={project} client={client} refresh={refresh} />}
+                {page === 'settings' && project && <Settings section={section} project={project} snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} />}
               </div>}
       </div>
     </div>

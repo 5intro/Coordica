@@ -13,6 +13,7 @@ import { Icon } from '../components/material/icons';
 import { RunnerDock, type RunnerPage } from './WorkspaceNavigation';
 import { RunnerActivity } from './RunnerActivity';
 import { RunnerIdentity, RunnerTools } from './RunnerTools';
+import { RunnerPools } from './RunnerPools';
 import './overview.css';
 import './runner.css';
 
@@ -25,7 +26,7 @@ export function RunnerWorkspace({ client: providedClient, centerConsoleURL, upda
 type ViewProps = ReturnType<typeof useSnapshot<NodeSnapshot>> & { client: LocalClient; centerConsoleURL?: string; updateSupported?: boolean };
 function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, loading, refresh, updateSupported }: ViewProps) {
   const updateClient = useMemo(() => new ApiClient(''), []);
-  const [page, setPage] = useState<RunnerPage>('activity');
+  const [page, setPage] = useState<RunnerPage>('overview');
   const [updateObservation, setUpdateObservation] = useState<UpdateObservation>({});
   const restarting = updateObservation.restart === 'pending';
   const [receipt, setReceipt] = useState<Pick<Requirement, 'id' | 'title' | 'created_at' | 'source_node_id'>>();
@@ -34,7 +35,7 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, load
   const centerURL = localConsoleURL(centerConsoleURL);
   const stale = Boolean(error);
   const requirements = snapshot?.requirements ?? [];
-  const currentReceipt = page === 'requirements' && receipt?.source_node_id === node?.id ? receipt : undefined;
+  const currentReceipt = page === 'leader' && receipt?.source_node_id === node?.id ? receipt : undefined;
   const snapshotRecord = currentReceipt
     ? requirements.find((item) => item.id === currentReceipt.id && item.source_node_id === currentReceipt.source_node_id)
     : requirements[0];
@@ -53,15 +54,16 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, load
 
   const receiptCard = <section ref={receiptPanel} className="overview-hosts runner-receipt" aria-label={recordLabel}>
     <header><h2><Icon name="idea" size={18} />{recordLabel}</h2>
-      {page !== 'requirements' && <button className="text-button" onClick={() => navigate('requirements')}>我的提交 →</button>}
+      {page !== 'leader' && <button className="text-button" onClick={() => navigate('leader')}>我的提交 →</button>}
     </header>
     {record ? <RunnerRequirementReceipt key={record.id} requirement={record} centerRecord={snapshotRecord} refreshFailed={stale} />
       : <p className="overview-empty">{stale ? '暂时无法读取最新本机提交记录。' : '尚无本机提交记录。'}</p>}
   </section>;
-  const heading = page === 'requirements' ? '向中心提交需求' : page === 'history' ? '执行记录'
-    : page === 'tools' ? '工具与诊断' : node?.name || '本机 Runner';
+  const headings: Partial<Record<RunnerPage, string>> = { requirements: '需求池', tasks: '任务池', candidates: '审查池',
+    blocks: '阻断池', agents: 'Agent 管理', documents: '文档', leader:'向 Leader 提要求', testing:'测试中心', settings:'设置', history:'执行记录' };
+  const heading = headings[page] ?? (node?.name || '本机 Runner');
 
-  return <WorkspaceShell className="runner-workspace" homeLabel="Coordica 本机概览" onHome={() => navigate('activity')}
+  return <WorkspaceShell className="runner-workspace" homeLabel="Coordica 本机概览" onHome={() => navigate('overview')}
     actions={<><div className="runner-status">
       <span className={`connection ${stale ? 'offline' : loading ? 'loading' : 'online'}`}>
         <span />{stale ? restarting ? '本机正在重启，正在自动重连' : '状态未更新' : loading ? '正在读取本机状态' : '中心已连接'}
@@ -87,31 +89,32 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, updatedAt, load
       <header className="overview-header">
         <div className="overview-project-name">
           <h1>{heading}</h1>
-          {page !== 'activity' && <span>{node?.name}</span>}
+          {page !== 'overview' && <span>{node?.name}</span>}
           <span><Icon name="document" size={15} />{snapshot.project_name || '尚未登记项目'}</span>
-          {stale ? page !== 'activity' && <span className="overview-stale">上次快照 · 状态待核对</span>
+          {stale ? page !== 'overview' && <span className="overview-stale">上次快照 · 状态待核对</span>
             : snapshot.project_paused && <span className="status warning">中心项目已暂停</span>}
           {node?.revoked && <span className="status red">已撤销</span>}
         </div>
-        {page !== 'requirements' && <div className="overview-header-actions">
-          <button onClick={() => navigate('requirements')}><Icon name="plus" size={16} />新需求</button>
+        {page !== 'leader' && <div className="overview-header-actions">
+          <button onClick={() => navigate('leader')}><Icon name="plus" size={16} />新需求</button>
         </div>}
       </header>
-      {page === 'activity' && <div className="overview-layout">
+      {page === 'overview' && <div className="overview-layout">
         <RunnerActivity snapshot={snapshot} stale={stale} showAll={() => navigate('history')} />
         <div className="overview-priority">
           {receiptCard}
-          <RunnerTools node={snapshot.node} stale={stale} openTools={() => navigate('tools')} />
+          <RunnerTools node={snapshot.node} stale={stale} openTools={() => navigate('agents')} />
         </div>
       </div>}
       {page === 'history' && <div className="overview-layout runner-history-page">
         <RunnerActivity snapshot={snapshot} stale={stale} />
       </div>}
-      {page === 'tools' && <div className="overview-layout">
+      {page === 'agents' && <div className="overview-layout">
         <RunnerTools node={snapshot.node} stale={stale} />
         <RunnerIdentity node={snapshot.node} stale={stale} />
       </div>}
-      <RunnerSubmissions visible={page === 'requirements'} snapshot={snapshot} stale={stale}
+      <RunnerPools snapshot={snapshot} stale={stale} page={page} navigate={navigate} />
+      <RunnerSubmissions visible={page === 'leader'} snapshot={snapshot} stale={stale}
         client={client} refresh={refresh} onReceipt={setReceipt} receipt={receiptCard} />
     </div>}
   </WorkspaceShell>;

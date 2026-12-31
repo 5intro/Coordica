@@ -62,7 +62,14 @@ func (s *Service) NodeSnapshot(ctx context.Context, a Actor) (domain.NodeSnapsho
 			return err
 		}
 		for _, task := range tasks {
-			if taskIDs[task.ID] {
+			assigned, err := assignedShareTask(tx, task, a.NodeID)
+			if err != nil {
+				return err
+			}
+			if assigned {
+				result.AssignedTaskIDs = append(result.AssignedTaskIDs, task.ID)
+			}
+			if assigned || taskIDs[task.ID] {
 				result.Tasks = append(result.Tasks, task)
 			}
 		}
@@ -74,6 +81,10 @@ func (s *Service) NodeSnapshot(ctx context.Context, a Actor) (domain.NodeSnapsho
 			if requirement.SourceNodeID == a.NodeID {
 				result.Requirements = append(result.Requirements, requirement)
 			}
+		}
+		if project.ID != "" {
+			result.Workbench, err = runnerReceipts(tx, project.ID, result)
+			return err
 		}
 		return nil
 	})
@@ -98,6 +109,33 @@ func (s *Service) SubmitRequirement(ctx context.Context, a Actor, key string, pr
 		_, err := nodeConsoleActor(tx, a)
 		return err
 	}, func(tx *store.Tx) (any, error) {
-		return s.createRequirement(tx, a, domain.Requirement{Title: proposal.Title, Body: proposal.Body, SourceNodeID: a.NodeID})
+		if proposal.RelatedTaskID != "" {
+			runs, err := store.List[domain.Run](tx, "run")
+			if err != nil {
+				return nil, err
+			}
+			authorized := false
+			for _, run := range runs {
+				if run.NodeID == a.NodeID && run.TaskID == proposal.RelatedTaskID {
+					authorized = true
+					break
+				}
+			}
+			var task domain.Task
+			if err := tx.Get("task", proposal.RelatedTaskID, &task); err != nil {
+				if errors.Is(err, domain.ErrNotFound) {
+					return nil, domain.Fail("forbidden", "只能关联本机任务")
+				}
+				return nil, err
+			}
+			assigned, err := assignedShareTask(tx, task, a.NodeID)
+			if err != nil {
+				return nil, err
+			}
+			if !authorized && !assigned {
+				return nil, domain.Fail("forbidden", "只能关联本机任务")
+			}
+		}
+		return s.createRequirement(tx, a, domain.Requirement{Title: proposal.Title, Body: proposal.Body, SourceNodeID: a.NodeID, RelatedTaskID: proposal.RelatedTaskID})
 	})
 }

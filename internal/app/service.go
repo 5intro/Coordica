@@ -149,7 +149,7 @@ func (s *Service) Export(ctx context.Context, a Actor) (domain.Snapshot, error) 
 	return s.snapshot(ctx, a, -1)
 }
 func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain.Snapshot, error) {
-	v := domain.Snapshot{APIVersion: domain.APIVersion, CodexPilotRouting: s.CodexPilotRouting}
+	v := domain.Snapshot{APIVersion: domain.APIVersion, WorkShareRouting: true, NodeDeliverySupported: true, CodexPilotRouting: s.CodexPilotRouting}
 	if err := owner(a); err != nil {
 		return v, err
 	}
@@ -167,11 +167,26 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 		if v.Tasks, err = store.List[domain.Task](tx, "task"); err != nil {
 			return err
 		}
+		if v.WorkShares, err = store.List[domain.WorkShare](tx, "work_share"); err != nil {
+			return err
+		}
+		for i := range v.Tasks {
+			if err = sharePresentation(tx, &v.Tasks[i], v.WorkShares, s.Now()); err != nil {
+				return err
+			}
+		}
 		if v.Runs, err = store.List[domain.Run](tx, "run"); err != nil {
 			return err
 		}
 		if v.Candidates, err = store.List[domain.Candidate](tx, "candidate"); err != nil {
 			return err
+		}
+		if v.Project != nil {
+			for i := range v.Candidates {
+				if err = deliveryPresentation(tx, *v.Project, &v.Candidates[i], s.Now()); err != nil {
+					return err
+				}
+			}
 		}
 		if v.TestSuites, err = store.List[domain.TestSuite](tx, "test_suite"); err != nil {
 			return err
@@ -314,7 +329,10 @@ func (s *Service) CreateTask(ctx context.Context, a Actor, key string, t domain.
 				return nil, err
 			}
 		}
-		clean := domain.Task{CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
+		if err := inheritWorkShare(tx, &t); err != nil {
+			return nil, err
+		}
+		clean := domain.Task{WorkShareID: t.WorkShareID, ParentTaskID: t.ParentTaskID, CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
 		var bindingErr error
 		clean.RequirementRevisions, bindingErr = requirementBindings(tx, clean.RequirementIDs)
 		if bindingErr != nil {

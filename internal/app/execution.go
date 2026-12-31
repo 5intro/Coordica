@@ -48,6 +48,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 		}
 		n.LastSeen = s.Now()
 		n.Capabilities = req.Capabilities
+		n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
 		if e = tx.Put("node", n.ID, n); e != nil {
 			return nil, e
 		}
@@ -86,6 +87,14 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			return nil, e
 		}
 		for _, t := range tasks {
+			shareOK, shareErr := shareClaimEligible(tx, t, n)
+			if shareErr != nil {
+				return nil, shareErr
+			}
+			if !shareOK {
+				continue
+			}
+
 			if !assignmentContextCompatible(req, t) || !codexPilotClaimEligible(s.CodexPilotRouting, t, n.ID) {
 				continue
 			}
@@ -139,7 +148,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				if tool == "" {
 					continue
 				}
-			} else if t.State != "ready" {
+			} else if t.State != "ready" || !nodeDeliveryEligible(p, n) || domain.NodePublication(p) && t.WorkShareID == "" {
 				continue
 			} else if t.Repairs > 0 {
 				var blocked bool

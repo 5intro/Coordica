@@ -158,18 +158,26 @@ func Select(m Manifest, b Build, apiVersion string) (Artifact, bool, error) {
 	if !b.Clean || !revisionRE.MatchString(b.Commit) || b.Time.IsZero() {
 		return Artifact{}, false, errors.New("current build identity is unverifiable")
 	}
+	if ArtifactName(b.Platform) == "" {
+		return Artifact{}, false, errors.New("current build platform is unsupported")
+	}
+	var artifact Artifact
+	for _, a := range m.Artifacts {
+		if a.Platform == b.Platform {
+			artifact = a
+			break
+		}
+	}
+	if artifact.Name == "" {
+		return Artifact{}, false, ErrPlatformUnpublished
+	}
 	if m.Commit == b.Commit || !m.CommitTime.After(b.Time) {
 		return Artifact{}, false, nil
 	}
 	if m.APIVersion != apiVersion {
 		return Artifact{}, false, errors.New("release protocol requires coordinated upgrade")
 	}
-	for _, a := range m.Artifacts {
-		if a.Platform == b.Platform {
-			return a, true, nil
-		}
-	}
-	return Artifact{}, false, errors.New("no signed artifact for this platform")
+	return artifact, true, nil
 }
 func releaseURL(u *url.URL) bool {
 	if u == nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
@@ -205,9 +213,10 @@ func request(ctx context.Context, client *http.Client, rawURL string) (*http.Res
 }
 
 var (
-	ErrUnpublished      = errors.New("signed release manifest is not published")
-	ErrReleaseSignature = errors.New("release signature verification failed")
-	ErrReleaseMetadata  = errors.New("invalid or expired release metadata")
+	ErrPlatformUnpublished = errors.New("latest signed release has no artifact for current platform")
+	ErrUnpublished         = errors.New("signed release manifest is not published")
+	ErrReleaseSignature    = errors.New("release signature verification failed")
+	ErrReleaseMetadata     = errors.New("invalid or expired release metadata")
 )
 
 func Check(ctx context.Context, client *http.Client, key ed25519.PublicKey, now time.Time) (Manifest, []byte, error) {

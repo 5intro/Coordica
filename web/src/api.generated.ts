@@ -132,6 +132,7 @@ export interface InitializationRequirementSource {
   scope_digest: string;
 }
 export interface Initialization {
+  agreement_revision?: AgreementRevision | null;
   check_input_paths?: (string)[] | null;
   leader?: LeaderSelection | null;
   version: number;
@@ -180,6 +181,19 @@ export interface InitializationAnswer {
 export interface InitializationConfirm {
   expected_version: number;
   digest: string;
+}
+export interface AgreementRevision {
+  previous_version: number;
+  previous_digest: string;
+  baseline: Baseline;
+  reason: string;
+  created_at: string;
+}
+export interface AgreementRevisionRequest {
+  expected_version: number;
+  digest: string;
+  baseline: Baseline;
+  reason: string;
 }
 export interface ChatSource {
   client_id?: string;
@@ -403,6 +417,7 @@ export interface DocumentProposal {
   decision?: DocumentProposalDecision | null;
 }
 export interface DocumentProposals {
+  shares?: (DocumentShare)[] | null;
   project_id: string;
   document_version: number;
   proposals: (DocumentProposal)[] | null;
@@ -750,6 +765,10 @@ export interface PlanningMessageRequest {
   text: string;
 }
 export interface TaskProposal {
+  work_share_id?: string;
+  work_share_title?: string;
+  proposed_node_id?: string;
+  parent_task_id?: string;
   test_run_id?: string;
   key: string;
   title: string;
@@ -862,6 +881,7 @@ export interface ToolScheduling {
   reasoning_effort?: string;
 }
 export interface NodeConfigureRequest {
+  save_unverified_preferences?: boolean;
   expected_version: number;
   name: string;
   capacity: number;
@@ -928,6 +948,7 @@ export interface Project {
   created_at: string;
 }
 export interface Requirement {
+  related_task_id?: string;
   content_revision?: number;
   state?: string;
   updated_at?: string;
@@ -943,10 +964,13 @@ export interface Requirement {
   created_at: string;
 }
 export interface RequirementProposal {
+  related_task_id?: string;
   title: string;
   body: string;
 }
 export interface NodeSnapshot {
+  assigned_task_ids?: (string)[] | null;
+  workbench?: RunnerWorkbenchReceipts | null;
   api_version: string;
   node: Node;
   project_name: string;
@@ -955,7 +979,64 @@ export interface NodeSnapshot {
   runs: (Run)[] | null;
   requirements: (Requirement)[] | null;
 }
+export interface RunnerWorkbenchReceipts {
+  shared_documents?: (SharedRunnerDocument)[] | null;
+  reviews: (RunnerReviewReceipt)[] | null;
+  documents: (RunnerDocumentReceipt)[] | null;
+  tests: (RunnerTestReceipt)[] | null;
+}
+export interface DocumentShare {
+  id: string;
+  project_id: string;
+  document_id: string;
+  document_version: number;
+  digest: string;
+  node_id: string;
+  version: number;
+  revoked: boolean;
+}
+export interface DocumentShareRequest {
+  project_id: string;
+  document_id: string;
+  document_version: number;
+  digest: string;
+  node_id: string;
+  expected_version: number;
+  action: string;
+}
+export interface SharedRunnerDocument {
+  id: string;
+  node_id: string;
+  version: number;
+  digest: string;
+  title: string;
+  body: string;
+}
+export interface RunnerReviewReceipt {
+  id: string;
+  task_id: string;
+  state: string;
+  commit: string;
+  verdict?: string;
+}
+export interface RunnerDocumentReceipt {
+  id: string;
+  requirement_id: string;
+  title: string;
+  version: number;
+}
+export interface RunnerTestReceipt {
+  id: string;
+  task_id: string;
+  commit: string;
+  passed: number;
+  failed: number;
+}
 export interface Task {
+  work_share_id?: string;
+  parent_task_id?: string;
+  assigned_node_id?: string;
+  dispatch_wait_reason?: string;
   codex_pilot_node_id?: string;
   failure_recheck_id?: string;
   failure_source_task_id?: string;
@@ -996,6 +1077,38 @@ export interface Task {
   current_candidate_id: string;
   created_at: string;
 }
+export interface WorkShare {
+  id: string;
+  version: number;
+  title: string;
+  node_id?: string;
+  proposed_node_id?: string;
+  confirmed: boolean;
+  created_at: string;
+  updated_at: string;
+  handoffs?: (WorkShareHandoff)[] | null;
+}
+export interface WorkShareHandoff {
+  from_node_id?: string;
+  to_node_id?: string;
+  reason: string;
+  state: string;
+  created_at: string;
+}
+export interface WorkShareCreateRequest {
+  title: string;
+  node_id?: string;
+}
+export interface WorkShareBindRequest {
+  expected_version: number;
+  node_id: string;
+  reason: string;
+}
+export interface TaskWorkShareRequest {
+  expected_version: number;
+  work_share_id: string;
+  reason: string;
+}
 export interface Capability {
   dsh_followup_execution?: boolean;
   dsh_followup_preparation?: boolean;
@@ -1015,6 +1128,7 @@ export interface Capability {
   detail: string;
 }
 export interface Node {
+  node_delivery_repository?: string;
   draining: boolean;
   disabled_new_work: boolean;
   scheduling_configured: boolean;
@@ -1245,6 +1359,7 @@ export interface CheckResult {
   duration_seconds: number;
 }
 export interface Candidate {
+  node_delivery?: NodeDeliverySummary | null;
   review_rules?: ReviewRules | null;
   maintainability_advisory?: string;
   pull_request?: PullRequestStatus | null;
@@ -1271,6 +1386,16 @@ export interface Candidate {
   checks: (CheckResult)[] | null;
   created_at: string;
 }
+export interface NodeDeliverySummary {
+  wait_reason?: string;
+  quiescent?: boolean;
+  node_id: string;
+  phase: string;
+  head: string;
+  checks?: (CheckResult)[] | null;
+  self_review: boolean;
+  pull_request_number?: number;
+}
 export interface Event {
   sequence: number;
   time: string;
@@ -1280,6 +1405,9 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  node_delivery_supported?: boolean;
+  work_share_routing?: boolean;
+  work_shares?: (WorkShare)[] | null;
   codex_pilot_routing?: boolean;
   test_suites?: (TestSuite)[] | null;
   initialization?: Initialization | null;
@@ -1352,6 +1480,7 @@ export interface RegisterResponse {
   token: string;
 }
 export interface ClaimRequest {
+  node_delivery_repository?: string;
   review_contract_version?: number;
   progress_version?: number;
   capabilities: (Capability)[] | null;
@@ -1423,6 +1552,7 @@ export interface Artifact {
   created_at: string;
 }
 export interface PublicationPolicy {
+  delivery_mode?: string;
   review_providers?: (ExternalReviewPolicy)[] | null;
   mode: string;
   required_checks: (string)[] | null;

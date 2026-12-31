@@ -136,7 +136,15 @@ func (f *itFixture) claim(t *testing.T, kind string) domain.Assignment {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := f.s.Claim(context.Background(), f.node, ID("claim_"), domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, AssignmentContextVersion: domain.AssignmentContextVersion, Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true, Review: true}, {Tool: "claude", Available: true, Structured: true, Cancel: true, Review: true}}}, base)
+	project, err := f.s.Project(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := ""
+	if domain.NodePublication(project) {
+		repo, _ = domain.GitHubRepository(project.RepositoryURL)
+	}
+	data, err := f.s.Claim(context.Background(), f.node, ID("claim_"), domain.ClaimRequest{NodeDeliveryRepository: repo, ReviewContractVersion: domain.ReviewContractVersion, AssignmentContextVersion: domain.AssignmentContextVersion, Capabilities: []domain.Capability{{Tool: "codex", Available: true, Structured: true, Cancel: true, Review: true}, {Tool: "claude", Available: true, Structured: true, Cancel: true, Review: true}}}, base)
 	assignment := itDecode[*domain.Assignment](t, data, err)
 	if assignment == nil || assignment.Run.Kind != kind {
 		t.Fatalf("expected %s assignment: %+v", kind, assignment)

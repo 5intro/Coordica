@@ -333,6 +333,12 @@ func safeInitialization(v domain.Initialization) domain.Initialization {
 		r.Questions = questions
 		v.Result = &r
 	}
+	if v.AgreementRevision != nil {
+		revision := *v.AgreementRevision
+		revision.Baseline = baseline(revision.Baseline)
+		revision.Reason = redacted(revision.Reason)
+		v.AgreementRevision = &revision
+	}
 	if v.ApprovedBaseline != nil {
 		b := baseline(*v.ApprovedBaseline)
 		v.ApprovedBaseline = &b

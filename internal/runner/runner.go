@@ -21,23 +21,26 @@ import (
 	"coordica/internal/filelock"
 	"coordica/internal/gitops"
 	"coordica/internal/localfile"
+	"coordica/internal/nodedelivery"
 )
 
 type Config struct {
-	HTTPSProxy    string             `json:"https_proxy,omitempty"`
-	CenterURL     string             `json:"center_url"`
-	Relay         *RelayRoute        `json:"relay,omitempty"`
-	DataDir       string             `json:"data_dir"`
-	Name          string             `json:"name"`
-	TLSCA         string             `json:"tls_ca"`
-	RuntimePath   string             `json:"runtime_path,omitempty"`
-	ConsoleListen string             `json:"console_listen,omitempty"`
-	NodeID        string             `json:"node_id"`
-	Token         string             `json:"token"`
-	Capacity      int                `json:"capacity"`
-	Executables   map[string]string  `json:"executables,omitempty"`
-	Tools         []agent.Definition `json:"tools,omitempty"`
-	PollInterval  time.Duration      `json:"poll_interval,omitempty"`
+	NodeDeliveryRepository string             `json:"node_delivery_repository,omitempty"`
+	NodeDeliveryTokenFile  string             `json:"node_delivery_token_file,omitempty"`
+	HTTPSProxy             string             `json:"https_proxy,omitempty"`
+	CenterURL              string             `json:"center_url"`
+	Relay                  *RelayRoute        `json:"relay,omitempty"`
+	DataDir                string             `json:"data_dir"`
+	Name                   string             `json:"name"`
+	TLSCA                  string             `json:"tls_ca"`
+	RuntimePath            string             `json:"runtime_path,omitempty"`
+	ConsoleListen          string             `json:"console_listen,omitempty"`
+	NodeID                 string             `json:"node_id"`
+	Token                  string             `json:"token"`
+	Capacity               int                `json:"capacity"`
+	Executables            map[string]string  `json:"executables,omitempty"`
+	Tools                  []agent.Definition `json:"tools,omitempty"`
+	PollInterval           time.Duration      `json:"poll_interval,omitempty"`
 }
 type Runner struct {
 	// OnEvent may be set before Run to connect diagnostics to a local UI.
@@ -209,6 +212,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 	}
 	var workers sync.WaitGroup
+	var nextDeliveryPoll time.Time
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() { cancel(); workers.Wait() }()
 	for {
@@ -223,9 +227,18 @@ func (r *Runner) Run(ctx context.Context) error {
 		default:
 		}
 		r.flush(ctx)
+		deliveryUnsettled, deliveryErr := r.flushNodeDelivery(ctx)
+		if deliveryErr != nil {
+			r.report("node_delivery.handoff_pending", "", "节点交付原回执等待确认")
+		}
 		count, err := r.occupiedSlots()
 		if err != nil {
 			r.report("spool.capacity_failed", "", shortDetail(err))
+			return err
+		}
+		unsettled, err := r.hasUnsettledHandoff()
+		if err != nil {
+			r.report("recovery.failed", "", shortDetail(err))
 			return err
 		}
 		// Presence describes the Runner, not a free execution slot. Uncertain
@@ -237,7 +250,13 @@ func (r *Runner) Run(ctx context.Context) error {
 			if errors.As(err, &remote) && (remote.Status == 401 || remote.Status == 403) {
 				return err
 			}
-		} else if count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
+		} else if !unsettled && !deliveryUnsettled && count < r.config.Capacity && !r.dshWorkbenchBlocksClaim(ctx, count == 0) {
+			if r.deliveryRepository() != "" && time.Now().After(nextDeliveryPoll) {
+				nextDeliveryPoll = time.Now().Add(5 * time.Second)
+				if r.startNodeDelivery(ctx, &workers) {
+					continue
+				}
+			}
 			assignment, clock, err := r.claim(ctx, capabilities)
 			if err != nil {
 				r.report("claim.failed", "", shortDetail(err))
@@ -301,7 +320,7 @@ func (r *Runner) pendingClaim(ctx context.Context, capabilities []domain.Capabil
 	var pending claimPending
 	if err := readJSON(path, &pending); errors.Is(err, os.ErrNotExist) {
 		pending = claimPending{Key: randomKey(), Request: domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities,
-			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion}}
+			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository()}}
 		if err := writePrivateJSON(path, pending); err != nil {
 			return claimPending{}, err
 		}
@@ -315,7 +334,7 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 	// Presence uses current cached discovery, independently of durable claims.
 	// It never creates claim.json while recovery holds every execution slot.
 	request := domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities, AssignmentContextVersion: domain.AssignmentContextVersion,
-		ExecutionIntentVersion: domain.ExecutionIntentVersion}
+		ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository()}
 	_, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, nil)
 	return err
 }
@@ -398,6 +417,15 @@ func (r *Runner) occupiedSlots() (int, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	count := len(r.active)
+	if !r.active["node-delivery"] {
+		uncertain, err := nodedelivery.UncertainLocalTest(r.config.DataDir)
+		if err != nil {
+			return 0, err
+		}
+		if uncertain {
+			count = r.config.Capacity
+		}
+	}
 	entries, err := os.ReadDir(filepath.Join(r.config.DataDir, "spool"))
 	if err != nil {
 		return count, err

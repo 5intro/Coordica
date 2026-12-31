@@ -411,7 +411,7 @@ func requireLeaderFields(raw json.RawMessage, typ reflect.Type) error {
 			if !ok {
 				// Optional attribution added to v1. Legacy durable Leader receipts
 				// omit it; no authorization or scope is derived from this field.
-				if typ == reflect.TypeOf(domain.TaskProposal{}) && name == "test_run_id" {
+				if typ == reflect.TypeOf(domain.TaskProposal{}) && (name == "test_run_id" || name == "work_share_id" || name == "work_share_title" || name == "proposed_node_id" || name == "parent_task_id") {
 					continue
 				}
 				return domain.Fail("invalid_input", "structured Leader field missing: "+name)
@@ -547,6 +547,11 @@ func (s *Service) ConfigureNode(ctx context.Context, a Actor, key, id string, re
 			return nil, domain.Fail("invalid_input", "duplicate tool")
 		}
 		seen[v.Tool] = true
+		if req.SaveUnverifiedPreferences {
+			if e := domain.ValidateDesiredExecutionOptions(v.Model, v.ReasoningEffort); e != nil {
+				return nil, e
+			}
+		}
 	}
 	return s.mutate(ctx, a, key, "node.configure."+id, req, func(tx *store.Tx) (any, error) {
 		var n domain.Node
@@ -567,7 +572,7 @@ func (s *Service) ConfigureNode(ctx context.Context, a Actor, key, id string, re
 					break
 				}
 			}
-			if !reduction {
+			if !reduction && !req.SaveUnverifiedPreferences {
 				if _, _, err := configuredExecution(n.Capabilities, preference); err != nil {
 					return nil, err
 				}

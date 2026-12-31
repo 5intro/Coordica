@@ -52,7 +52,23 @@ type InitializationRequirementSource struct {
 	ContentDigest   string `json:"content_digest"`
 	ScopeDigest     string `json:"scope_digest"`
 }
+
+// AgreementRevision records an Owner-authored revision independently of the original analysis.
+type AgreementRevision struct {
+	PreviousVersion int64     `json:"previous_version"`
+	PreviousDigest  string    `json:"previous_digest"`
+	Baseline        Baseline  `json:"baseline"`
+	Reason          string    `json:"reason"`
+	CreatedAt       time.Time `json:"created_at"`
+}
+type AgreementRevisionRequest struct {
+	ExpectedVersion int64    `json:"expected_version"`
+	Digest          string   `json:"digest"`
+	Baseline        Baseline `json:"baseline"`
+	Reason          string   `json:"reason"`
+}
 type Initialization struct {
+	AgreementRevision       *AgreementRevision       `json:"agreement_revision,omitempty"`
 	CheckInputPaths         []string                 `json:"check_input_paths,omitempty"`
 	Leader                  *LeaderSelection         `json:"leader,omitempty"`
 	Version                 int64                    `json:"version"`

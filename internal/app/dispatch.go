@@ -48,6 +48,7 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 			return domain.Fail("forbidden", "节点已撤销")
 		}
 		n.Capabilities = req.Capabilities
+		n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
 		runs, e := store.List[domain.Run](tx, "run")
 		if e != nil {
 			return e
@@ -65,12 +66,24 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 		if e != nil {
 			return e
 		}
+		settings, e := automation(tx)
+		if e != nil {
+			return e
+		}
 		for _, t := range tasks {
+			shareOK, shareErr := shareClaimEligible(tx, t, n)
+			if shareErr != nil {
+				return shareErr
+			}
+			if !shareOK {
+				continue
+			}
+
 			if !assignmentContextCompatible(req, t) || !codexPilotClaimEligible(w.Service.CodexPilotRouting, t, n.ID) {
 				continue
 			}
-			_, _, optionsValid := nodeExecution(n, t.Tool)
-			if optionsValid && t.State == "ready" && t.ApprovedVersion > 0 && t.HoldReason == "" && t.CurrentRunID == "" && available(req.Capabilities, t.Tool) {
+			_, _, optionsValid := taskExecution(n, t.Tool, settings)
+			if optionsValid && nodeDeliveryEligible(p, n) && (!domain.NodePublication(p) || t.WorkShareID != "") && t.State == "ready" && t.ApprovedVersion > 0 && t.HoldReason == "" && t.CurrentRunID == "" && available(req.Capabilities, t.Tool) {
 				if goalGate(tx, &t, false) != nil || !nodeAllows(n, t.Tool, "implement") {
 					continue
 				}

@@ -231,3 +231,80 @@ func TestProjectAlwaysProtectsLocalConsoleBoundaries(t *testing.T) {
 		}
 	}
 }
+
+func TestRunnerWorkbenchScopedReceiptsAndRelatedTask(t *testing.T) {
+	f := newServiceFixture(t)
+	ctx := t.Context()
+	other := nodeConsoleTestActor(t, f, "Other")
+	assignment := f.claim(t, "scoped-task")
+	taskID := assignment.Task.ID
+	raw, err := f.s.SubmitRequirement(ctx, f.node, "associated", domain.RequirementProposal{Title: "提议", Body: "改进", RelatedTaskID: taskID})
+	req := decodeTest[domain.Requirement](t, raw, err)
+	if req.RelatedTaskID != taskID {
+		t.Fatalf("missing task association: %+v", req)
+	}
+	_, err = f.s.SubmitRequirement(ctx, other, "foreign-link", domain.RequirementProposal{Title: "Foreign", Body: "No", RelatedTaskID: taskID})
+	assertNodeConsoleError(t, err, "forbidden")
+	if err := f.s.DB.Update(ctx, func(tx *store.Tx) error {
+		own := domain.Candidate{ID: "own_candidate", SourceRunID: assignment.Run.ID, TaskID: taskID, Commit: "fixed", State: "reviewing",
+			Checks: []domain.CheckResult{{Name: "pass", Passed: true, Output: "PRIVATE_OUTPUT"}, {Name: "fail"}}}
+		if err := tx.Put("candidate", own.ID, own); err != nil {
+			return err
+		}
+		foreign := domain.Candidate{ID: "foreign_candidate", SourceRunID: "other_run", TaskID: taskID, Detail: "PRIVATE_OTHER"}
+		if err := tx.Put("candidate", foreign.ID, foreign); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := f.s.NodeSnapshot(ctx, f.node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Workbench == nil || len(snapshot.Workbench.Reviews) != 1 || len(snapshot.Workbench.Tests) != 1 ||
+		snapshot.Workbench.Reviews[0].ID != "own_candidate" || snapshot.Workbench.Tests[0].Passed != 1 || snapshot.Workbench.Tests[0].Failed != 1 {
+		t.Fatalf("unexpected node receipts: %+v", snapshot.Workbench)
+	}
+	encoded, _ := json.Marshal(snapshot)
+	for _, secret := range []string{"PRIVATE_OUTPUT", "PRIVATE_OTHER", "foreign_candidate"} {
+		if strings.Contains(string(encoded), secret) {
+			t.Fatalf("unexpected projection %s", secret)
+		}
+	}
+	replayed, err := f.s.SubmitRequirement(ctx, f.node, "associated", domain.RequirementProposal{Title: "提议", Body: "改进", RelatedTaskID: taskID})
+	if err != nil || string(replayed) != string(raw) {
+		t.Fatalf("receipt not idempotent: %v", err)
+	}
+}
+
+func TestRunnerWorkbenchConfirmedShareVisibleBeforeClaim(t *testing.T) {
+	f := newServiceFixture(t)
+	ctx := t.Context()
+	other := nodeConsoleTestActor(t, f, "Other")
+	if err := f.s.DB.Update(ctx, func(tx *store.Tx) error {
+		sh := domain.WorkShare{ID: "share", Title: "Primary", NodeID: f.node.NodeID, Confirmed: true}
+		if err := tx.Put("work_share", sh.ID, sh); err != nil {
+			return err
+		}
+		task := domain.Task{ID: "unclaimed-share-task", WorkShareID: sh.ID, Title: "Assigned before claim"}
+		return tx.Put("task", task.ID, task)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := f.s.NodeSnapshot(ctx, f.node)
+	if err != nil || len(snapshot.AssignedTaskIDs) != 1 || snapshot.AssignedTaskIDs[0] != "unclaimed-share-task" {
+		t.Fatalf("own assignment: %+v %v", snapshot, err)
+	}
+	foreign, err := f.s.NodeSnapshot(ctx, other)
+	if err != nil || len(foreign.AssignedTaskIDs) != 0 || len(foreign.Tasks) != 0 {
+		t.Fatalf("foreign assignment: %+v %v", foreign, err)
+	}
+	_, err = f.s.SubmitRequirement(ctx, f.node, "assigned-link", domain.RequirementProposal{Title: "Related", Body: "Body", RelatedTaskID: "unclaimed-share-task"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.s.SubmitRequirement(ctx, other, "foreign-assigned-link", domain.RequirementProposal{Title: "Related", Body: "Body", RelatedTaskID: "unclaimed-share-task"})
+	assertNodeConsoleError(t, err, "forbidden")
+}

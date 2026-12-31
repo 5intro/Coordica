@@ -61,3 +61,18 @@ func TestInitializationWorkerProjectsReadApprovalMalformedWithoutRawDetails(t *t
 		})
 	}
 }
+
+func TestInitializationProcessFailureClassifiesWithoutRawDetail(t *testing.T) {
+	s, a, _ := initFixture(t)
+	requestInit(t, s, a, "existing")
+	w := InitializationWorker{Service: s, Executor: planningExecFunc(func(_ context.Context, _, _ string) (PlanningOutcome, error) {
+		return PlanningOutcome{TreeStopped: true, ElapsedSeconds: 2}, errors.New("process exited unexpectedly: private fixture")
+	})}
+	if err := w.Tick(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Initialization(context.Background(), a)
+	if err != nil || current.OperationFailureCode != "leader_failed" || strings.Contains(current.Detail, "private fixture") {
+		t.Fatal(current, err)
+	}
+}

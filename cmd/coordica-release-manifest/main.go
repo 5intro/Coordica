@@ -47,7 +47,8 @@ func run(args []string) error {
 		fmt.Println("Public key only:", base64.StdEncoding.EncodeToString(pub))
 		return nil
 	case "sign":
-		dir := f.String("artifacts", "", "Immutable directory containing the three raw platform builds")
+		dir := f.String("artifacts", "", "Immutable directory containing all three raw platform builds, or explicit Windows-only build")
+		platform := f.String("platform", "", "Explicit Windows-only release (windows-amd64); omit for all three")
 		seedPath := f.String("seed-file", "", "Private signing seed file")
 		tag := f.String("tag", "", "Exact GitHub release tag")
 		revision := f.String("commit", "", "Expected full clean source commit SHA")
@@ -58,6 +59,15 @@ func run(args []string) error {
 		if *dir == "" || *seedPath == "" || *tag == "" || *revision == "" || *days < 1 || *days > 365 || f.NArg() != 0 {
 			return errors.New("sign requires artifacts, seed-file, tag, commit and valid expiry")
 		}
+		platformSupplied := false
+		f.Visit(func(v *flag.Flag) {
+			if v.Name == "platform" {
+				platformSupplied = true
+			}
+		})
+		if platformSupplied && *platform != "windows-amd64" {
+			return errors.New("--platform must be windows-amd64; omit for all three")
+		}
 		raw, err := os.ReadFile(*seedPath)
 		if err != nil {
 			return err
@@ -67,7 +77,13 @@ func run(args []string) error {
 			return err
 		}
 		now := time.Now().UTC()
-		signed, err := selfupdate.SignedRelease(*dir, *tag, *revision, domain.APIVersion, now.Add(time.Duration(*days)*24*time.Hour), now, seed)
+		expires := now.Add(time.Duration(*days) * 24 * time.Hour)
+		var signed []byte
+		if platformSupplied {
+			signed, err = selfupdate.SignedPlatformRelease(*dir, *tag, *revision, domain.APIVersion, *platform, expires, now, seed)
+		} else {
+			signed, err = selfupdate.SignedRelease(*dir, *tag, *revision, domain.APIVersion, expires, now, seed)
+		}
 		if err != nil {
 			return err
 		}

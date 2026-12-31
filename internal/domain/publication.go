@@ -15,6 +15,7 @@ var ErrPublicationNotReady = errors.New("publication gates not ready")
 
 // PublicationPolicy contains no credentials. Empty mode preserves local Git.
 type PublicationPolicy struct {
+	DeliveryMode    string                 `json:"delivery_mode,omitempty"`
 	ReviewProviders []ExternalReviewPolicy `json:"review_providers,omitempty"`
 	Mode            string                 `json:"mode"`
 	RequiredChecks  []string               `json:"required_checks"`
@@ -76,6 +77,10 @@ type PullRequestStatus struct {
 	SyncedAt        time.Time        `json:"synced_at"`
 }
 
+func NodePublication(p Project) bool {
+	return GitHubPublication(p) && p.Publication.DeliveryMode == "node"
+}
+
 func GitHubPublication(p Project) bool { return p.Publication != nil && p.Publication.Mode == "github" }
 
 var githubName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
@@ -97,6 +102,12 @@ func ValidatePublication(p Project) error {
 		return nil
 	}
 	policy := p.Publication
+	if policy.DeliveryMode != "" && policy.DeliveryMode != "center" && policy.DeliveryMode != "node" {
+		return Fail("invalid_input", "不支持的交付方式")
+	}
+	if policy.DeliveryMode == "node" && policy.Mode != "github" {
+		return Fail("invalid_input", "节点自主交付需要 GitHub 发布")
+	}
 	if policy.Mode == "" || policy.Mode == "git" {
 		if len(policy.RequiredChecks) != 0 || len(policy.ReviewProviders) != 0 {
 			return Fail("invalid_input", "本地 Git 模式不接受 GitHub 检查配置")

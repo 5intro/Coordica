@@ -69,3 +69,31 @@ func TestInitializationTimeoutRequiresExplicitNewGrant(t *testing.T) {
 		t.Fatal(p)
 	}
 }
+
+func TestInitializationTimedOutUnknownTreeCannotRetry(t *testing.T) {
+	s, a, _ := initFixture(t)
+	ctx := context.Background()
+	one := int64(1)
+	raw, err := s.RequestInitialization(ctx, a, "initial-unknown", domain.InitializationRequest{Kind: "existing", TimeoutSeconds: &one})
+	initial := decodeTest[domain.Initialization](t, raw, err)
+	w := InitializationWorker{Service: s, Executor: planningExecFunc(func(ctx context.Context, _, _ string) (PlanningOutcome, error) {
+		<-ctx.Done()
+		return PlanningOutcome{TreeStopped: false, ElapsedSeconds: 1}, ctx.Err()
+	})}
+	if err = w.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.Initialization(ctx, a)
+	op, opErr := s.InitializationOperation(ctx, a)
+	if err != nil || opErr != nil || op.TreeStopped || current.OperationID != initial.OperationID {
+		t.Fatal(current, op, err, opErr)
+	}
+	grant := int64(10)
+	if _, err = s.RequestInitialization(ctx, a, "premature-retry", domain.InitializationRequest{ExpectedVersion: current.Version, Kind: current.Kind, TimeoutSeconds: &grant, RetryOperationID: current.OperationID}); err == nil {
+		t.Fatal("retry accepted without stop evidence")
+	}
+	after, _ := s.Initialization(ctx, a)
+	if after.OperationID != current.OperationID {
+		t.Fatal("retry replaced live attempt")
+	}
+}

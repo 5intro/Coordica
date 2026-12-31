@@ -60,6 +60,7 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 		return e
 	}
 	ids := map[string]string{}
+	sharesByTask := map[string]domain.Task{}
 	proposals := map[string]domain.TaskProposal{}
 	total := int64(0)
 	if len(result.Tasks) > 100 || len(result.Scopes) > 100 || len(result.MajorDecisions) > 100 {
@@ -70,6 +71,9 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 			return domain.Fail("invalid_input", "duplicate or empty local task key")
 		}
 		t := proposalTask(q, settings.DevelopmentTool)
+		if e := s.proposeWorkShare(tx, &t, q); e != nil {
+			return e
+		}
 		if e = validateTestRunLink(tx, t.TestRunID); e != nil {
 			return e
 		}
@@ -95,12 +99,13 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 			return domain.Fail("protected_scope", "automatic proposal potentially intersects a protected path")
 		}
 		proposals[q.Key] = q
+		sharesByTask[q.Key] = t
 		if id := mappings[q.Key]; id != "" {
 			var old domain.Task
 			if e = tx.Get("task", id, &old); e != nil {
 				return e
 			}
-			if old.GoalVersion != d.Version || old.GoalAuthorizationVersion != d.AuthorizationVersion || !sameTaskProposal(old, t) {
+			if old.GoalVersion != d.Version || old.GoalAuthorizationVersion != d.AuthorizationVersion || !sameTaskProposal(old, t) || (t.WorkShareID != "" && old.WorkShareID != t.WorkShareID) || old.ParentTaskID != t.ParentTaskID {
 				return domain.Fail("conflict", "existing proposal key cannot change task authority, work or budget")
 			}
 			ids[q.Key] = id
@@ -255,7 +260,7 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 			r.TaskMapping = append(r.TaskMapping, domain.ProposalTaskMapping{Key: q.Key, TaskID: ids[q.Key]})
 			continue
 		}
-		t := proposalTask(q, settings.DevelopmentTool)
+		t := sharesByTask[q.Key]
 		t.ID = ids[q.Key]
 		t.RequirementRevisions, e = requirementBindings(tx, t.RequirementIDs)
 		if e != nil {
@@ -319,7 +324,7 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 	return nil
 }
 func proposalTask(q domain.TaskProposal, tool string) domain.Task {
-	return domain.Task{TestRunID: q.TestRunID, Title: q.Title, Description: q.Objective, Acceptance: q.Acceptance, RequirementIDs: q.RequirementIDs, AllowedPaths: q.Paths, HotResources: q.HotResources, Tool: tool, BudgetSeconds: q.BudgetSeconds, MaxRunSeconds: q.MaxRunSeconds, MaxRepairs: q.MaxRepairs, MaxRetries: q.MaxRetries}
+	return domain.Task{WorkShareID: q.WorkShareID, ParentTaskID: q.ParentTaskID, TestRunID: q.TestRunID, Title: q.Title, Description: q.Objective, Acceptance: q.Acceptance, RequirementIDs: q.RequirementIDs, AllowedPaths: q.Paths, HotResources: q.HotResources, Tool: tool, BudgetSeconds: q.BudgetSeconds, MaxRunSeconds: q.MaxRunSeconds, MaxRepairs: q.MaxRepairs, MaxRetries: q.MaxRetries}
 }
 
 func sameStrings(a, b []string) bool {

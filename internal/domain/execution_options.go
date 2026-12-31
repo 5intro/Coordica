@@ -69,3 +69,16 @@ func ValidateExecutionOptions(capability Capability, model, effort string) error
 	}
 	return Fail("invalid_input", "model is not reported by this tool")
 }
+
+// ValidateDesiredExecutionOptions accepts syntactically safe preferences without
+// claiming the node currently supports them. Claim still checks exact reported
+// capabilities using ValidateExecutionOptions before reserving work.
+func ValidateDesiredExecutionOptions(model, effort string) error {
+	if model == "" && effort == "" {
+		return nil
+	}
+	if !validModelIdentifier(model) || effort != "" && !effortIdentifier.MatchString(effort) {
+		return Fail("invalid_input", "invalid expected model or reasoning effort")
+	}
+	return nil
+}

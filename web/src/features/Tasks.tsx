@@ -7,6 +7,7 @@ import { Glass } from '../components/material/Glass';
 import { Budget, Empty, Feedback, Field, SectionTitle, Status, duration, lines, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
 import { TaskForm } from './TaskForm';
+import { WorkShares, TaskWorkShare, dispatchWaitLabel, workShareSupported, nodeIdentity, type SharedTask, type ShareSnapshot } from './WorkShares';
 import { TaskAllowedPaths, TaskApprovalEvidence } from './TaskApprovalEvidence';
 import { usePoolSearch } from '../hooks/usePoolSearch';
 import { routeName, routeParams, useRouteField } from '../hooks/useRouteField';
@@ -22,7 +23,8 @@ import { DSHResume, latestDSHResumeRun } from './DSHResume';
 type TaskViewProps = { snapshot: Snapshot; client: ApiClient; refresh: () => void; snapshotStale?: boolean };
 
 export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = false }: TaskViewProps & { initialId?: string }) {
-  const tasks = snapshot.tasks ?? [];
+  const tasks = (snapshot.tasks ?? []) as SharedTask[];
+  const sharesAvailable = workShareSupported(snapshot as Snapshot & ShareSnapshot);
   const statusFor = (task: Task) => taskDisplayState(task, snapshot.runs ?? []);
   const [selected, setSelected] = useRouteField('tasks', 'id', initialId ?? tasks[0]?.id ?? '');
   const [filter, setFilter] = useRouteField('tasks', 'filter', 'all');
@@ -30,7 +32,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
   const [toolFilter, setToolFilter] = useRouteField('tasks', 'toolFilter', 'all');
   const [holdFilter, setHoldFilter] = useRouteField('tasks', 'holdFilter', 'all');
   const [sort, setSort] = useRouteField('tasks', 'sort', 'newest');
-  const shown = tasks.filter((task) => (filter === 'all' || (filter === 'active' ? !terminalTask(task.state) : filter === 'history' ? terminalTask(task.state) : statusFor(task) === filter)) && (toolFilter === 'all' || task.tool === toolFilter) && (holdFilter === 'all' || Boolean(task.hold_reason) === (holdFilter === 'held')) && matches(search.value, [task.id, task.title, task.description, task.tool, statusFor(task), task.hold_reason, ...(task.dependencies ?? []).flatMap((id) => [id, tasks.find((t) => t.id === id)?.title]), ...(snapshot.runs ?? []).filter((r) => r.id === task.current_run_id).flatMap((r) => [r.kind, r.node_id, (snapshot.nodes ?? []).find((n) => n.id === r.node_id)?.name, r.detail])])).sort((a, b) => sort === 'title' ? a.title.localeCompare(b.title, 'zh-CN') : (sort === 'oldest' ? 1 : -1) * a.created_at.localeCompare(b.created_at));
+  const shown = tasks.filter((task) => (filter === 'all' || (filter === 'active' ? !terminalTask(task.state) : filter === 'history' ? terminalTask(task.state) : statusFor(task) === filter)) && (toolFilter === 'all' || task.tool === toolFilter) && (holdFilter === 'all' || Boolean(task.hold_reason) === (holdFilter === 'held')) && matches(search.value, [task.id, task.title, task.description, task.tool, statusFor(task), task.hold_reason, dispatchWaitLabel(task.dispatch_wait_reason), (snapshot as Snapshot & ShareSnapshot).work_shares?.find((share) => share.id === task.work_share_id)?.title, task.assigned_node_id ? nodeIdentity(task.assigned_node_id, snapshot.nodes ?? []) : undefined, ...(task.dependencies ?? []).flatMap((id) => [id, tasks.find((t) => t.id === id)?.title]), ...(snapshot.runs ?? []).filter((r) => r.id === task.current_run_id).flatMap((r) => [r.kind, r.node_id, (snapshot.nodes ?? []).find((n) => n.id === r.node_id)?.name, r.detail])])).sort((a, b) => sort === 'title' ? a.title.localeCompare(b.title, 'zh-CN') : (sort === 'oldest' ? 1 : -1) * a.created_at.localeCompare(b.created_at));
   const task = tasks.find((item) => item.id === selected);
   const listRef = useRef<HTMLElement>(null);
   const selectedRow = useRef<HTMLTableRowElement>(null);
@@ -51,7 +53,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
     if (bounds.top < top) list.scrollTop += Math.floor(bounds.top - top);
     else if (bounds.bottom > bottom) list.scrollTop += Math.ceil(bounds.bottom - bottom);
   }, [linkedTask, selected]);
-  return <><SectionTitle title="任务池" actions={<button className="primary" onClick={() => setSelected('new')}>新建任务 ＋</button>} filters={<div className="segmented" aria-label="列表范围"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部</button><button aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>活动</button><button aria-pressed={filter === 'history'} onClick={() => setFilter('history')}>历史</button></div>} />
+  return <><SectionTitle title="任务池" actions={<>{sharesAvailable && <button onClick={() => setSelected('shares')}>工作份额</button>}<button className="primary" onClick={() => setSelected('new')}>新建任务 ＋</button></>} filters={<div className="segmented" aria-label="列表范围"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部</button><button aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>活动</button><button aria-pressed={filter === 'history'} onClick={() => setFilter('history')}>历史</button></div>} />
     <div className="management-layout desktop-pool-layout">
       <div className="pool-browser">
         <div className="task-toolbar">
@@ -91,6 +93,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
                       <button className="text-button" aria-pressed={isSelected} onClick={() => setSelected(item.id)}>{item.title}</button>
                       <Status value={statusFor(item)}/>
                     </div>
+                    {item.dispatch_wait_reason && <small className="collection-hold">{dispatchWaitLabel(item.dispatch_wait_reason)}</small>}
                     {item.hold_reason && <small className="collection-hold">阻断原因：{reasonLabel(item.hold_reason)}</small>}
                     <span className="collection-item-meta">
                       <small>{item.tool}</small>
@@ -110,9 +113,9 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
           </table> : <Empty title={tasks.length ? '没有匹配任务' : '任务池为空'}>调整筛选，或建立一个新任务。</Empty>}
         </section>
       </div>
-      <PoolInspection title={selected === 'new' ? '新任务' : task?.title || '任务详情'}
+      <PoolInspection title={selected === 'shares' ? '项目工作份额' : selected === 'new' ? '新任务' : task?.title || '任务详情'}
         outsideResults={task && !shown.includes(task) ? task.id : undefined}>
-        <div>{selected === 'new' ? <TaskForm snapshot={snapshot} client={client} refresh={refresh}
+        <div>{selected === 'shares' ? <WorkShares snapshot={snapshot} client={client} refresh={refresh} snapshotStale={snapshotStale} /> : selected === 'new' ? <TaskForm snapshot={snapshot} client={client} refresh={refresh}
           requirements={snapshot.requirements ?? []} tasks={tasks} nodes={snapshot.nodes ?? []}
           onCreated={setSelected} onCancel={() => setSelected(tasks[0]?.id ?? '')} /> :
           task ? <TaskDetail onSelect={setSelected} key={task.id} task={task}
@@ -124,7 +127,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
   </>;
 }
 
-function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }: TaskViewProps & { task: Task; onSelect: (id: string) => void }) {
+function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }: TaskViewProps & { task: SharedTask; onSelect: (id: string) => void }) {
   const action = useAction(refresh);
   const approvalScopeId = useId();
   const [scopeDraft, setScopeDraft] = useState<{ version: number; paths: string[] }>();
@@ -160,6 +163,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     if (await action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/scope`, { expected_version: scopeDraft?.version, allowed_paths: lines(String(data.get('paths'))), reason: String(data.get('reason')).trim() }), '范围新版本已提交。')) setScopeDraft(undefined);
   }
   return <article className="panel task-detail"><div className="record-meta"><Status value={taskDisplayState(task, runs)} /></div>{!pendingApproval && task.codex_pilot_node_id && <p>Codex 内测执行主机 {pilotNode?.name ?? task.codex_pilot_node_id}</p>}<details><summary>技术详情</summary><p>任务：<code>{task.id}</code> · v{task.version}</p><p>候选：<code>{task.current_candidate_id || '无'}</code></p><p>运行：<code>{task.current_run_id || '无'}</code></p><p>阻断原因原始值：<code>{task.hold_reason || '无'}</code></p></details><h2>{task.title}</h2><a className="pool-detail-link" href={`#tasks?id=${encodeURIComponent(task.id)}`}>任务永久链接</a><details><summary>技术详情：授权版本</summary><div className="contract-meta"><span>契约 v{task.version}</span><span>授权 v{task.authorization_version}</span><span>分配代次 {task.generation}</span></div></details>
+    <TaskWorkShare key={task.version} task={task} snapshot={snapshot} snapshotStale={snapshotStale} client={client} refresh={refresh} />
     {(linkedRun || candidate) && <nav className="task-record-links" aria-label="任务记录">
       {linkedRun && <a href={`#runs?id=${encodeURIComponent(linkedRun.id)}`}>
         {currentRun ? '查看当前 Run' : '查看候选来源 Run'}

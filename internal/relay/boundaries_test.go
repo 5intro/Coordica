@@ -199,3 +199,61 @@ func TestEnrollmentAndCapacity(t *testing.T) {
 		t.Fatal("missing credentials")
 	}
 }
+
+// The exact-key retirement request used by supervised Runner maintenance must
+// cross both relay allowlists unchanged. The Center retains authority over the
+// receipt and the relay must not grant any unrelated endpoint.
+func TestRelayAllowsOnlyExactClaimRetirementPost(t *testing.T) {
+	f := newFixture(t)
+	var hits atomic.Int32
+	f.center(t, 0, func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		body, err := io.ReadAll(r.Body)
+		if r.TLS == nil || r.Method != http.MethodPost || r.URL.Path != "/api/v1/runner/claim-retire" ||
+			r.Header.Get("Authorization") != "Bearer fixture" || r.Header.Get("Idempotency-Key") != "claim-original" ||
+			err != nil || string(body) != `{"capabilities":[]}` {
+			t.Error("claim retirement modified by relay")
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"key":"claim-original","state":"sealed_no_assignment"}`)
+	})
+	runner := f.runner(t, 1)
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/runner/claim-retire"},
+		{http.MethodPut, "/api/v1/runner/claim-retire"},
+		{http.MethodPost, "/api/v1/runner/claim-retire/extra"},
+		{http.MethodPost, "/api/v1/runner/claim-retire-other"},
+		{http.MethodPost, "/api/v1/pairings"},
+		{http.MethodPost, "/api/v1/runner/chat-credentials"},
+		{http.MethodPost, "/api/v1/nodes/fixture/revoke"},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), tc.method, serviceURL+tc.path, nil)
+		check(t, err)
+		res, err := runner.Do(req)
+		if err == nil {
+			res.Body.Close()
+			t.Fatalf("unexpected allowed path %s %s", tc.method, tc.path)
+		}
+		if !strings.Contains(err.Error(), "outside") {
+			t.Fatalf("not rejected at transport: %v", err)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Fatal("unrelated endpoint reached Center")
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, serviceURL+"/api/v1/runner/claim-retire", strings.NewReader(`{"capabilities":[]}`))
+	check(t, err)
+	req.Header.Set("Authorization", "Bearer fixture")
+	req.Header.Set("Idempotency-Key", "claim-original")
+	req.Header.Set("Content-Type", "application/json")
+	res, err := runner.Do(req)
+	check(t, err)
+	defer res.Body.Close()
+	raw, err := io.ReadAll(res.Body)
+	check(t, err)
+	if res.StatusCode != http.StatusOK || string(raw) != `{"key":"claim-original","state":"sealed_no_assignment"}` || hits.Load() != 1 {
+		t.Fatalf("unexpected retirement receipt: status %d, body %q, requests %d", res.StatusCode, raw, hits.Load())
+	}
+}

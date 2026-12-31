@@ -26,6 +26,7 @@ func (s *Service) ReportNodePresence(ctx context.Context, a Actor, in domain.Cla
 		}
 		node.LastSeen = s.Now()
 		node.Capabilities = in.Capabilities
+		node.NodeDeliveryRepository = validDeliveryRepository(in.NodeDeliveryRepository)
 		return tx.Put("node", node.ID, node)
 	})
 }
