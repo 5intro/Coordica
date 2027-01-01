@@ -268,7 +268,7 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 	if e = tx.Put("planning_document", "current", *d); e != nil {
 		return e
 	}
-	auto, e := leaderTaskApprovalEnabled(tx, *r, *d, p, settings, ready && len(result.Scopes) == 0)
+	auto, e := leaderTaskApprovalEnabled(tx, *r, *d, p, settings, r.Purpose != continuousPlanningPurpose && ready && len(result.Scopes) == 0)
 	if e != nil {
 		return e
 	}

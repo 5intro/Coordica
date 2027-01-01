@@ -37,7 +37,7 @@ func (s *Service) NextNodeDelivery(ctx context.Context, a Actor) (*nodedelivery.
 		if err != nil {
 			return err
 		}
-		if !domain.NodePublication(p) || p.Paused {
+		if p.Paused {
 			return nil
 		}
 		cs, err := store.List[domain.Candidate](tx, "candidate")
@@ -75,6 +75,21 @@ func (s *Service) NextNodeDelivery(ctx context.Context, a Actor) (*nodedelivery.
 		}
 		sort.SliceStable(options, func(i, j int) bool { return options[i].offered.Before(options[j].offered) })
 		for _, opt := range options {
+			// Existing member receipts may still settle independently. Do
+			// not offer new migrated work while a direct write is unknown.
+			migrated, err := candidatePublicationMigrationRecorded(tx, opt.candidate)
+			if err != nil {
+				return err
+			}
+			if migrated {
+				pending, err := unresolvedDirectPublication(tx)
+				if err != nil {
+					return err
+				}
+				if pending {
+					continue
+				}
+			}
 			binding, err := reserveNodeDelivery(tx, a, opt.candidate)
 			if err != nil {
 				var problem *domain.Error
@@ -387,6 +402,9 @@ func validNodeCenterMergeVersion(v int) int {
 	return 0
 }
 func nodeDeliveryEligible(p domain.Project, n domain.Node) bool {
+	if n.LocalCenter && domain.NodeFinalMerge(p) {
+		return false
+	}
 	if !domain.NodePublication(p) {
 		return true
 	}
@@ -461,6 +479,17 @@ func (s *Service) RetryNodeDeliveryTest(ctx context.Context, a Actor, key, id st
 
 // Owner presentation is derived, never a permission grant.
 func deliveryPresentation(tx *store.Tx, p domain.Project, c *domain.Candidate, now time.Time) error {
+	if migration, found, err := readCandidateMigration(tx, c.TaskID); err != nil {
+		return err
+	} else if found {
+		receipt := migration.Receipt
+		c.DeliveryMigration = &receipt
+	}
+	var effErr error
+	p, effErr = effectiveCandidatePublication(tx, p, *c)
+	if effErr != nil {
+		return effErr
+	}
 	if !domain.NodePublication(p) || c.Commit == "" || c.State == "landed" {
 		return nil
 	}
@@ -487,6 +516,11 @@ func deliveryPresentation(tx *store.Tx, p domain.Project, c *domain.Candidate, n
 	nodeID, err := developmentNode(tx, t)
 	if err != nil {
 		return err
+	}
+	if migration, found, err := readCandidateMigration(tx, t.ID); err != nil {
+		return err
+	} else if found && migration.Receipt.State == "active" {
+		nodeID = migration.Receipt.NodeID
 	}
 	if nodeID == "" {
 		v.WaitReason = "unbound_node"

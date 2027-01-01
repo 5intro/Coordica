@@ -140,9 +140,9 @@ func initializationQuiet(tx *store.Tx) error {
 	return initializationQuietWithCandidateGate(tx, nil)
 }
 
-// Only explicit check-parameter revision may supply a stricter fixed-candidate
-// exception. All baseline, publication, update and initialization callers
-// retain the original requirement that pending candidates have ended.
+// Only explicit check-parameter revision or version-confirmed publication
+// migration supplies a stricter fixed-candidate exception. Other baseline,
+// update and initialization callers require pending candidates to end.
 func initializationQuietWithCandidateGate(tx *store.Tx, gate func(*store.Tx, domain.Project, domain.Candidate, []domain.Run) error) error {
 	p, e := getProject(tx)
 	if e != nil {

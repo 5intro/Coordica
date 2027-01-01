@@ -6,6 +6,7 @@ import { ApiClient } from '../api/client';
 import { Tasks } from './Tasks';
 import { Runs } from './Runs';
 import { Settings } from './Settings';
+import { BudgetEditor } from './Recovery';
 
 const task: Task = { baseline_version: 1, baseline_digest: 'fixture', goal_version: 0, goal_authorization_version: 0,
   id: 'task-1', version: 7, title: '恢复测试', description: '目标', acceptance: '验收', requirement_ids: null,
@@ -40,7 +41,97 @@ describe('explicit recovery actions', () => {
     fireEvent.change(screen.getByLabelText('预算调整理由'), { target: { value: '追加有限修复时间' } });
     view.rerender(<Tasks snapshot={{ ...initial, tasks: [{ ...task, version: 8, used_seconds: 4000 }] }} client={client} refresh={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: '批准预算调整' }));
-    await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks/task-1/budget', { expected_version: 7, budget_seconds: 18000, max_repairs: 2, max_retries: 2, reason: '追加有限修复时间' }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks/task-1/budget', { expected_version: 7, budget_seconds: 18000, reason: '追加有限修复时间' }));
+  });
+
+  it.each([false, true])('preserves an unlimited migrated task with recorded usage when time enforcement is %s', async (enforce) => {
+    const migrated = { ...task, budget_seconds: 0, max_repairs: 0, repairs: 0, hold_reason: 'human_decision' };
+    const client = new ApiClient('token');
+    const write = vi.spyOn(client, 'write').mockResolvedValue({ ...migrated, max_repairs: 1, version: 8 });
+    render(<Tasks snapshot={{ ...initial, tasks: [migrated], runs: [], automation: { ...initial.automation, enforce_time_limits: enforce } }} client={client} refresh={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: '调整预算' }));
+    expect((screen.getByLabelText('任务累计预算（小时）') as HTMLInputElement).value).toBe('0');
+    expect(screen.queryByLabelText('明确解除已有累计时限（设为 0）')).toBeNull();
+    fireEvent.change(screen.getByLabelText('修复轮数上限'), { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('预算调整理由'), { target: { value: '仅允许一次原机返修' } });
+    const comparison = screen.getByLabelText('预算变更对比');
+    expect(comparison.textContent).toContain('未设累计时限（0 秒） · 保留');
+    expect(comparison.textContent).toContain('0 → 1');
+    expect(comparison.textContent).toContain('2 · 保留');
+    expect(screen.getByText(/不更改计时开关/)).toBeTruthy();
+    expect(screen.getByText(/批准后仍需显式恢复/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '批准预算调整' }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks/task-1/budget', { expected_version: 7, max_repairs: 1, reason: '仅允许一次原机返修' }));
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires separate explicit confirmation before removing a positive cumulative limit', async () => {
+    const client = new ApiClient('token');
+    const write = vi.spyOn(client, 'write').mockResolvedValue(task);
+    render(<BudgetEditor task={task} client={client} refresh={() => undefined} onClose={() => undefined} />);
+    fireEvent.change(screen.getByLabelText('预算调整理由'), { target: { value: '明确解除时限' } });
+    fireEvent.change(screen.getByLabelText('任务累计预算（小时）'), { target: { value: '0' } });
+    expect(screen.getByText(/仅输入 0 不会解除时限/)).toBeTruthy();
+    const button = screen.getByRole('button', { name: '批准预算调整' }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    expect(write).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('明确解除已有累计时限（设为 0）'));
+    expect(button.disabled).toBe(false);
+    expect(screen.getByLabelText('预算变更对比').textContent).toContain('14400 秒） → 未设累计时限（0 秒）');
+    fireEvent.click(button);
+    await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks/task-1/budget', { expected_version: 7, budget_seconds: 0, clear_time_limit: true, reason: '明确解除时限' }));
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps an exhausted positive time limit when only the repair cap changes', async () => {
+    const exhausted = { ...task, budget_seconds: 3599, used_seconds: 3600, max_repairs: 1 };
+    const client = new ApiClient('token');
+    const write = vi.spyOn(client, 'write').mockResolvedValue(exhausted);
+    render(<BudgetEditor task={exhausted} client={client} refresh={() => undefined} onClose={() => undefined} />);
+    fireEvent.change(screen.getByLabelText('预算调整理由'), { target: { value: '仅改变次数，不能自动延长时长' } });
+    fireEvent.change(screen.getByLabelText('修复轮数上限'), { target: { value: '2' } });
+    expect(screen.getByLabelText('预算变更对比').textContent).toContain('3599 秒） · 保留');
+    fireEvent.click(screen.getByRole('button', { name: '批准预算调整' }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks/task-1/budget', { expected_version: 7, max_repairs: 2, reason: '仅改变次数，不能自动延长时长' }));
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not submit unchanged or below-consumed limits and an unchecked clear never leaks', async () => {
+    const client = new ApiClient('token');
+    const write = vi.spyOn(client, 'write').mockResolvedValue(task);
+    render(<BudgetEditor task={task} client={client} refresh={() => undefined} onClose={() => undefined} />);
+    const button = screen.getByRole('button', { name: '批准预算调整' }) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText('预算调整理由'), { target: { value: '修复次数' } });
+    expect(button.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('修复轮数上限'), { target: { value: '0' } });
+    expect(button.disabled).toBe(true);
+    expect(screen.getByText(/不得小于已用次数/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('修复轮数上限'), { target: { value: '3' } });
+    expect(button.disabled).toBe(false);
+    const clear = screen.getByLabelText('明确解除已有累计时限（设为 0）');
+    fireEvent.click(clear);
+    fireEvent.click(clear);
+    fireEvent.click(button);
+    await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks/task-1/budget', { expected_version: 7, max_repairs: 3, reason: '修复次数' }));
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains the reviewed version on conflict during candidate recovery and does not resume', async () => {
+    const waiting = { ...task, budget_seconds: 0, current_candidate_id: 'candidate-fixed', state: 'awaiting_integration' as const, hold_reason: 'human_decision' };
+    const client = new ApiClient('token');
+    const write = vi.spyOn(client, 'write').mockRejectedValue(new Error('任务版本已变化，请重新核对'));
+    const close = vi.fn();
+    const view = render(<BudgetEditor task={waiting} client={client} refresh={() => undefined} onClose={close} />);
+    fireEvent.change(screen.getByLabelText('修复轮数上限'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('预算调整理由'), { target: { value: '保留固定候选' } });
+    view.rerender(<BudgetEditor task={{ ...waiting, version: 8, current_candidate_id: 'candidate-new' }} client={client} refresh={() => undefined} onClose={close} />);
+    fireEvent.click(screen.getByRole('button', { name: '批准预算调整' }));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('任务版本已变化'));
+    expect(screen.getByText('调整预算 · 契约 v7')).toBeTruthy();
+    expect(write).toHaveBeenCalledWith('/tasks/task-1/budget', { expected_version: 7, max_repairs: 3, reason: '保留固定候选' });
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(close).not.toHaveBeenCalled();
   });
 
   it('submits actual evidence against the originally displayed lost run version', async () => {

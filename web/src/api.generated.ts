@@ -373,6 +373,60 @@ export interface ChatDetail {
   version: number;
   item: ChatItem;
 }
+export interface DeliveryOutcomeReport {
+  outcome: string;
+  last_successful_step?: string;
+  remaining_items: (string)[] | null;
+  diagnostic_code?: string;
+  diagnosis?: string;
+  continuation_conditions: (string)[] | null;
+  process_exit_code?: number | null;
+  process_state?: string;
+  artifact_state?: string;
+  changed_files?: number | null;
+}
+export interface DeliveryOutcomeStatus {
+  outcome: string;
+  source_run_id: string;
+  original_node_id: string;
+  artifact_id?: string;
+  artifact_state: string;
+  head?: string;
+  base: string;
+  original_base: string;
+  report?: DeliveryOutcomeReport | null;
+  reason: string;
+  holding: boolean;
+  can_resume: boolean;
+  needs_owner_verification: boolean;
+  continuation_state?: string;
+  resume_authorized?: boolean;
+  resume_main?: string;
+  resume_digest?: string;
+}
+export interface DeliveryResumeRequest {
+  expected_version: number;
+  source_run_id: string;
+  expected_head: string;
+  reason: string;
+}
+export interface UpdateIssue {
+  code: string;
+  kind: string;
+  id?: string;
+  task_id?: string;
+  state?: string;
+  message: string;
+  impact: string;
+  action: string;
+}
+export interface UpdateReadiness {
+  phase: string;
+  checked_at: string;
+  ready: boolean;
+  blockers: (UpdateIssue)[] | null;
+  notices: (UpdateIssue)[] | null;
+}
 export interface RepositoryNetworkIssue {
   operation?: string;
   stage: string;
@@ -956,6 +1010,7 @@ export interface DraftTaskApprovalProposal {
   reason: string;
 }
 export interface PlanningRun {
+  continuous_planning?: ContinuousPlanningRunBinding | null;
   draft_approval_explicit?: boolean;
   draft_approval_targets?: (DraftApprovalTarget)[] | null;
   approval_policy_digest?: string;
@@ -1292,6 +1347,8 @@ export interface RunnerTestReceipt {
   failed: number;
 }
 export interface Task {
+  artifact_type?: string;
+  delivery_outcome?: DeliveryOutcomeStatus | null;
   leader_approval?: LeaderTaskApproval | null;
   scope_continuation?: ScopeContinuation | null;
   development_node_id?: string;
@@ -1358,6 +1415,122 @@ export interface WorkShare {
   created_at: string;
   updated_at: string;
   handoffs?: (WorkShareHandoff)[] | null;
+}
+export interface ContinuousPlanningAuthorization {
+  project_id: string;
+  work_share_id: string;
+  version: number;
+  enabled: boolean;
+  node_id: string;
+  work_share_version: number;
+  goal_version: number;
+  goal_authorization_version: number;
+  baseline_version: number;
+  baseline_digest: string;
+  policy_version: number;
+  test_policy_version: number;
+  requirement_ids: (string)[] | null;
+  requirement_revisions: Record<string, number>;
+  allowed_paths: (string)[] | null;
+  predecessor_task_ids: (string)[] | null;
+  predecessor_authorization_versions: Record<string, number>;
+  rules: string;
+  reason: string;
+  owner_id: string;
+  updated_at: string;
+}
+export interface ContinuousPlanningAuthorizationRequest {
+  expected_version: number;
+  enabled: boolean | null;
+  expected_work_share_version?: number;
+  expected_node_id?: string;
+  expected_goal_version?: number;
+  expected_goal_authorization_version?: number;
+  expected_baseline_version?: number;
+  expected_baseline_digest?: string;
+  expected_policy_version?: number;
+  expected_test_policy_version?: number;
+  requirement_ids?: (string)[] | null;
+  expected_requirement_revisions?: Record<string, number>;
+  allowed_paths?: (string)[] | null;
+  predecessor_task_ids?: (string)[] | null;
+  expected_predecessor_authorization_versions?: Record<string, number>;
+  rules?: string;
+  reason: string;
+}
+export interface ContinuousPlanningAuthorizationStatus {
+  authorization_current: boolean;
+  authorization: ContinuousPlanningAuthorization;
+  status: string;
+  reason: string;
+  next_step: string;
+  run_id?: string;
+  remaining_requirement_ids?: (string)[] | null;
+  eligible_requirement_ids: (string)[] | null;
+  eligible_predecessor_task_ids: (string)[] | null;
+}
+export interface ContinuousPlanningStatus {
+  work_share_id: string;
+  authorization_version: number;
+  node_id: string;
+  status: string;
+  reason: string;
+  next_step: string;
+  run_id?: string;
+  remaining_requirement_ids: (string)[] | null;
+}
+export interface ContinuousPlanningRunBinding {
+  work_share_id: string;
+  authorization_version: number;
+  node_id: string;
+  requirement_id: string;
+  predecessor_task_ids: (string)[] | null;
+  predecessor_authorization_versions: Record<string, number>;
+  acceptance_plan_pin?: ContinuousPlanningAcceptancePin | null;
+}
+export interface ContinuousPlanningAcceptancePin {
+  exists: boolean;
+  revision: number;
+  version: number;
+  digest?: string;
+}
+export interface RepairDecision {
+  task_id: string;
+  task_version: number;
+  authorization_version: number;
+  candidate_id: string;
+  candidate_version: number;
+  candidate_commit: string;
+  source_run_id: string;
+  source_node_id: string;
+  review_run_id: string;
+  target_node_id: string;
+  reason: string;
+  message: string;
+  repairs_used: number;
+  max_repairs: number;
+  remaining_repairs: number;
+  stop_confirmed: boolean;
+  authorization_current: boolean;
+  review_verdict: string;
+  inbox: boolean;
+  question: string;
+  recommendation: string;
+  options: (RepairOption)[] | null;
+}
+export interface RepairOption {
+  action: string;
+  label: string;
+  impact: string;
+  available: boolean;
+}
+export interface RepairCandidateFence {
+  candidate_id: string;
+  candidate_version: number;
+  candidate_commit: string;
+  authorization_version: number;
+  review_run_id: string;
+  target_node_id: string;
 }
 export interface WorkShareHandoff {
   from_node_id?: string;
@@ -1433,6 +1606,9 @@ export interface RunProgress {
   state: string;
 }
 export interface Run {
+  delivery_outcome_version?: number;
+  delivery_outcome?: DeliveryOutcomeReport | null;
+  delivery_base?: string;
   review_command_observations?: (ReviewCommandObservation)[] | null;
   fixed_handoff_digest?: string;
   scope_preservation_required?: boolean;
@@ -1641,6 +1817,8 @@ export interface CheckResult {
   duration_seconds: number;
 }
 export interface Candidate {
+  delivery_migration?: CandidateDeliveryMigrationReceipt | null;
+  integration_hold?: IntegrationHold | null;
   node_delivery?: NodeDeliverySummary | null;
   review_rules?: ReviewRules | null;
   maintainability_advisory?: string;
@@ -1687,6 +1865,8 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  delivery_outcome_supported?: boolean;
+  repair_decisions?: Record<string, RepairDecision>;
   fixed_candidate_handoffs?: (FixedCandidateHandoff)[] | null;
   repository_network_issue?: RepositoryNetworkIssue | null;
   server_time?: string | null;
@@ -1696,6 +1876,7 @@ export interface Snapshot {
   scope_preview_supported?: boolean;
   task_lifecycle_routing?: boolean;
   task_scope_issues?: Record<string, ScopePathIssue>;
+  publication_transition_supported?: boolean;
   node_delivery_supported?: boolean;
   node_center_merge_supported?: boolean;
   work_share_routing?: boolean;
@@ -1723,6 +1904,7 @@ export interface Snapshot {
   initialization_source_verified?: boolean | null;
 }
 export interface VersionRequest {
+  repair_candidate?: RepairCandidateFence | null;
   expected_version: number;
 }
 export interface ScopeRequest {
@@ -1772,6 +1954,7 @@ export interface RegisterResponse {
   token: string;
 }
 export interface ClaimRequest {
+  delivery_outcome_version?: number;
   fixed_handoff_version?: number;
   scope_continuation_version?: number;
   execution_preflight_version?: number;
@@ -1823,6 +2006,7 @@ export interface HeartbeatResponse {
   lease_until: string;
 }
 export interface CompleteRequest {
+  delivery_outcome?: DeliveryOutcomeReport | null;
   review_command_observations?: (ReviewCommandObservation)[] | null;
   scope_preservation?: ScopePreservationReceipt | null;
   execution_failure_code?: string;
@@ -1854,10 +2038,11 @@ export interface StopConfirmation {
 }
 export interface BudgetRequest {
   expected_version: number;
-  budget_seconds: number;
-  max_repairs: number;
-  max_retries: number;
+  budget_seconds?: number;
+  max_repairs?: number;
+  max_retries?: number;
   reason: string;
+  clear_time_limit?: boolean;
 }
 export interface TaskToolRequest {
   expected_version: number;
@@ -1880,6 +2065,138 @@ export interface PublicationPolicy {
 export interface PublicationRequest {
   expected_version: number;
   policy: PublicationPolicy;
+}
+export interface IntegrationHold {
+  candidate_id: string;
+  candidate_version: number;
+  commit: string;
+  stage: string;
+  code: string;
+  message: string;
+  last_attempt: string;
+  retry_at: string;
+  failures: number;
+  shared_repository?: boolean;
+  intent_id?: string;
+}
+export interface PublicationTransitionRequest {
+  expected_version: number;
+  policy: PublicationPolicy;
+}
+export interface PublicationTransitionConfirmation {
+  expected_version: number;
+  policy: PublicationPolicy;
+  preview_digest: string;
+  reason: string;
+}
+export interface PublicationTransitionPreview {
+  project_version: number;
+  current_policy: PublicationPolicy;
+  requested_policy: PublicationPolicy;
+  digest: string;
+  allowed: boolean;
+  blockers: (PublicationTransitionBlocker)[] | null;
+  tasks: (PublicationTaskImpact)[] | null;
+  candidates: (PublicationCandidateImpact)[] | null;
+  nodes: (PublicationNodeImpact)[] | null;
+  center_adapter_available: boolean;
+}
+export interface PublicationApprovalPreview {
+  project_version: number;
+  task_id: string;
+  task_version: number;
+  candidate_id?: string;
+  candidate_version?: number;
+  candidate_commit?: string;
+  current_policy: PublicationPolicy;
+  effective_policy: PublicationPolicy;
+  publisher: string;
+  source_node_id?: string;
+  development_node_id: string;
+  review_node_id: string;
+  merge_node_id: string;
+  issues: (string)[] | null;
+  center_adapter_available: boolean;
+  publication_blocked: boolean;
+  requires_publication_approval: boolean;
+}
+export interface PublicationTransitionBlocker {
+  kind: string;
+  id: string;
+  reason: string;
+}
+export interface PublicationTaskImpact {
+  task_id: string;
+  task_version: number;
+  task_title: string;
+  state: string;
+  development_node_id: string;
+  review_node_id: string;
+  merge_node_id: string;
+  current_publisher: string;
+  requested_publisher: string;
+  issues: (string)[] | null;
+}
+export interface PublicationCandidateImpact {
+  candidate_id: string;
+  candidate_version: number;
+  task_id: string;
+  state: string;
+  commit: string;
+  approved_commit: string;
+  current_publisher: string;
+  requested_publisher: string;
+  issues: (string)[] | null;
+}
+export interface PublicationNodeImpact {
+  node_id: string;
+  node_name: string;
+  local_center: boolean;
+  currently_eligible: boolean;
+  requested_eligible: boolean;
+  issues: (string)[] | null;
+}
+export interface CandidateDeliveryMigrationPreviewRequest {
+  policy: PublicationPolicy;
+}
+export interface CandidateDeliveryMigrationRequest {
+  expected_digest: string;
+  policy: PublicationPolicy;
+  reason: string;
+  action: string;
+}
+export interface CandidateDeliveryMigrationPreview {
+  candidate_id: string;
+  task_id: string;
+  candidate_version: number;
+  task_version: number;
+  project_version: number;
+  commit: string;
+  main: string;
+  source_run_id: string;
+  node_id: string;
+  policy: PublicationPolicy;
+  can_migrate: boolean;
+  can_rollback: boolean;
+  reason: string;
+  digest: string;
+  migration_version: number;
+  state: string;
+  requires_publication_approval: boolean;
+}
+export interface CandidateDeliveryMigrationReceipt {
+  candidate_id: string;
+  task_id: string;
+  commit: string;
+  main: string;
+  source_run_id: string;
+  node_id: string;
+  migration_version: number;
+  state: string;
+  policy: PublicationPolicy;
+  materialized_digest: string;
+  requires_publication_approval: boolean;
+  original_policy?: PublicationPolicy | null;
 }
 export interface RemoteCheck {
   id?: number;

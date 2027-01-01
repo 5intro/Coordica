@@ -1,3 +1,4 @@
+import { RunDeliveryOutcome, runDeliveryLabel } from './DeliveryOutcome';
 import { dshDiscoveryLabel, dshSourceLabel, type DSHDiscoveryCapability } from './DSHDiscovery';
 import { useEffect, useRef, useState } from 'react';
 import type { Run, Snapshot } from '../api.generated';
@@ -48,7 +49,7 @@ export function Runs({ snapshot, client, refresh, initialId }: { snapshot: Snaps
               </details>}
             </td>
             <td role="cell">{run.node_id === 'center' ? '中心程序执行' : node?.name ?? '主机未命名'}</td>
-            <td role="cell"><Status value={runDetailState(run)} /></td>
+            <td role="cell"><Status value={runDetailState(run)} />{runDeliveryLabel(run) && <details><summary>{runDeliveryLabel(run)}</summary><RunDeliveryOutcome run={run}/></details>}</td>
             <td role="cell">
               {duration(run.elapsed_seconds)}
               <small>{run.progress_version === 1 && run.kind === 'implement' && run.grant_seconds === 0

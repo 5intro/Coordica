@@ -138,7 +138,7 @@ func TestDSHFollowupRejectsRevokedExpiredOrUnavailableScope(t *testing.T) {
 				checkDSHResumeHTTP(t, runner, "POST", f.runnerPath+"result", f.node.Token, "lost-resume", domain.DSHResumeSettlement{AuthorizationID: record.ID, Result: domain.DSHResumeResult{State: domain.DSHResumeUnknown}}, 200)
 			case "task-version":
 				_, err := f.server.Service.TaskBudget(t.Context(), f.ownerActor, "update-task-budget", f.task.ID,
-					domain.BudgetRequest{ExpectedVersion: f.task.Version, BudgetSeconds: f.task.BudgetSeconds, Reason: "reconfirm fixture limits"})
+					domain.BudgetRequest{ExpectedVersion: f.task.Version, BudgetSeconds: &f.task.BudgetSeconds, Reason: "reconfirm fixture limits"})
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -131,6 +131,19 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			if t.ApprovedVersion == 0 || t.State == "cancelled" || t.State == "integrated" || t.CurrentRunID != "" || t.HoldReason != "" {
 				continue
 			}
+			deliveryResume := false
+			if deliveryHolding(t) {
+				if t.State != "ready" {
+					continue
+				}
+				deliveryResume, e = claimDeliveryContinuation(tx, p, t, n, req, base, s.Now())
+				if e != nil {
+					return nil, e
+				}
+				if !deliveryResume {
+					continue
+				}
+			}
 			kind := "implement"
 			tool := t.Tool
 			// Explicit negative evidence from the designated host leaves no
@@ -166,7 +179,11 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				if c.ReviewRules != nil && req.ReviewContractVersion != domain.ReviewContractVersion {
 					continue
 				}
-				if domain.GitHubPublication(p) && (c.PullRequest == nil || c.PullRequest.State != "open" || c.PullRequest.Head != c.Commit || c.PullRequest.Base != c.Main || c.PullRequest.SyncError != "") {
+				effective, err := effectiveCandidatePublication(tx, p, c)
+				if err != nil {
+					return nil, err
+				}
+				if domain.GitHubPublication(effective) && (c.PullRequest == nil || c.PullRequest.State != "open" || c.PullRequest.Head != c.Commit || c.PullRequest.Base != c.Main || c.PullRequest.SyncError != "") {
 					continue
 				}
 				kind = "review"
@@ -194,6 +211,9 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				}
 			} else if t.State != "ready" || !nodeDeliveryEligible(p, n) || domain.NodePublication(p) && !taskDirected(t) {
 				continue
+			} else if deliveryResume {
+				runBase = t.DeliveryOutcome.Head
+				fixedHandoffDigest = t.DeliveryOutcome.ResumeDigest
 			} else if t.ScopeContinuation != nil {
 				if req.ScopeContinuationVersion != 1 {
 					continue
@@ -354,6 +374,15 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			t.Generation++
 			r := domain.Run{BaselineVersion: t.BaselineVersion, BaselineDigest: t.BaselineDigest, ID: ID("run_"), Version: 1, TaskID: t.ID, NodeID: n.ID, Kind: kind, Tool: tool, State: "running", Generation: t.Generation, AuthorizationVersion: t.AuthorizationVersion, PolicyVersion: p.PolicyVersion, LeaseUntil: now.Add(s.Lease), Deadline: now.Add(time.Duration(grant) * time.Second), GrantSeconds: grant, Base: runBase, StartedAt: now}
 			r.FixedHandoffDigest = fixedHandoffDigest
+			if kind == "implement" && req.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion {
+				r.DeliveryOutcomeVersion = req.DeliveryOutcomeVersion
+			}
+			if deliveryResume {
+				r.DeliveryBase = t.DeliveryOutcome.OriginalBase
+				t.DeliveryOutcome.ResumeAuthorized = false
+				t.DeliveryOutcome.ContinuationState = "claimed"
+			}
+
 			r.RequirementRevisions = copyRequirementBindings(t)
 			r.Model, r.ReasoningEffort = model, effort
 			if progressManaged {
@@ -568,7 +597,16 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 			// Historical evidence can close its own execution, but never settle the
 			// current task, create a candidate, or replace a newer execution's hold.
 			r.Quiescent = r.Quiescent || req.Quiescent
+			if r.Kind == "implement" {
+				r.DeliveryOutcome = normalizeDeliveryReport(req.DeliveryOutcome, req.Quiescent)
+			}
 			r.Detail = req.Detail
+			if r.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion {
+				r.Detail = "历史交付状态已核对"
+				if r.DeliveryOutcome != nil {
+					r.Detail = r.DeliveryOutcome.Diagnosis
+				}
+			}
 			r.SessionID = req.SessionID
 			r.State = "lost"
 			if r.Quiescent {
@@ -625,7 +663,26 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 		if req.Status == "stopped" {
 			valid = false
 		}
-		if valid && req.Status == "succeeded" {
+		deliveryHeld, err := recordDeliveryOutcome(tx, &t, &r, req, valid)
+		if err != nil {
+			return nil, err
+		}
+		if r.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion {
+			r.Detail = "交付结果待核验"
+			if r.DeliveryOutcome != nil {
+				r.Detail = r.DeliveryOutcome.Diagnosis
+			}
+		}
+
+		if deliveryHeld {
+			if r.Quiescent {
+				if req.Status == "succeeded" {
+					r.State = "succeeded"
+				} else if req.Status != "stopped" {
+					r.State = "failed"
+				}
+			}
+		} else if valid && req.Status == "succeeded" {
 			if r.Kind == "implement" {
 				if req.Head == "" || req.ArtifactID == "" {
 					return nil, domain.Fail("invalid_input", "实现结果需要固定提交和代码材料")
@@ -652,6 +709,9 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 					}
 				}
 				base := r.Base
+				if r.DeliveryBase != "" {
+					base = r.DeliveryBase
+				}
 				if r.CandidateID != "" {
 					var prior domain.Candidate
 					if e = tx.Get("candidate", r.CandidateID, &prior); e != nil {
@@ -707,7 +767,11 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 		} else if t.State != "cancelled" && t.HoldReason == "" {
 			t.HoldReason = "offline"
 		}
-		if !valid || req.Status == "stopped" {
+		if deliveryHeld {
+			if r.Quiescent {
+				t.CurrentRunID = ""
+			}
+		} else if !valid || req.Status == "stopped" {
 			// An explicit native disposition needs Owner attention even if
 			// authority expired or a stop receipt is missing. Preserve stronger
 			// holds and require independent evidence of process shutdown.
@@ -726,6 +790,17 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 		if e = tx.Put("run", id, r); e != nil {
 			return nil, e
 		}
+		if r.Kind == "review" && r.State == "succeeded" && t.CurrentCandidateID != "" {
+			var c domain.Candidate
+			if e = tx.Get("candidate", t.CurrentCandidateID, &c); e != nil {
+				return nil, e
+			}
+			if c.State == "ready_to_land" || c.State == "review_only" {
+				if e = refreshDeliveryVerification(tx, p, &t, c); e != nil {
+					return nil, e
+				}
+			}
+		}
 		if t.State == "cancelled" && r.Quiescent {
 			if e = releaseResources(tx, t.ID); e != nil {
 				return nil, e
@@ -739,6 +814,9 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 		}
 		if e = s.taskDecision(tx, t, r.Detail); e != nil {
 			return nil, e
+		}
+		if r.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion && t.DeliveryOutcome != nil && t.DeliveryOutcome.SourceRunID == r.ID {
+			return r, s.audit(tx, a, "run.completed", id, fmt.Sprintf("process=%s; artifact_receipt=%s; business=%s", r.State, t.DeliveryOutcome.ArtifactState, t.DeliveryOutcome.Outcome))
 		}
 		return r, s.audit(tx, a, "run.completed", id, fmt.Sprintf("%s; accepted=%t", r.State, valid))
 	})

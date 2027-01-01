@@ -18,7 +18,7 @@ export function TaskPreviewNodes({ task, snapshot, snapshotStale }: { task: Task
 
   // Only the task contract can name a designated runner. The source and the
   // node on a Run answer separate questions.
-  const designatedId = task.tool === 'codex' ? task.codex_pilot_node_id : undefined;
+  const designatedId = task.development_node_id || (task.tool === 'codex' ? task.codex_pilot_node_id : undefined) || task.assigned_node_id;
   const run = currentTaskRun(task, snapshot.runs);
   let claim: string | undefined;
   if (snapshotStale) {

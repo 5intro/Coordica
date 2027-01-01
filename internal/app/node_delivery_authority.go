@@ -40,6 +40,14 @@ func nodeDeliveryContract(tx *store.Tx, a Actor, candidateID string) (nodedelive
 	if err != nil {
 		return g, err
 	}
+	var c domain.Candidate
+	if err = tx.Get("candidate", candidateID, &c); err != nil {
+		return g, err
+	}
+	p, err = effectiveCandidatePublication(tx, p, c)
+	if err != nil {
+		return g, err
+	}
 	if !domain.NodePublication(p) || !nodeDeliveryEligible(p, n) || domain.NodeCenterFinalMerge(p) && n.LocalCenter {
 		return g, domain.Fail("conflict", "项目未配置 GitHub 交付")
 	}
@@ -50,10 +58,6 @@ func nodeDeliveryContract(tx *store.Tx, a Actor, candidateID string) (nodedelive
 	if err != nil {
 		return g, err
 	}
-	var c domain.Candidate
-	if err = tx.Get("candidate", candidateID, &c); err != nil {
-		return g, err
-	}
 	var t domain.Task
 	if err = tx.Get("task", c.TaskID, &t); err != nil {
 		return g, err
@@ -61,6 +65,13 @@ func nodeDeliveryContract(tx *store.Tx, a Actor, candidateID string) (nodedelive
 	bound, err := assignedShareTask(tx, t, n.ID)
 	if err != nil {
 		return g, err
+	}
+	migration, migrated, err := readCandidateMigration(tx, t.ID)
+	if err != nil {
+		return g, err
+	}
+	if migrated && migration.Receipt.State == "active" && migration.Receipt.NodeID == n.ID {
+		bound = true
 	}
 	mergeRouteOK := t.MergeNodeID == "" || domain.NodeFinalMerge(p) && t.MergeNodeID == a.NodeID || domain.NodeCenterFinalMerge(p) && t.MergeNodeID == "center"
 	if !mergeRouteOK || !bound || !candidateAuthority(tx, t, p, c) || t.State != "awaiting_integration" ||
@@ -213,6 +224,17 @@ func authorizeNodeDelivery(tx *store.Tx, a Actor, g nodedelivery.Grant, action s
 	}
 	if err := checkCurrentDelivery(tx, a, g); err != nil {
 		return err
+	}
+	if action == "branch" || action == "pr" || action == "inspect" {
+		if _, found, err := readCandidateMigration(tx, g.TaskID); err != nil {
+			return err
+		} else if found {
+			if pending, err := unresolvedDirectPublication(tx); err != nil {
+				return err
+			} else if pending {
+				return domain.Fail("conflict", "另一个远端写入结果未知；先核对原意图")
+			}
+		}
 	}
 	if g.CenterFinalMerge && action == "merge" {
 		return domain.Fail("forbidden", "本项目仅 Center 可执行最终合并")

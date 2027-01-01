@@ -12,6 +12,9 @@ import (
 // Paused/held work may refresh an existing PR, but cannot push, create a PR,
 // report success, repair code, or merge. Observations never restore authority.
 func (w *Integrator) observePullRequest(ctx context.Context, c domain.Candidate) error {
+	if _, handled, err := w.syncMigratedCandidatePR(ctx, c, false); handled || err != nil {
+		return err
+	}
 	if w.PullRequests == nil || c.Commit == "" {
 		return nil
 	}

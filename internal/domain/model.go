@@ -70,8 +70,10 @@ type RequirementProposal struct {
 	Body          string `json:"body"`
 }
 type Task struct {
-	LeaderApproval    *LeaderTaskApproval `json:"leader_approval,omitempty"`
-	ScopeContinuation *ScopeContinuation  `json:"scope_continuation,omitempty"`
+	ArtifactType      string                 `json:"artifact_type,omitempty"`
+	DeliveryOutcome   *DeliveryOutcomeStatus `json:"delivery_outcome,omitempty"`
+	LeaderApproval    *LeaderTaskApproval    `json:"leader_approval,omitempty"`
+	ScopeContinuation *ScopeContinuation     `json:"scope_continuation,omitempty"`
 
 	DevelopmentNodeID string `json:"development_node_id,omitempty"`
 	ReviewNodeID      string `json:"review_node_id,omitempty"`
@@ -165,6 +167,9 @@ type Node struct {
 	TokenHash              string           `json:"-"`
 }
 type Run struct {
+	DeliveryOutcomeVersion    int                        `json:"delivery_outcome_version,omitempty"`
+	DeliveryOutcome           *DeliveryOutcomeReport     `json:"delivery_outcome,omitempty"`
+	DeliveryBase              string                     `json:"delivery_base,omitempty"`
 	ReviewCommandObservations []ReviewCommandObservation `json:"review_command_observations,omitempty"`
 
 	FixedHandoffDigest        string `json:"fixed_handoff_digest,omitempty"`
@@ -240,32 +245,34 @@ type NodeDeliverySummary struct {
 	PullRequestNumber int           `json:"pull_request_number,omitempty"`
 }
 type Candidate struct {
-	NodeDelivery         *NodeDeliverySummary `json:"node_delivery,omitempty"`
-	ReviewRules          *ReviewRules         `json:"review_rules,omitempty"`
-	Maintainability      string               `json:"maintainability_advisory,omitempty"`
-	PullRequest          *PullRequestStatus   `json:"pull_request,omitempty"`
-	PreparationStopped   bool                 `json:"preparation_stopped,omitempty"`
-	CheckPlan            *CheckPlan           `json:"check_plan,omitempty"`
-	CheckRunID           string               `json:"check_run_id,omitempty"`
-	BaselineVersion      int64                `json:"baseline_version"`
-	BaselineDigest       string               `json:"baseline_digest"`
-	ID                   string               `json:"id"`
-	Version              int64                `json:"version"`
-	TaskID               string               `json:"task_id"`
-	SourceRunID          string               `json:"source_run_id"`
-	AuthorizationVersion int64                `json:"authorization_version"`
-	PolicyVersion        int64                `json:"policy_version"`
-	Base                 string               `json:"base"`
-	Head                 string               `json:"head"`
-	Main                 string               `json:"main"`
-	Commit               string               `json:"commit"`
-	State                string               `json:"state"`
-	Detail               string               `json:"detail"`
-	Protected            bool                 `json:"protected"`
-	ApprovedCommit       string               `json:"approved_commit"`
-	Review               *Review              `json:"review,omitempty"`
-	Checks               []CheckResult        `json:"checks"`
-	CreatedAt            time.Time            `json:"created_at"`
+	DeliveryMigration    *CandidateDeliveryMigrationReceipt `json:"delivery_migration,omitempty"`
+	IntegrationHold      *IntegrationHold                   `json:"integration_hold,omitempty"`
+	NodeDelivery         *NodeDeliverySummary               `json:"node_delivery,omitempty"`
+	ReviewRules          *ReviewRules                       `json:"review_rules,omitempty"`
+	Maintainability      string                             `json:"maintainability_advisory,omitempty"`
+	PullRequest          *PullRequestStatus                 `json:"pull_request,omitempty"`
+	PreparationStopped   bool                               `json:"preparation_stopped,omitempty"`
+	CheckPlan            *CheckPlan                         `json:"check_plan,omitempty"`
+	CheckRunID           string                             `json:"check_run_id,omitempty"`
+	BaselineVersion      int64                              `json:"baseline_version"`
+	BaselineDigest       string                             `json:"baseline_digest"`
+	ID                   string                             `json:"id"`
+	Version              int64                              `json:"version"`
+	TaskID               string                             `json:"task_id"`
+	SourceRunID          string                             `json:"source_run_id"`
+	AuthorizationVersion int64                              `json:"authorization_version"`
+	PolicyVersion        int64                              `json:"policy_version"`
+	Base                 string                             `json:"base"`
+	Head                 string                             `json:"head"`
+	Main                 string                             `json:"main"`
+	Commit               string                             `json:"commit"`
+	State                string                             `json:"state"`
+	Detail               string                             `json:"detail"`
+	Protected            bool                               `json:"protected"`
+	ApprovedCommit       string                             `json:"approved_commit"`
+	Review               *Review                            `json:"review,omitempty"`
+	Checks               []CheckResult                      `json:"checks"`
+	CreatedAt            time.Time                          `json:"created_at"`
 }
 type Event struct {
 	Sequence int64     `json:"sequence"`
@@ -276,8 +283,10 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
-	FixedCandidateHandoffs []FixedCandidateHandoff `json:"fixed_candidate_handoffs,omitempty"`
-	RepositoryNetworkIssue *RepositoryNetworkIssue `json:"repository_network_issue,omitempty"`
+	DeliveryOutcomeSupported bool                      `json:"delivery_outcome_supported,omitempty"`
+	RepairDecisions          map[string]RepairDecision `json:"repair_decisions,omitempty"`
+	FixedCandidateHandoffs   []FixedCandidateHandoff   `json:"fixed_candidate_handoffs,omitempty"`
+	RepositoryNetworkIssue   *RepositoryNetworkIssue   `json:"repository_network_issue,omitempty"`
 	// Center receipt clock at the end of this dashboard snapshot (not the browser clock).
 	ServerTime                      *time.Time       `json:"server_time,omitempty"`
 	NodeTestsSupported              bool             `json:"node_tests_supported,omitempty"`
@@ -287,31 +296,32 @@ type Snapshot struct {
 
 	TaskLifecycleRouting bool `json:"task_lifecycle_routing,omitempty"`
 
-	TaskScopeIssues          map[string]ScopePathIssue `json:"task_scope_issues,omitempty"`
-	NodeDeliverySupported    bool                      `json:"node_delivery_supported,omitempty"`
-	NodeCenterMergeSupported bool                      `json:"node_center_merge_supported,omitempty"`
-	WorkShareRouting         bool                      `json:"work_share_routing,omitempty"`
-	WorkShares               []WorkShare               `json:"work_shares,omitempty"`
-	CodexPilotRouting        bool                      `json:"codex_pilot_routing,omitempty"`
-	TestSuites               []TestSuite               `json:"test_suites,omitempty"`
-	Initialization           *Initialization           `json:"initialization,omitempty"`
-	Conversations            []ConversationRequest     `json:"conversations"`
-	ConsultationAccount      *ConsultationAccount      `json:"consultation_account,omitempty"`
-	Automation               AutomationSettings        `json:"automation"`
-	PlanningDocument         *PlanningDocument         `json:"planning_document"`
-	LeaderMessages           []LeaderMessage           `json:"leader_messages"`
-	PlanningRuns             []PlanningRun             `json:"planning_runs"`
-	Decisions                []Decision                `json:"decisions"`
-	ScopeRequests            []ScopeAssessment         `json:"scope_requests"`
-	Blocks                   []BlockItem               `json:"blocks"`
-	APIVersion               string                    `json:"api_version"`
-	Project                  *Project                  `json:"project"`
-	Requirements             []Requirement             `json:"requirements"`
-	Tasks                    []Task                    `json:"tasks"`
-	Runs                     []Run                     `json:"runs"`
-	Candidates               []Candidate               `json:"candidates"`
-	Nodes                    []Node                    `json:"nodes"`
-	Events                   []Event                   `json:"events"`
+	TaskScopeIssues                map[string]ScopePathIssue `json:"task_scope_issues,omitempty"`
+	PublicationTransitionSupported bool                      `json:"publication_transition_supported,omitempty"`
+	NodeDeliverySupported          bool                      `json:"node_delivery_supported,omitempty"`
+	NodeCenterMergeSupported       bool                      `json:"node_center_merge_supported,omitempty"`
+	WorkShareRouting               bool                      `json:"work_share_routing,omitempty"`
+	WorkShares                     []WorkShare               `json:"work_shares,omitempty"`
+	CodexPilotRouting              bool                      `json:"codex_pilot_routing,omitempty"`
+	TestSuites                     []TestSuite               `json:"test_suites,omitempty"`
+	Initialization                 *Initialization           `json:"initialization,omitempty"`
+	Conversations                  []ConversationRequest     `json:"conversations"`
+	ConsultationAccount            *ConsultationAccount      `json:"consultation_account,omitempty"`
+	Automation                     AutomationSettings        `json:"automation"`
+	PlanningDocument               *PlanningDocument         `json:"planning_document"`
+	LeaderMessages                 []LeaderMessage           `json:"leader_messages"`
+	PlanningRuns                   []PlanningRun             `json:"planning_runs"`
+	Decisions                      []Decision                `json:"decisions"`
+	ScopeRequests                  []ScopeAssessment         `json:"scope_requests"`
+	Blocks                         []BlockItem               `json:"blocks"`
+	APIVersion                     string                    `json:"api_version"`
+	Project                        *Project                  `json:"project"`
+	Requirements                   []Requirement             `json:"requirements"`
+	Tasks                          []Task                    `json:"tasks"`
+	Runs                           []Run                     `json:"runs"`
+	Candidates                     []Candidate               `json:"candidates"`
+	Nodes                          []Node                    `json:"nodes"`
+	Events                         []Event                   `json:"events"`
 
 	InitializationSourceVerified *bool `json:"initialization_source_verified,omitempty"`
 }
@@ -373,7 +383,8 @@ type Artifact struct {
 }
 
 type VersionRequest struct {
-	ExpectedVersion int64 `json:"expected_version"`
+	RepairCandidate *RepairCandidateFence `json:"repair_candidate,omitempty"`
+	ExpectedVersion int64                 `json:"expected_version"`
 }
 type ScopeRequest struct {
 	ExpectedVersion int64    `json:"expected_version"`
@@ -396,6 +407,7 @@ type RegisterResponse struct {
 const AssignmentContextVersion = 1
 
 type ClaimRequest struct {
+	DeliveryOutcomeVersion   int `json:"delivery_outcome_version,omitempty"`
 	FixedHandoffVersion      int `json:"fixed_handoff_version,omitempty"`
 	ScopeContinuationVersion int `json:"scope_continuation_version,omitempty"`
 
@@ -444,6 +456,7 @@ type HeartbeatResponse struct {
 const CompletionTerminalFailure = "terminal_failure"
 
 type CompleteRequest struct {
+	DeliveryOutcome           *DeliveryOutcomeReport     `json:"delivery_outcome,omitempty"`
 	ReviewCommandObservations []ReviewCommandObservation `json:"review_command_observations,omitempty"`
 
 	ScopePreservation *ScopePreservationReceipt `json:"scope_preservation,omitempty"`
@@ -537,6 +550,9 @@ func ValidateProject(p Project) error {
 	return nil
 }
 func ValidateTask(t Task) error {
+	if !ValidDeliveryArtifactType(t.ArtifactType) {
+		return Fail("invalid_input", "任务成果类型无效")
+	}
 	if strings.TrimSpace(t.Title) == "" || strings.TrimSpace(t.Description) == "" || strings.TrimSpace(t.Acceptance) == "" || len(t.AllowedPaths) == 0 {
 		return Fail("invalid_input", "任务必须包含标题、目标、验收和允许路径")
 	}
@@ -567,12 +583,16 @@ type StopConfirmation struct {
 	ExpectedVersion int64  `json:"expected_version"`
 	Evidence        string `json:"evidence"`
 }
+
+// BudgetRequest is a partial Owner amendment. Missing fields preserve their
+// existing values; an explicit zero is different from a missing field.
 type BudgetRequest struct {
 	ExpectedVersion int64  `json:"expected_version"`
-	BudgetSeconds   int64  `json:"budget_seconds"`
-	MaxRepairs      int    `json:"max_repairs"`
-	MaxRetries      int    `json:"max_retries"`
+	BudgetSeconds   *int64 `json:"budget_seconds,omitempty"`
+	MaxRepairs      *int   `json:"max_repairs,omitempty"`
+	MaxRetries      *int   `json:"max_retries,omitempty"`
 	Reason          string `json:"reason"`
+	ClearTimeLimit  bool   `json:"clear_time_limit,omitempty"`
 }
 
 // ValidateToolID validates the protocol identifier, not a product whitelist.

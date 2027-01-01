@@ -235,8 +235,8 @@ func TestReviewGitReadFailureOwnerResumeFences(t *testing.T) {
 			case "budget exhausted":
 				task := snap.Tasks[0]
 				if _, err := f.s.TaskBudget(ctx, f.owner, "exhaust-budget", task.ID, domain.BudgetRequest{
-					ExpectedVersion: task.Version, BudgetSeconds: task.UsedSeconds,
-					MaxRetries: task.MaxRetries, MaxRepairs: task.MaxRepairs, Reason: "fixture finite remaining budget",
+					ExpectedVersion: task.Version, BudgetSeconds: &task.UsedSeconds,
+					MaxRetries: &task.MaxRetries, MaxRepairs: &task.MaxRepairs, Reason: "fixture finite remaining budget",
 				}); err != nil {
 					t.Fatal(err)
 				}

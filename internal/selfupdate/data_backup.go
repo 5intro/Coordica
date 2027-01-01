@@ -40,6 +40,20 @@ type dataBackupManifest struct {
 // and prove all associated processes have stopped before calling it. A failed
 // backup never permits replacing the executable.
 func backupStoppedData(ctx context.Context, data string) (string, error) {
+	return backupStoppedDataHeld(ctx, data, nil)
+}
+
+// A Windows maintenance owner may hold the original empty lifecycle locks
+// throughout the complete backup. These exact empty files are represented
+// with their captured metadata rather than reopened through a sharing-locked
+// handle; no business state or other file is skipped.
+type heldBackupLock struct {
+	mode     fs.FileMode
+	modified time.Time
+	private  bool
+}
+
+func backupStoppedDataHeld(ctx context.Context, data string, held map[string]heldBackupLock) (string, error) {
 	if !filepath.IsAbs(data) || filepath.Dir(data) == data || filepath.Clean(data) != data {
 		return "", errors.New("data backup requires a dedicated absolute directory")
 	}
@@ -86,6 +100,36 @@ func backupStoppedData(ctx context.Context, data string) (string, error) {
 			return e
 		}
 		record := backupEntry{Path: filepath.ToSlash(rel), Mode: info.Mode()}
+		if lock, ok := held[record.Path]; ok {
+			// Only the two exact lifecycle mutex files can be represented
+			// without opening their exclusive handles.
+			if (record.Path != "center.lock" && record.Path != "local-agent/runner.lock") || !info.Mode().IsRegular() || info.Size() != 0 || info.Mode() != lock.mode || !info.ModTime().Equal(lock.modified) {
+				return errors.New("held empty maintenance lock changed")
+			}
+			name := strings.ToLower(record.Path)
+			if seen[name] {
+				return errors.New("data backup has ambiguous file names")
+			}
+			seen[name] = true
+			record.Private = lock.private
+			destination := filepath.Join(payload, rel)
+			f, e := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			if e != nil {
+				return e
+			}
+			if e = errors.Join(f.Sync(), f.Close()); e != nil {
+				return e
+			}
+			if lock.private {
+				if e = localfile.Protect(destination); e != nil || localfile.CheckPrivate(destination) != nil {
+					return errors.New("cannot preserve private held-lock metadata")
+				}
+			}
+			record.SHA256 = hex.EncodeToString(sha256.New().Sum(nil))
+			m.Entries = append(m.Entries, record)
+			return nil
+		}
+
 		name := strings.ToLower(record.Path)
 		if seen[name] {
 			return errors.New("data backup has ambiguous file names")
@@ -120,6 +164,12 @@ func backupStoppedData(ctx context.Context, data string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("snapshot stopped data: %w", err)
 	}
+	for rel := range held {
+		if !seen[strings.ToLower(rel)] {
+			return "", errors.New("managed lock was absent from complete backup")
+		}
+	}
+
 	if err = ctx.Err(); err != nil {
 		return "", err
 	}

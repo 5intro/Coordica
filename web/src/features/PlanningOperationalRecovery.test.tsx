@@ -71,3 +71,19 @@ it('keeps expired or invalid planning results recoverable on the original run wi
   const source=screen.getByRole('region',{name:'规划运行恢复操作'});
   expect(within(source).getByRole('option',{name:'evaluate'})).toBeTruthy();
 });
+
+it('keeps stale unstarted continuous planning distinct from a confirmed stopped and settled record without spawning work',()=>{
+  const client=new ApiClient('owner'), refresh=vi.fn(); const write=vi.spyOn(client,'write');
+  const stale:PlanningRun={...run,purpose:'continuous_planning',state:'stale',tree_stopped:false,settled:false,process_id:0,elapsed_seconds:0,task_ids:[],detail:'规划授权已变化，未启动 Leader'};
+  const base={...snapshot,planning_runs:[stale],decisions:[],tasks:[]};
+  const view=render(<Planning snapshot={base} client={client} refresh={refresh} initialId={stale.id}/>);
+  const selected=()=>within(screen.getByText(stale.id).closest('article')!);
+  expect(selected().getByText(/进程树未确认停止 · 未结算/)).toBeTruthy();
+  expect(selected().queryByText(/中心记录进程树已停止/)).toBeNull();
+  view.rerender(<Planning snapshot={{...base,planning_runs:[{...stale,version:stale.version+1,tree_stopped:true,settled:true}]}} client={client} refresh={refresh} initialId={stale.id}/>);
+  expect(selected().getByText(/中心记录进程树已停止 · 已结算/)).toBeTruthy();
+  expect(selected().getByText('任务映射：尚未记录')).toBeTruthy();
+  expect(selected().queryByText(/未确认停止/)).toBeNull();
+  expect(screen.queryByRole('region',{name:'规划运行恢复操作'})).toBeNull();
+  expect(write).not.toHaveBeenCalled();
+});

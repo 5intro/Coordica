@@ -1,6 +1,7 @@
 package selfupdate
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,7 +35,8 @@ type installRequest struct {
 // SupervisedChild is configured only from the local launcher process; the
 // HTTP request never controls the handoff directory or process command.
 type SupervisedChild struct {
-	dir, nonce string
+	dir, nonce      string
+	controlIdentity os.FileInfo
 }
 
 func ChildFromEnvironment() (*SupervisedChild, error) {
@@ -45,10 +47,13 @@ func ChildFromEnvironment() (*SupervisedChild, error) {
 	if !filepath.IsAbs(dir) || !digestRE.MatchString(nonce) {
 		return nil, errors.New("invalid supervised child configuration")
 	}
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+	info, err := os.Lstat(dir)
+	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !os.SameFile(info, info) {
 		return nil, errors.New("supervised control directory unavailable")
 	}
-	return &SupervisedChild{dir: dir, nonce: nonce}, nil
+	// SameFile(info, info) above eagerly pins the Windows file ID; Lstat
+	// alone may defer opening the original path until comparison.
+	return &SupervisedChild{dir: dir, nonce: nonce, controlIdentity: info}, nil
 }
 
 // Ready is called when the child's actual listeners are bound and recovery is
@@ -107,11 +112,89 @@ func waitingForReceipt(err error) bool {
 // RequestInstall is a handoff receipt, not a stop command. Call only after
 // admission is fenced and all work has been proven quiet. The child must then
 // shut down cleanly; the parent never replaces a running program.
+// ErrHandoffUnresolved means the original receipt may have been committed, or
+// its corresponding durable witness cannot safely be withdrawn. Admission
+// must remain closed until the original supervisor reconciles the state.
+var ErrHandoffUnresolved = errors.New("supervised install handoff unresolved")
+
+type installReceiptState int
+
+const (
+	installReceiptUnknown installReceiptState = iota
+	installReceiptAbsent
+	installReceiptExact
+)
+
+// Inspect only the original private control directory and active receipt.
+// Missing install.json in a missing/replaced directory is not proof of absence.
+func (c *SupervisedChild) inspectInstall(expected *installRequest) installReceiptState {
+	if c == nil || c.controlIdentity == nil {
+		return installReceiptUnknown
+	}
+	stable := func() bool {
+		info, e := os.Lstat(c.dir)
+		if e != nil || !info.IsDir() || !os.SameFile(info, c.controlIdentity) {
+			return false
+		}
+		var active childReceipt
+		return readControl(c.dir, "active.json", &active) == nil && active.Nonce == c.nonce && active.PID == os.Getpid() && equalBuild(active.Build, CurrentBuild())
+	}
+	if !stable() {
+		return installReceiptUnknown
+	}
+	path := filepath.Join(c.dir, "install.json")
+	info, e := os.Lstat(path)
+	if errors.Is(e, os.ErrNotExist) {
+		if stable() {
+			return installReceiptAbsent
+		}
+		return installReceiptUnknown
+	}
+	if e != nil || !info.Mode().IsRegular() || !os.SameFile(info, info) {
+		return installReceiptUnknown
+	}
+	var found installRequest
+	if readControl(c.dir, "install.json", &found) != nil || !stable() {
+		return installReceiptUnknown
+	}
+	after, e := os.Lstat(path)
+	if e != nil || !os.SameFile(info, after) || !info.ModTime().Equal(after.ModTime()) || info.Size() != after.Size() {
+		return installReceiptUnknown
+	}
+	if expected != nil && found.Nonce == expected.Nonce && found.OfferID == expected.OfferID && found.StagedName == expected.StagedName && bytes.Equal(found.Signed, expected.Signed) {
+		return installReceiptExact
+	}
+	return installReceiptUnknown
+}
+func (c *SupervisedChild) EnsureInstallAbsent() error {
+	if c.inspectInstall(nil) != installReceiptAbsent {
+		return ErrHandoffUnresolved
+	}
+	return nil
+}
 func (c *SupervisedChild) RequestInstall(offerID string, signed []byte, stagedPath string) error {
+	return c.requestInstall(offerID, signed, stagedPath, writeControl)
+}
+func (c *SupervisedChild) requestInstall(offerID string, signed []byte, stagedPath string, write func(string, string, any) error) error {
 	if c == nil || !digestRE.MatchString(offerID) || len(signed) == 0 || len(signed) > maxManifest || !filepath.IsAbs(stagedPath) {
 		return errors.New("invalid supervised update handoff")
 	}
-	return writeControl(c.dir, "install.json", installRequest{Nonce: c.nonce, OfferID: offerID, Signed: append([]byte(nil), signed...), StagedName: filepath.Base(stagedPath)})
+	if e := c.EnsureInstallAbsent(); e != nil {
+		return e
+	}
+	expected := installRequest{Nonce: c.nonce, OfferID: offerID, Signed: append([]byte(nil), signed...), StagedName: filepath.Base(stagedPath)}
+	e := write(c.dir, "install.json", expected)
+	// A write can fail after the atomic replacement. A positive matching receipt
+	// is the same handoff, not an invitation to overwrite or submit it again.
+	switch c.inspectInstall(&expected) {
+	case installReceiptExact:
+		return nil
+	case installReceiptAbsent:
+		if e != nil {
+			return e
+		}
+	}
+	return ErrHandoffUnresolved
 }
 
 func writeControl(dir, name string, value any) error {

@@ -67,11 +67,39 @@ func (w *Integrator) repositoryBase(ctx context.Context, stage string, manual bo
 		}
 		return base, nil
 	}
-	code, message, known := safeRepositoryFailure(err)
-	if !known {
+	return "", w.storeRepositoryFailure(ctx, stage, issue, err)
+}
+
+// A direct landing must read current remote facts, never reuse cached main. The
+// same durable transport gate covers dispatch, preparation and landing queries.
+func (w *Integrator) repositoryQuery(ctx context.Context, p domain.Project, stage string) (gitops.OID, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var issue *domain.RepositoryNetworkIssue
+	if err := w.Service.DB.View(ctx, func(tx *store.Tx) error { var e error; issue, e = repositoryIssue(tx); return e }); err != nil {
 		return "", err
 	}
-	now = w.Service.Now()
+	if issue != nil && w.Service.Now().Before(issue.RetryAt) {
+		return "", repositoryUnavailable(*issue)
+	}
+	actual, err := w.Git.Query(ctx, p.RepositoryURL, "refs/heads/"+p.TargetBranch)
+	if err != nil {
+		return "", w.storeRepositoryFailure(ctx, stage, issue, err)
+	}
+	if issue != nil {
+		if e := w.Service.DB.Update(ctx, func(tx *store.Tx) error { return tx.Delete(repositoryHealthKind, repositoryHealthID) }); e != nil {
+			return "", e
+		}
+	}
+	return actual, nil
+}
+
+func (w *Integrator) storeRepositoryFailure(ctx context.Context, stage string, issue *domain.RepositoryNetworkIssue, err error) error {
+	code, message, known := safeRepositoryFailure(err)
+	if !known {
+		return err
+	}
+	now := w.Service.Now()
 	failures := 1
 	if issue != nil {
 		failures = min(issue.Failures+1, 12)
@@ -90,10 +118,11 @@ func (w *Integrator) repositoryBase(ctx context.Context, stage string, manual bo
 	}
 	next := domain.RepositoryNetworkIssue{Operation: operation, Stage: stage, Code: code, Message: message, LastAttempt: now, RetryAt: now.Add(retry), Failures: failures}
 	if e := w.Service.DB.Update(ctx, func(tx *store.Tx) error { return tx.Put(repositoryHealthKind, repositoryHealthID, next) }); e != nil {
-		return "", e
+		return e
 	}
-	return "", repositoryUnavailable(next)
+	return repositoryUnavailable(next)
 }
+
 func repositoryUnavailable(issue domain.RepositoryNetworkIssue) error {
 	return domain.Fail("claim_repository_unavailable", fmt.Sprintf("%s（阶段：%s；%s；下次自动重试 %s）", issue.Message, issue.Stage, issue.Code, issue.RetryAt.Format(time.RFC3339)))
 }

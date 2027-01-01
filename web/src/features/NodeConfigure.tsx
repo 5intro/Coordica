@@ -53,7 +53,7 @@ export function NodeConfigure({ node, client, refresh }: { node: Node; client: A
     <button type="button" className="text-button" onClick={refresh}>刷新节点版本</button>
     <p>能力事实来自节点报告；以下是 Owner 调度权限。排空、禁用新工作或撤销均不表示进程停止。</p>
     <Field label="节点名称"><input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Field>
-    <Field label="节点容量"><input type="number" value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.valueAsNumber })} /></Field>
+    <Field label="节点容量"><input type="number" value={Number.isNaN(draft.capacity) ? '' : draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.valueAsNumber })} /></Field>
     {(['draining', 'disabled_new_work'] as const).map((key) => <Field key={key} label={key === 'draining' ? '排空' : '禁用新工作'}><input type="checkbox" checked={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.checked })} /></Field>)}
     <Field label="提前保存期望 Agent 配置（无需当前能力报告）"><input type="checkbox" checked={!!draft.save_unverified_preferences} onChange={(e) => setDraft({ ...draft, save_unverified_preferences: e.target.checked })}/></Field>
     <p className="muted">这不是能力认证。节点未上线或报告不匹配时，保留原配置；任务领取时重新核验，不会静默替换。</p>

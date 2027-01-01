@@ -21,6 +21,13 @@ import (
 func (r *Runner) perform(parent context.Context, record spool, clock responseClock) {
 	assignment := record.Assignment
 	completion := domain.CompleteRequest{Generation: assignment.Run.Generation, Status: "failed", Quiescent: true}
+	outcomeEnabled := enableDeliveryOutcome(assignment.Run)
+	observation := newDeliveryObservation(assignment.Run.Kind)
+	setOutcome := func(err error) {
+		if outcomeEnabled {
+			completion.DeliveryOutcome = observation.report(assignment.Run.Kind, assignment.Task.ArtifactType, completion, err)
+		}
+	}
 	var evidenceLog *evidence
 	var reviewSidecar *reviewEvidenceSidecar
 	var outputText string
@@ -60,7 +67,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 				}
 				outputText = ""
 			}
-			if strings.TrimSpace(outputText) != "" {
+			if !outcomeEnabled && strings.TrimSpace(outputText) != "" {
 				text, cut := boundedText(r.safeText(outputText), 2048)
 				completion.Detail += "; agent output: " + text
 				if cut {
@@ -68,10 +75,22 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 				}
 			}
 			completion.Detail = r.safeText(completion.Detail)
+			if outcomeEnabled {
+				setOutcome(err)
+				completion.Detail = completion.DeliveryOutcome.Diagnosis
+			}
 			r.report("run.failed", assignment.Run.ID, completion.Detail)
+		}
+		setOutcome(err)
+		if outcomeEnabled && (err != nil || completion.Status != "succeeded" || completion.DeliveryOutcome.Outcome == "blocked") {
+			completion.Detail = completion.DeliveryOutcome.Diagnosis
 		}
 		if evidenceLog != nil {
 			if logErr := r.closeRunEvidence(evidenceLog, &completion); logErr != nil {
+				setOutcome(errors.Join(err, logErr))
+				if outcomeEnabled {
+					completion.Detail = completion.DeliveryOutcome.Diagnosis
+				}
 				r.report("evidence.failed", assignment.Run.ID, completion.Detail)
 			}
 		}
@@ -80,6 +99,14 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			if record.Intent.Settled {
 				completion.Detail = record.Intent.Completion.Detail
 				completion.ScopePreservation = record.Intent.Completion.ScopePreservation
+				if outcomeEnabled && completion.IntentStatus == "scope_requested" && completion.ScopePreservation == nil {
+					observation.changes = nil
+					observation.artifactState = "none"
+				}
+				setOutcome(err)
+				if outcomeEnabled {
+					completion.Detail = completion.DeliveryOutcome.Diagnosis
+				}
 				record.Request = &completion
 			} else {
 				record.Intent.Completion = completion
@@ -132,6 +159,21 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		finish(err)
 		return
 	}
+	// A typed continuation's issued input may be the already-authored
+	// snapshot H. Its original baseline B remains the cumulative scope and
+	// delivery comparison, even if the resumed work only runs checks.
+	deliveryBase := base
+	if assignment.Run.DeliveryBase != "" {
+		if !outcomeEnabled || assignment.Run.FixedHandoffDigest == "" {
+			finish(errors.New("delivery continuation lacks an exact fixed material grant"))
+			return
+		}
+		deliveryBase, err = gitops.ParseOID(assignment.Run.DeliveryBase)
+		if err != nil {
+			finish(err)
+			return
+		}
+	}
 	dir := filepath.Dir(record.WorkDir)
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		finish(err)
@@ -157,6 +199,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		finish(err)
 		return
 	}
+	observation.step = "已接收固定输入"
 	if err = r.git.CloneSnapshot(ctx, input, base, record.WorkDir); err != nil {
 		finish(err)
 		return
@@ -170,6 +213,21 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		}
 		r.report("handoff.material_verified", assignment.Run.ID, "已核对固定候选的实际文件内容")
 	}
+	if deliveryBase != base {
+		scope, scopeErr := gitops.NewScope(assignment.Task.AllowedPaths, assignment.Project.ProtectedPaths)
+		if scopeErr != nil {
+			finish(scopeErr)
+			return
+		}
+		if ancestor, ancestorErr := r.git.IsAncestor(ctx, record.WorkDir, deliveryBase, base); ancestorErr != nil || !ancestor {
+			finish(errors.Join(gitops.ErrNotAncestor, ancestorErr))
+			return
+		}
+		if _, err = r.git.CheckScope(ctx, record.WorkDir, deliveryBase, base, scope); err != nil {
+			finish(err)
+			return
+		}
+	}
 	if assignment.ScopeContinuation != nil {
 		if err = r.restoreScopePreservation(ctx, assignment, assignment.ScopeContinuation, record.WorkDir); err != nil {
 			completion.Status = domain.CompletionTerminalFailure
@@ -179,6 +237,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		r.report("scope.continued", assignment.Run.ID, "已校验并恢复原节点受授权差异")
 	}
 
+	observation.step = "已准备固定工作区"
 	definition, registered := r.registry.Resolve(assignment.Run.Tool)
 	if !registered {
 		finish(errors.New("assignment tool is not locally registered"))
@@ -247,8 +306,16 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	nativeIntent := assignment.GoalContext != nil && assignment.Run.Kind == "implement"
 	if nativeIntent {
 		const schemaName = "execution.schema.json"
+		schema := executionOutputSchema
+		if outcomeEnabled {
+			schema, err = outcomeOutputSchema(true)
+			if err != nil {
+				finish(err)
+				return
+			}
+		}
 		schemaPath := filepath.Join(dir, schemaName)
-		if err = os.WriteFile(schemaPath, executionOutputSchema, 0600); err != nil {
+		if err = os.WriteFile(schemaPath, schema, 0600); err != nil {
 			finish(err)
 			return
 		}
@@ -261,9 +328,32 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			// tools. A native --json-schema output tool is not available on all
 			// Claude backends. ParseExecutionIntent remains authoritative; this
 			// is selected before launch, never a fallback from a failed schema.
-			request.Prompt += "\nReturn exactly one JSON object matching this schema, without Markdown or extra prose:\n" + string(executionOutputSchema)
+			request.Prompt += "\nReturn exactly one JSON object matching this schema, without Markdown or extra prose:\n" + string(schema)
 		}
-		request.Prompt += nativeIntentPrompt
+		if outcomeEnabled {
+			prompt := strings.Replace(strings.Replace(nativeIntentPrompt, "summary (nonempty string).", "summary (nonempty string), and delivery_outcome (object matching supplied schema).", 1), "When implementation and relevant checks are finished within current scope,", "When handing back authorized changes, including partial work that can be preserved,", 1)
+			prompt = strings.Replace(prompt, "For major changes or other blockers, leave the fixed workspace unchanged", "For major changes or other blockers, retain only your already authorized changes without editing outside the approved scope; never discard work merely to report a blocker", 1)
+			request.Prompt += prompt + deliveryOutcomePrompt
+		} else {
+			request.Prompt += nativeIntentPrompt
+		}
+	} else if outcomeEnabled && assignment.Run.Kind == "implement" {
+		schema, schemaErr := outcomeOutputSchema(false)
+		if schemaErr != nil {
+			finish(schemaErr)
+			return
+		}
+		request.Prompt += deliveryOutcomePrompt
+		if definition.Protocol == agent.ProtocolCodex {
+			const name = "delivery.schema.json"
+			if err = os.WriteFile(filepath.Join(dir, name), schema, 0600); err != nil {
+				finish(err)
+				return
+			}
+			request.OutputSchemaPath = filepath.Join("..", name)
+		} else {
+			request.Prompt += "\nReturn exactly one JSON object with this schema, no Markdown or prose outside the object:\n" + string(schema)
+		}
 	}
 	if assignment.Run.Kind == "review" {
 		request.AllowedTools = []string{"Read", "Glob", "Grep"}
@@ -298,6 +388,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		}
 		if event.Type == "process.started" {
 			started = true
+			observation.step = "Agent 进程已启动"
 			var identity struct {
 				PID int `json:"pid"`
 			}
@@ -313,6 +404,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			}
 		}
 	})
+	observation.process(started, result, err)
 	outputText = result.OutputText
 	loggedOutput, outputTruncated := boundedText(result.OutputText, 64<<10)
 	evidenceLog.value("runner.result", struct {
@@ -369,12 +461,28 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			finish(errors.New("native execution lacks a successful stopped protocol result"))
 			return
 		}
-		intent, parseErr := domain.ParseExecutionIntent(result.OutputText)
+		var intent domain.ExecutionIntent
+		var parseErr error
+		if outcomeEnabled {
+			intent, observation.hint, parseErr = parseNativeDeliveryHint(result.OutputText)
+		} else {
+			intent, parseErr = domain.ParseExecutionIntent(result.OutputText)
+		}
 		if parseErr != nil {
 			finish(parseErr)
 			return
 		}
-		if intent.Status != "completed" {
+		if outcomeEnabled && intent.Status == "blocked" {
+			// Negotiated technical blockers have a typed business outcome,
+			// not a generic Owner decision. Preserve a stopped, fully scoped
+			// snapshot using the ordinary managed bundle/ACK path below.
+			// No legacy Block mutation, no scope grant and no new Run.
+			observation.nativeBlocked = true
+			completion.Status = "stopped"
+			if observation.hint == nil || observation.hint.Outcome != "blocked" {
+				observation.hint = &deliveryHint{Outcome: "blocked", Remaining: []string{"acceptance"}, Diagnostic: "unknown"}
+			}
+		} else if intent.Status != "completed" {
 			// Never convert a scope/block intent to an ordinary repair failure.
 			completion.Status = "stopped"
 			completion.IntentStatus = intent.Status
@@ -392,10 +500,20 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 					return
 				}
 				if preservation.State == "partial" {
+					if len(preservation.Changes) > 0 {
+						observation.count(len(preservation.Changes))
+						observation.artifactState = "local"
+						observation.step = "已准备本地交付材料"
+					}
 					finish(errors.New("合规差异已本地保全；存在未核对的异常或越权路径，未申请额外授权"))
 					return
 				}
 				completion.ScopePreservation = preservation
+				observation.count(len(preservation.Changes))
+				if preservation.State == "preserved" {
+					observation.artifactState = "local"
+					observation.step = "已准备本地交付材料"
+				}
 			}
 			if ctx.Err() != nil {
 				finish(ctx.Err())
@@ -406,6 +524,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 				completion.Detail = "native blocked intent; actual process tree stopped; workspace preserved without snapshot"
 			}
 			completion.ElapsedSeconds = int64(time.Since(record.StartedAt) / time.Second)
+			setOutcome(nil)
 			record.Intent = &intentHandoff{Intent: intent, Key: intentKey(assignment.Run), Completion: completion, Preservation: preservation}
 			if err = writePrivateJSON(r.spoolPath(assignment.Run.ID), record); err != nil {
 				finish(err)
@@ -415,6 +534,9 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			finish(err)
 			return
 		}
+	}
+	if outcomeEnabled && !nativeIntent && assignment.Run.Kind == "implement" {
+		observation.hint = parseOrdinaryDeliveryHint(result.OutputText)
 	}
 	var head gitops.OID
 	if assignment.Run.Kind == "implement" && definition.CommitMode == "runner" {
@@ -427,7 +549,19 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	} else {
 		head, err = r.git.Head(ctx, record.WorkDir)
 	}
+	if errors.Is(err, gitops.ErrNoChanges) && deliveryBase != base && assignment.Run.Kind == "implement" {
+		// The exact restored snapshot is not an empty task result: retain H
+		// without manufacturing a commit. VerifyClean and cumulative scope
+		// below still reject dirty/ignored/unauthorized workspace changes.
+		head, err = r.git.Head(ctx, record.WorkDir)
+		if err == nil && head != base {
+			err = gitops.ErrCAS
+		}
+	}
 	if err != nil {
+		if errors.Is(err, gitops.ErrNoChanges) {
+			observation.count(0)
+		}
 		finish(err)
 		return
 	}
@@ -453,6 +587,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			finish(r.reviewProtocolFailure(ctx, record.WorkDir, base, result, &completion, err))
 			return
 		}
+		observation.step = "已核验审查回执"
 		completion.Review = &review
 		completion.Review.Summary = r.safeText(completion.Review.Summary)
 		if completion.Review.Recovery != nil {
@@ -470,15 +605,42 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			completion.Review.Resolutions[i].Reason = r.safeText(completion.Review.Resolutions[i].Reason)
 		}
 	} else {
-		if head == base {
+		if head == deliveryBase {
+			observation.count(0)
 			finish(gitops.ErrNoChanges)
 			return
 		}
+		if outcomeEnabled {
+			scope, scopeErr := gitops.NewScope(assignment.Task.AllowedPaths, assignment.Project.ProtectedPaths)
+			if scopeErr != nil {
+				finish(scopeErr)
+				return
+			}
+			diff, diffErr := r.git.CheckScope(ctx, record.WorkDir, deliveryBase, head, scope)
+			if diffErr != nil {
+				finish(diffErr)
+				return
+			}
+			paths := make(map[string]bool)
+			for _, change := range diff.Changes {
+				for _, path := range change.Paths() {
+					paths[path] = true
+				}
+			}
+			observation.count(len(paths))
+			if len(paths) == 0 {
+				finish(gitops.ErrNoChanges)
+				return
+			}
+			observation.step = "已核验工作区差异"
+		}
 		bundlePath := filepath.Join(dir, "result.bundle")
-		if _, err = r.git.CreateBundle(ctx, record.WorkDir, base, head, bundlePath); err != nil {
+		if _, err = r.git.CreateBundle(ctx, record.WorkDir, deliveryBase, head, bundlePath); err != nil {
 			finish(err)
 			return
 		}
+		observation.artifactState = "local"
+		observation.step = "已准备本地交付材料"
 		// Freeze the latest confirmed window at delivery start; later heartbeats
 		// cannot extend this upload's finite retry deadline.
 		artifact, err := uploadArtifact(ctx, r, assignment.Run.ID, record.Key+"-artifact", bundlePath, permissionUntil())
@@ -487,13 +649,20 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			return
 		}
 		completion.Head, completion.ArtifactID = head.String(), artifact.ID
+		observation.artifactState = "uploaded"
+		observation.step = "已收到产物回执"
 	}
 	if ctx.Err() != nil {
 		finish(ctx.Err())
 		return
 	}
-	completion.Status = "succeeded"
-	completion.Detail = "structured tool result and fixed workspace verified"
+	if observation.nativeBlocked {
+		completion.Status = "stopped"
+		completion.Detail = "stopped blocked implementation; fixed authorized material retained"
+	} else {
+		completion.Status = "succeeded"
+		completion.Detail = "structured tool result and fixed workspace verified"
+	}
 	finish(nil)
 }
 

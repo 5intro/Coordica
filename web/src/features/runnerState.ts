@@ -1,3 +1,4 @@
+import { technicalDeliveryHold, deliveryLabel } from './DeliveryOutcome';
 import type { NodeSnapshot, Run, Task } from '../api.generated';
 import { ApiError } from '../api/client';
 import { reasonLabel, runStatus, stateLabel } from '../components/ui';
@@ -32,8 +33,9 @@ export function boundQueue(snapshot: NodeSnapshot) {
 export function runnerTaskStatus(task: Task, snapshot: NodeSnapshot, stale: boolean) {
   if (stale) return '上次记录 · 状态待核对';
   if (snapshot.historical_task_ids?.includes(task.id)) return '本机历史 · ' + stateLabel(task.state);
+  const outcome = deliveryLabel(task);
   const wait = taskWait(task);
-  if (wait) return wait;
+  if (wait) return outcome ? `${outcome} · ${wait}` : wait;
   if (task.state === 'executing') {
     const run = currentTaskRun(task, snapshot.runs);
     if (!run) return '当前执行待核对';
@@ -51,4 +53,4 @@ export function runnerTaskStatus(task: Task, snapshot: NodeSnapshot, stale: bool
   return stateLabel(taskDisplayState(task, snapshot.runs ?? []));
 }
 
-export const runnerHumanDecision = (task: Task) => ["human_decision","budget","check_configuration","scope"].includes(task.hold_reason);
+export const runnerHumanDecision = (task: Task) => !technicalDeliveryHold(task) && ["human_decision","budget","check_configuration","scope"].includes(task.hold_reason);

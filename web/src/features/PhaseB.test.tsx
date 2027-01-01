@@ -91,6 +91,7 @@ describe('Phase B owner writes and authority fences', () => {
   });
   it('keeps automation default off, validates runtime input and writes only trusted tool/model settings', async () => {
     const { client, refresh, write } = controls();
+    const reactError=vi.spyOn(console,'error').mockImplementation(()=>{});
     render(<Automation settings={centerSnapshot.automation} client={client} refresh={refresh} />);
     const enabled = screen.getByLabelText('自动化开关');
     expect(enabled).toHaveProperty('checked', false);
@@ -98,6 +99,8 @@ describe('Phase B owner writes and authority fences', () => {
     fireEvent.change(screen.getByLabelText('规划 / 初始化最大重试次数'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: '保存系统自动化' }));
     expect(write).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('规划 / 初始化最大重试次数')).toHaveProperty('value','');
+    expect(reactError.mock.calls.some(args=>args.join(' ').includes('Received NaN'))).toBe(false);
     fireEvent.change(screen.getByLabelText('规划 / 初始化最大重试次数'), { target: { value: '3' } });
     fireEvent.click(screen.getByRole('button', { name: '保存系统自动化' }));
     expect(write).not.toHaveBeenCalled();

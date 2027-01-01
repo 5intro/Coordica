@@ -55,11 +55,10 @@ func (s *Service) ConfigurePublication(ctx context.Context, a Actor, key string,
 		if e = initializationQuiet(tx); e != nil {
 			return nil, e
 		}
-		if domain.NodePublication(p) {
-			if err := nodeDeliveryQuiet(tx); err != nil {
-				return nil, err
-			}
+		if err := nodeDeliveryQuiet(tx); err != nil {
+			return nil, err
 		}
+		oldProject := p
 		p.Publication = &in.Policy
 		tasks, err := store.List[domain.Task](tx, "task")
 		if err != nil {
@@ -88,6 +87,45 @@ func (s *Service) ConfigurePublication(ctx context.Context, a Actor, key string,
 		}
 		if e = domain.ValidatePublication(p); e != nil {
 			return nil, e
+		}
+		// Older callers retain their strict quiet-project behavior, but may
+		// not silently enable a new remote adapter or strand a host.
+		if domain.ReviewOnlyPublication(p) || domain.GitHubPublication(p) && !domain.GitHubPublication(oldProject) {
+			return nil, domain.Fail("preview_required", "请先预览交付策略影响并按版本确认")
+		}
+		nodes, err := store.List[domain.Node](tx, "node")
+		if err != nil {
+			return nil, err
+		}
+		nodeMap := map[string]domain.Node{}
+		for _, n := range nodes {
+			nodeMap[n.ID] = n
+			if publicationNodeEligible(oldProject, n) && !publicationNodeEligible(p, n) {
+				return nil, domain.Fail("preview_required", "切换可能使现有主机失去领取资格，请先核对预览")
+			}
+		}
+		for _, t := range tasks {
+			if domain.TaskFinished(t) {
+				continue
+			}
+			dev, err := developmentNode(tx, t)
+			if err != nil {
+				return nil, err
+			}
+			issues, err := publicationRoutingIssues(tx, p, t, dev, nodeMap)
+			if err != nil {
+				return nil, err
+			}
+			if len(issues) > 0 {
+				return nil, domain.Fail("conflict", issues[0])
+			}
+		}
+		blocked := false
+		if err = publicationTransitionRemoteBlocks(tx, func(_, _, _ string) { blocked = true }); err != nil {
+			return nil, err
+		}
+		if blocked {
+			return nil, domain.Fail("busy", "原发布行为尚未完全核对")
 		}
 		p.Version++
 		if e = tx.Put("project", p.ID, p); e != nil {
@@ -128,6 +166,9 @@ func reviewCheck(p domain.Project, t domain.Task, c domain.Candidate) string {
 // syncPullRequest runs through the existing candidate worker, not another
 // scheduler. The persisted retry time bounds remote traffic across restarts.
 func (w *Integrator) syncPullRequest(ctx context.Context, c domain.Candidate, force bool) (domain.Candidate, error) {
+	if updated, handled, err := w.syncMigratedCandidatePR(ctx, c, force); handled || err != nil {
+		return updated, err
+	}
 	s := w.Service
 	var p domain.Project
 	var t domain.Task

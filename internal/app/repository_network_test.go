@@ -63,6 +63,11 @@ func TestCandidatePreparationNetworkFailureKeepsAcceptedMaterial(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := f.snapshot(t)
+	hold := after.Candidates[0].IntegrationHold
+	if after.RepositoryNetworkIssue == nil || hold == nil || hold.Stage != "prepare" || !hold.SharedRepository || !hold.RetryAt.Equal(after.RepositoryNetworkIssue.RetryAt) {
+		t.Fatal("missing shared preparation hold", hold)
+	}
+	after.Candidates[0].IntegrationHold = nil
 	if after.RepositoryNetworkIssue == nil || after.RepositoryNetworkIssue.Stage != "candidate_prepare" || !reflect.DeepEqual(before.Candidates, after.Candidates) || !reflect.DeepEqual(before.Tasks, after.Tasks) || len(after.Runs) != 1 {
 		t.Fatal("accepted candidate or task changed on transient fetch failure", after.RepositoryNetworkIssue)
 	}
@@ -104,7 +109,12 @@ func TestRepositoryBackoffDoesNotStarvePreparedCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := f.snapshot(t)
-	if after.RepositoryNetworkIssue == nil || after.RepositoryNetworkIssue.Failures != 1 || !reflect.DeepEqual(first, f.candidateForTask(t, source.Task.ID)) {
+	persisted := f.candidateForTask(t, source.Task.ID)
+	if persisted.IntegrationHold == nil || persisted.IntegrationHold.Stage != "prepare" || !persisted.IntegrationHold.SharedRepository {
+		t.Fatal("missing candidate transport hold", persisted.IntegrationHold)
+	}
+	persisted.IntegrationHold = nil
+	if after.RepositoryNetworkIssue == nil || after.RepositoryNetworkIssue.Failures != 1 || !reflect.DeepEqual(first, persisted) {
 		t.Fatal("first candidate or retry receipt not preserved")
 	}
 	got := f.candidateForTask(t, other.Task.ID)

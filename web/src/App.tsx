@@ -152,11 +152,11 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
                   <Tasks snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} />
                 </div>}
                 {visited.has('blocks') && <div hidden={page !== 'blocks'}>
-                  <Blocks snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} />
+                  <Blocks snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} snapshotStale={Boolean(error)} />
                 </div>}
                 {page === 'agents' && <Agents snapshot={snapshot} snapshotReceivedAt={receivedAt} snapshotStale={Boolean(error)} client={client} refresh={refresh} navigate={navigate} />}
                 {page === 'runs' && <Runs snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
-                {visited.has('candidates') && <div hidden={page !== 'candidates'}><Candidates snapshot={snapshot} client={client} refresh={refresh} /></div>}
+                {visited.has('candidates') && <div hidden={page !== 'candidates'}><Candidates snapshot={snapshot} client={client} refresh={refresh} snapshotStale={Boolean(error)} /></div>}
                 {visited.has('testing') && <div hidden={page !== 'testing'}>
                   <Testing snapshot={snapshot} client={client} refresh={refresh}
                     centerPlatform={['darwin', 'linux', 'windows'].includes(connection.info?.platform ?? '')

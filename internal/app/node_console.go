@@ -124,6 +124,13 @@ func (s *Service) NodeSnapshot(ctx context.Context, a Actor) (domain.NodeSnapsho
 			}
 			current, ownsCurrent := ownRuns[task.CurrentRunID]
 			if assigned && boundCurrent || ownsCurrent && domain.TaskClaimFenceMatches(task, current) && current.PolicyVersion == project.PolicyVersion {
+				if task.DeliveryOutcome != nil && task.DeliveryOutcome.OriginalNodeID == a.NodeID {
+					if err := deliveryOutcomePresentation(tx, project, &task, s.Now()); err != nil {
+						return err
+					}
+				} else {
+					task.DeliveryOutcome = nil
+				}
 				result.Tasks = append(result.Tasks, domain.ScopedClaimedNodeTask(task, run, a.NodeID, claimedIDs))
 			} else {
 				// A prior execution receipt is not authorization to inspect a

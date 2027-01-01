@@ -46,7 +46,7 @@ func ReviseTaskAcceptance(ctx context.Context, s *Service, a Actor, key, id stri
 			return nil, err
 		}
 		if task.CurrentRunID != "" || task.ReservedSeconds != 0 || task.Verification != nil || task.ApprovedVersion == 0 ||
-			task.CurrentCandidateID != in.ExpectedCandidateID || task.Repairs >= task.MaxRepairs ||
+			deliveryHolding(task) || task.CurrentCandidateID != in.ExpectedCandidateID || task.Repairs >= task.MaxRepairs ||
 			(task.HoldReason != "human_decision" && task.HoldReason != "paused") || domain.TaskFinished(task) {
 			return nil, domain.Fail("conflict", "a stopped approved task with a rejected candidate and remaining repair allowance is required")
 		}

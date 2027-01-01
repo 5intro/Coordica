@@ -154,5 +154,23 @@ func assignedGoalContext(tx *store.Tx) (*domain.GoalContext, error) {
 }
 
 func candidateAuthority(tx *store.Tx, t domain.Task, p domain.Project, c domain.Candidate) bool {
-	return c.BaselineVersion == t.BaselineVersion && c.BaselineDigest == t.BaselineDigest && !p.Paused && t.State != "cancelled" && t.State != "integrated" && t.HoldReason == "" && t.ID == c.TaskID && t.CurrentCandidateID == c.ID && t.AuthorizationVersion == c.AuthorizationVersion && p.PolicyVersion == c.PolicyVersion && goalGate(tx, &t, false) == nil
+	if deliveryHolding(t) {
+		return false
+	}
+	if !(c.BaselineVersion == t.BaselineVersion && c.BaselineDigest == t.BaselineDigest && !p.Paused && t.State != "cancelled" && t.State != "integrated" && t.HoldReason == "" && t.ID == c.TaskID && t.CurrentCandidateID == c.ID && t.AuthorizationVersion == c.AuthorizationVersion && p.PolicyVersion == c.PolicyVersion && goalGate(tx, &t, false) == nil) {
+		return false
+	}
+	if _, found, err := readCandidateMigration(tx, c.TaskID); err != nil {
+		return false
+	} else if found {
+		// Callers may already use an effective project value. Always verify
+		// against the actual persisted project rather than trusting that copy.
+		actual, err := getProject(tx)
+		if err != nil {
+			return false
+		}
+		effective, err := effectiveCandidatePublication(tx, actual, c)
+		return err == nil && domain.NodeCenterFinalMerge(effective)
+	}
+	return true
 }

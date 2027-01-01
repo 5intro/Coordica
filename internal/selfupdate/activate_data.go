@@ -35,6 +35,17 @@ func activateStoppedData(ctx context.Context, p preparedActivation, data string,
 	if err != nil {
 		return result, err
 	}
+	return activateFromStoppedBackup(ctx, p, data, backup, probe)
+}
+
+// Offline maintenance first captures the untouched old data, then creates a
+// new version's startup witness. A rollback to a legacy program therefore
+// restores the original directory without a foreign witness.
+func activateFromStoppedBackup(ctx context.Context, p preparedActivation, data, backup string, probe func() (bool, error)) (stoppedActivationResult, error) {
+	var result stoppedActivationResult
+	if !filepath.IsAbs(data) || !filepath.IsAbs(backup) || filepath.Dir(data) != filepath.Dir(backup) || probe == nil {
+		return result, errors.New("invalid offline recovery lifecycle")
+	}
 	result.DataBackup = backup
 	_, digest, err := readBackupManifest(backup)
 	if err != nil {

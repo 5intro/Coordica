@@ -97,3 +97,24 @@ it('lists only detected Harness in Center but retains every local probe in Runne
   render(<RunnerTools node={observed} stale={false}/>);
   for(const tool of ['codex','dsh','claude','pending'])expect(screen.getByText(tool)).toBeTruthy();
 });
+
+
+it('keeps host settings and removal controls distinct across tool changes and node selection',()=>{
+  const error=vi.spyOn(console,'error').mockImplementation(()=>{});
+  const first={...node,name:'原主机',capabilities:[{...cap,tool:'dsh',installed:true}, {...cap,tool:'codex',installed:true}]};
+  const second={...node,id:'second-node',name:'目标主机',capabilities:[{...cap,tool:'claude',installed:true}]};
+  const own={...centerSnapshot,nodes:[first,second]};
+  render(<Agents {...props} snapshot={own}/>);
+  fireEvent.click(screen.getByText('主机设置'));
+  fireEvent.click(screen.getByText('配置调度权限'));
+  expect(screen.getByLabelText('节点名称')).toHaveProperty('value',first.name);
+  expect(screen.getAllByRole('button',{name:'删除节点'})).toHaveLength(1);
+  fireEvent.click(directory().getByRole('button',{name:/^codex/}));
+  expect(screen.getByLabelText('节点名称')).toHaveProperty('value',first.name);
+  fireEvent.click(directory().getByRole('button',{name:/^claude/}));
+  expect(screen.queryByLabelText('节点名称')).toBeNull();
+  fireEvent.click(screen.getByText('配置调度权限'));
+  expect(screen.getByLabelText('节点名称')).toHaveProperty('value',second.name);
+  expect(screen.getAllByRole('button',{name:'删除节点'})).toHaveLength(1);
+  expect(error.mock.calls.some(args=>args.join(' ').includes('same key'))).toBe(false);
+});

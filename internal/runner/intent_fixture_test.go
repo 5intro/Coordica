@@ -26,7 +26,7 @@ func newIntentFixtureWithRemote(t *testing.T, bare bool) *intentFixture {
 	return newIntentFixtureWithPolicy(t, bare, false)
 }
 
-func newIntentFixtureWithPolicy(t *testing.T, bare, progressManaged bool) *intentFixture {
+func newIntentFixtureWithPolicy(t *testing.T, bare, progressManaged bool, deliveryVersions ...int) *intentFixture {
 	t.Helper()
 	dir := t.TempDir()
 	source, bundle, base := intentRepository(t, dir, bare)
@@ -50,7 +50,7 @@ func newIntentFixtureWithPolicy(t *testing.T, bare, progressManaged bool) *inten
 			t.Fatal(err)
 		}
 	}
-	connectIntentRunner(t, f, dir, "Runner")
+	connectIntentRunner(t, f, dir, "Runner", deliveryVersions...)
 	return f
 }
 
@@ -169,7 +169,7 @@ func admitIntentTask(t *testing.T, f *intentFixture, requirement domain.Requirem
 	}
 }
 
-func connectIntentRunner(t *testing.T, f *intentFixture, dir, name string) {
+func connectIntentRunner(t *testing.T, f *intentFixture, dir, name string, deliveryVersions ...int) {
 	t.Helper()
 	ctx := context.Background()
 	raw, err := f.s.CreatePairing(ctx, f.owner, "pair-"+name, name)
@@ -182,7 +182,11 @@ func connectIntentRunner(t *testing.T, f *intentFixture, dir, name string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err = f.s.Claim(ctx, f.node, "claim", domain.ClaimRequest{ProgressVersion: domain.ProgressVersion,
+	version := 0
+	if len(deliveryVersions) > 0 {
+		version = deliveryVersions[0]
+	}
+	raw, err = f.s.Claim(ctx, f.node, "claim", domain.ClaimRequest{ProgressVersion: domain.ProgressVersion, DeliveryOutcomeVersion: version,
 		AssignmentContextVersion: domain.AssignmentContextVersion,
 		Capabilities:             []domain.Capability{{Tool: "codex", Available: true, Structured: true, Review: true, Cancel: true}},
 	}, f.base.String())

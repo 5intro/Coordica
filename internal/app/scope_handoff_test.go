@@ -46,8 +46,8 @@ func TestScopeBudgetChangeRequiresFreshOwnerDecision(t *testing.T) {
 	f, task, proposal := scopeHandoffFixture(t)
 	for _, action := range []string{"deny", "approve"} {
 		raw, err := f.s.TaskBudget(ctx, f.owner, "budget before "+action, task.ID, domain.BudgetRequest{
-			ExpectedVersion: task.Version, BudgetSeconds: task.BudgetSeconds + 1000,
-			MaxRetries: task.MaxRetries + 1, MaxRepairs: task.MaxRepairs, Reason: "Allow another attempt",
+			ExpectedVersion: task.Version, BudgetSeconds: new(task.BudgetSeconds + 1000),
+			MaxRetries: new(task.MaxRetries + 1), MaxRepairs: &task.MaxRepairs, Reason: "Allow another attempt",
 		})
 		task = decodeTest[domain.Task](t, raw, err)
 		req := domain.ScopeResolutionRequest{ExpectedVersion: proposal.Version, ExpectedTaskVersion: task.Version, Action: action, Reason: "Owner reviewed"}

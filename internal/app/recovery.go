@@ -17,6 +17,18 @@ func (s *Service) recoverStopped(tx *store.Tx, p domain.Project, t *domain.Task,
 	if t.CurrentRunID != r.ID || t.Generation != r.Generation || !r.Quiescent || (r.State != "stopped" && r.State != "lost") {
 		return false, nil
 	}
+	if deliveryHolding(*t) {
+		t.CurrentRunID = ""
+		if t.DeliveryOutcome.ContinuationState == "claimed" {
+			t.DeliveryOutcome.ContinuationState = "waiting_stop_evidence"
+			t.DeliveryOutcome.Holding = true
+			t.DeliveryOutcome.ResumeAuthorized = false
+			// Keep prior Head as historical provenance, but explicitly block its reuse.
+			t.DeliveryOutcome.Reason = "续作停止但未交回新材料；保留上一快照，先核对原执行以免丢失新改动"
+			t.HoldReason = "delivery_verification"
+		}
+		return true, nil
+	}
 	if domain.TaskFinished(*t) || t.ApprovedVersion == 0 || (t.HoldReason != "" && t.HoldReason != "offline") {
 		t.CurrentRunID = ""
 		return true, nil
@@ -232,15 +244,44 @@ func (s *Service) TaskBudget(ctx context.Context, a Actor, key, id string, req d
 		if e := requireQuiescence(tx, t.ID); e != nil {
 			return nil, e
 		}
-		if t.State == "cancelled" || t.State == "integrated" || t.CurrentRunID != "" || req.BudgetSeconds < t.UsedSeconds+t.ReservedSeconds || req.BudgetSeconds <= 0 || req.BudgetSeconds > domain.MaxTaskBudgetSeconds || req.MaxRepairs < t.Repairs || req.MaxRetries < t.Retries || req.MaxRepairs > 100 || req.MaxRetries > 100 || strings.TrimSpace(req.Reason) == "" {
-			return nil, domain.Fail("invalid_input", "停止执行后才能批准新的有限预算，已使用额度不得减少")
+		if t.State == "cancelled" || t.State == "integrated" || t.CurrentRunID != "" || t.ReservedSeconds != 0 {
+			return nil, domain.Fail("conflict", "仅允许在执行停止并完成结算后调整预算")
 		}
-		if t.CodexPilotNodeID != "" && (req.MaxRepairs != 0 || req.MaxRetries != 0) {
+		if strings.TrimSpace(req.Reason) == "" || (req.BudgetSeconds == nil && req.MaxRepairs == nil && req.MaxRetries == nil) {
+			return nil, domain.Fail("invalid_input", "请明确指定需要调整的预算字段和理由")
+		}
+		beforeBudget, beforeRepairs, beforeRetries := t.BudgetSeconds, t.MaxRepairs, t.MaxRetries
+		if req.ClearTimeLimit && (req.BudgetSeconds == nil || *req.BudgetSeconds != 0 || beforeBudget <= 0) {
+			return nil, domain.Fail("invalid_input", "解除既有累计时限需要明确提供零时限")
+		}
+		if req.BudgetSeconds != nil {
+			next := *req.BudgetSeconds
+			if next < 0 || next > domain.MaxTaskBudgetSeconds ||
+				(next > 0 && next < t.UsedSeconds+t.ReservedSeconds) {
+				return nil, domain.Fail("invalid_input", "新累计时限必须覆盖已使用额度，且不得超出允许范围")
+			}
+			if next == 0 && beforeBudget > 0 && !req.ClearTimeLimit {
+				return nil, domain.Fail("invalid_input", "解除既有正数累计时限需要 Owner 明确确认")
+			}
+			// Zero means no cumulative time limit, even with positive usage. Keeping
+			// an existing zero allowance cannot add authority.
+			t.BudgetSeconds = next
+		}
+		if req.MaxRepairs != nil {
+			if *req.MaxRepairs < 0 || *req.MaxRepairs < t.Repairs || *req.MaxRepairs > 100 {
+				return nil, domain.Fail("invalid_input", "修复上限不得低于已使用次数，且不能超过 100")
+			}
+			t.MaxRepairs = *req.MaxRepairs
+		}
+		if req.MaxRetries != nil {
+			if *req.MaxRetries < 0 || *req.MaxRetries < t.Retries || *req.MaxRetries > 100 {
+				return nil, domain.Fail("invalid_input", "重试上限不得低于已使用次数，且不能超过 100")
+			}
+			t.MaxRetries = *req.MaxRetries
+		}
+		if t.CodexPilotNodeID != "" && (t.MaxRepairs != 0 || t.MaxRetries != 0) {
 			return nil, domain.Fail("invalid_input", "Codex 内测任务仅允许一次实现领取")
 		}
-		t.BudgetSeconds = req.BudgetSeconds
-		t.MaxRepairs = req.MaxRepairs
-		t.MaxRetries = req.MaxRetries
 		if e := advanceScopeBudgetVersion(tx, t); e != nil {
 			return nil, e
 		}
@@ -248,7 +289,8 @@ func (s *Service) TaskBudget(ctx context.Context, a Actor, key, id string, req d
 		if e := tx.Put("task", id, t); e != nil {
 			return nil, e
 		}
-		return t, s.audit(tx, a, "task.budget", id, req.Reason)
+		return t, s.audit(tx, a, "task.budget", id, fmt.Sprintf("累计时限 %ds -> %ds; 修复上限 %d -> %d; 重试上限 %d -> %d; 已用 %ds / 修复 %d / 重试 %d 保留; %s",
+			beforeBudget, t.BudgetSeconds, beforeRepairs, t.MaxRepairs, beforeRetries, t.MaxRetries, t.UsedSeconds, t.Repairs, t.Retries, req.Reason))
 	})
 }
 

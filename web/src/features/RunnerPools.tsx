@@ -1,3 +1,4 @@
+import { artifactTypeLabel, DeliveryFacts, deliveryStatus } from './DeliveryOutcome';
 import type { NodeSnapshot, Task } from '../api.generated';
 import { NetworkSettings, RepositoryNetworkStatus } from './NetworkSettings';
 import { runnerAllows } from '../api/workspaceAccess';
@@ -23,11 +24,14 @@ function TaskInfo({ task, snapshot, stale, navigate }: Props & { task: Task }) {
   const test = snapshot.workbench?.tests?.filter(item => item.task_id === task.id).at(-1);
   const assigned = snapshot.assigned_task_ids?.includes(task.id);
   const historical = snapshot.historical_task_ids?.includes(task.id);
+  const outcome=deliveryStatus(task);
   return <>
     <small>{historical ? '仅保留本机历史执行' : assigned ? '本机主责' : '本机执行记录关联'} · {task.tool} · {runnerTaskStatus(task, snapshot, stale)}</small>
+    {!historical && <p>交付类型：{artifactTypeLabel(task)}</p>}
     <WorkspaceRecordFacts title={task.title} body={historical ? '此任务已离开本机当前授权范围。保留原执行回执，不显示后续任务内容。' : task.description}>
       {!historical && <WorkspaceRecordFacts bodyTitle="验收条件" body={task.acceptance || '未记录'} />}
     </WorkspaceRecordFacts>
+    {!historical && outcome && outcome.original_node_id===snapshot.node.id && <DeliveryFacts task={task} state={outcome} run={runs.find(r=>r.id===outcome.source_run_id && r.node_id===snapshot.node.id)} host={snapshot.node.name} stale={stale}/>}
     <div className="actions">
       {!stale && snapshot.workbench && runnerAllows(snapshot, 'submit_requirement') && <button className="primary" onClick={() => navigate('leader', task.id)}>关联此任务提需求</button>}
       {runs.length > 0 && <button className="secondary" onClick={() => navigate('history', task.id)}>查看本任务执行记录 · {runs.length}</button>}

@@ -124,14 +124,25 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Actor, error)
 	err := s.DB.View(ctx, func(tx *store.Tx) error {
 		var c domain.Credential
 		if err := tx.Get("credential", Hash(token), &c); err != nil {
-			return domain.Fail("unauthorized", "访问令牌无效")
+			if errors.Is(err, domain.ErrNotFound) {
+				return domain.Fail("unauthorized", "访问令牌无效")
+			}
+			// A failed/cancelled database read is not evidence of revoked
+			// authority. Fail closed, but leave the existing identity intact.
+			return err
 		}
 		if c.Revoked {
 			return domain.Fail("unauthorized", "credential revoked")
 		}
 		if c.Role == "node" || c.Role == "chat" && c.ChatScope == domain.ChatScopeNode {
 			var n domain.Node
-			if err := tx.Get("node", c.NodeID, &n); err != nil || n.Revoked {
+			if err := tx.Get("node", c.NodeID, &n); err != nil {
+				if errors.Is(err, domain.ErrNotFound) {
+					return domain.Fail("unauthorized", "节点已撤销")
+				}
+				return err
+			}
+			if n.Revoked {
 				return domain.Fail("unauthorized", "节点已撤销")
 			}
 		}
@@ -150,7 +161,7 @@ func (s *Service) Export(ctx context.Context, a Actor) (domain.Snapshot, error) 
 	return s.snapshot(ctx, a, -1)
 }
 func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain.Snapshot, error) {
-	v := domain.Snapshot{APIVersion: domain.APIVersion, NodeTestsSupported: true, TaskLifecycleRouting: true, ScopePreviewSupported: true, CheckParameterRevisionSupported: true, WorkShareRouting: true, NodeDeliverySupported: true, NodeCenterMergeSupported: true, CodexPilotRouting: s.CodexPilotRouting}
+	v := domain.Snapshot{APIVersion: domain.APIVersion, DeliveryOutcomeSupported: true, NodeTestsSupported: true, TaskLifecycleRouting: true, ScopePreviewSupported: true, CheckParameterRevisionSupported: true, WorkShareRouting: true, NodeDeliverySupported: true, PublicationTransitionSupported: true, NodeCenterMergeSupported: true, CodexPilotRouting: s.CodexPilotRouting}
 	if err := owner(a); err != nil {
 		return v, err
 	}
@@ -187,6 +198,11 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 				return err
 			}
 			t := &v.Tasks[i]
+			if v.Project != nil {
+				if err = deliveryOutcomePresentation(tx, *v.Project, t, s.Now()); err != nil {
+					return err
+				}
+			}
 			if v.RepositoryNetworkIssue != nil && t.State == "ready" && t.HoldReason == "" && t.DispatchWaitReason == "" {
 				t.DispatchWaitReason = "repository_unavailable"
 			}
@@ -220,6 +236,9 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 			v.InitializationSourceVerified = &verified
 		}
 		if err = phaseBSnapshot(tx, &v); err != nil {
+			return err
+		}
+		if err = projectRepairDecisions(tx, &v, s.Now()); err != nil {
 			return err
 		}
 		if v.Project != nil {
@@ -376,7 +395,7 @@ func (s *Service) CreateTask(ctx context.Context, a Actor, key string, t domain.
 		if t.MergeNodeID != "" && t.MergeNodeID != "center" {
 			t.DevelopmentNodeID = t.MergeNodeID
 		}
-		clean := domain.Task{DevelopmentNodeID: t.DevelopmentNodeID, ReviewNodeID: t.ReviewNodeID, MergeNodeID: t.MergeNodeID, WorkShareID: t.WorkShareID, ParentTaskID: t.ParentTaskID, CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
+		clean := domain.Task{ArtifactType: t.ArtifactType, DevelopmentNodeID: t.DevelopmentNodeID, ReviewNodeID: t.ReviewNodeID, MergeNodeID: t.MergeNodeID, WorkShareID: t.WorkShareID, ParentTaskID: t.ParentTaskID, CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
 		var bindingErr error
 		clean.RequirementRevisions, bindingErr = requirementBindings(tx, clean.RequirementIDs)
 		if bindingErr != nil {
@@ -405,12 +424,29 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 		if err := version(t.Version, req.ExpectedVersion); err != nil {
 			return nil, err
 		}
+		var repair *domain.RepairDecision
+		if req.RepairCandidate != nil {
+			if action != "resume" {
+				return nil, domain.Fail("invalid_input", "固定返修候选证明仅适用于显式恢复")
+			}
+			var err error
+			repair, err = validateRepairResumeFence(tx, t, req.RepairCandidate, s.Now())
+			if err != nil {
+				return nil, err
+			}
+		}
 		switch action {
 		case "retry-checks":
+			if deliveryHolding(t) {
+				return nil, domain.Fail("conflict", "原交付快照待核对，不能重新验证旧候选")
+			}
 			if err := s.retryCandidateChecks(tx, a, &t); err != nil {
 				return nil, err
 			}
 		case "retry-integration":
+			if deliveryHolding(t) {
+				return nil, domain.Fail("conflict", "原交付快照待核对，不能重新准备旧候选")
+			}
 			if err := s.retryCandidatePreparation(tx, a, &t); err != nil {
 				return nil, err
 			}
@@ -427,6 +463,14 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			t.State = "ready"
 			t.ApprovedVersion = t.Version + 1
 		case "pause":
+			if deliveryHolding(t) {
+				if !t.DeliveryOutcome.ResumeAuthorized && t.DeliveryOutcome.ContinuationState != "claimed" {
+					return nil, domain.Fail("conflict", "原交付已保留技术阻断，不能改为普通暂停")
+				}
+				if t.DeliveryOutcome.ResumeAuthorized {
+					revokeUnusedDeliveryResume(&t)
+				}
+			}
 			if domain.TaskFinished(t) {
 				return nil, domain.Fail("conflict", "任务已结束")
 			}
@@ -440,6 +484,9 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 				return nil, err
 			}
 		case "resume":
+			if deliveryHolding(t) {
+				return nil, domain.Fail("conflict", "原交付需从固定快照显式接续")
+			}
 			if t.HoldReason == "check_configuration" {
 				return nil, domain.Fail("conflict", "请先修正检查参数并显式重新验证原候选")
 			}
@@ -498,11 +545,25 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 					}
 				}
 				if c.State == "rejected" {
-					if evidenceOnlyReview(c.Review) {
-						return nil, domain.Fail("conflict", "纯审查证据缺失：请补取原候选证据并复审，不重新派发代码修复")
+					if reviewNeedsEvidenceOnly(c.Review) {
+						return nil, domain.Fail("conflict", "审查证据缺失或没有具体修改项：请核对原候选证据并复审，不重新派发代码修复")
 					}
 					if t.Repairs >= t.MaxRepairs {
 						return nil, domain.Fail("budget", "需要先批准增加修复次数")
+					}
+					if repair == nil && c.Review != nil && taskDirected(t) {
+						p, err := getProject(tx)
+						if err != nil {
+							return nil, err
+						}
+						if err = requireDirectedReviewRepairSource(tx, t, p, c); err != nil {
+							return nil, err
+						}
+						bound, err := developmentNode(tx, t)
+						if err != nil {
+							return nil, err
+						}
+						repair = &domain.RepairDecision{CandidateID: c.ID, CandidateCommit: c.Commit, TargetNodeID: bound, RepairsUsed: t.Repairs}
 					}
 					queueRepair(&t, &c, true)
 				} else if c.State == "reconciling" {
@@ -537,6 +598,14 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			}
 		default:
 			return nil, domain.Fail("invalid_input", "未知任务操作")
+		}
+		if repair != nil {
+			if t.Repairs != repair.RepairsUsed+1 || t.CurrentCandidateID != "" || t.State != "ready" || t.HoldReason != "" {
+				return nil, domain.Fail("conflict", "固定候选返修没有按原有额度恢复")
+			}
+			if err := s.retireRepairDecisions(tx, a, t, repair); err != nil {
+				return nil, err
+			}
 		}
 		t.Version++
 		if err := tx.Put("task", id, t); err != nil {
@@ -605,6 +674,19 @@ func (s *Service) ProjectAction(ctx context.Context, a Actor, key, action string
 		switch action {
 		case "pause":
 			p.Paused = true
+			tasks, err := store.List[domain.Task](tx, "task")
+			if err != nil {
+				return nil, err
+			}
+			for _, task := range tasks {
+				if task.DeliveryOutcome != nil && task.DeliveryOutcome.ResumeAuthorized {
+					revokeUnusedDeliveryResume(&task)
+					task.Version++
+					if err = tx.Put("task", task.ID, task); err != nil {
+						return nil, err
+					}
+				}
+			}
 			if e := stopPlanning(tx); e != nil {
 				return nil, e
 			}
@@ -644,6 +726,9 @@ func (s *Service) Scope(ctx context.Context, a Actor, key, id string, req domain
 		}
 		if e := version(t.Version, req.ExpectedVersion); e != nil {
 			return nil, e
+		}
+		if deliveryHolding(t) {
+			return nil, domain.Fail("conflict", "原交付快照待核对；不能绕过原机续作重新设置范围")
 		}
 		if t.State == "cancelled" || t.State == "integrated" || t.CurrentRunID != "" {
 			return nil, domain.Fail("conflict", "请先停止当前执行再修改授权")

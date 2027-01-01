@@ -130,6 +130,13 @@ func Supervise(ctx context.Context, c SupervisorConfig) error {
 	if err = child.awaitReady(ctx); err != nil {
 		return err
 	}
+	return superviseManagedLoop(ctx, c, pendingPath, launch, child, current)
+}
+
+// The installation lease is held by the caller for this entire loop. Offline
+// maintenance can enter it after its already-verified successor is ready.
+func superviseManagedLoop(ctx context.Context, c SupervisorConfig, pendingPath string, launch func(Build) (*managedProcess, error), child *managedProcess, current Build) error {
+	var err error
 	for {
 		select {
 		case <-ctx.Done():
@@ -283,6 +290,13 @@ func launchManaged(c SupervisorConfig, root string, expected Build) (*managedPro
 	if err = writeControl(dir, supervisorDiagnosticFile, supervisorDiagnostic{Nonce: nonce, Build: CurrentBuild(), Trust: launchTrust(c.Key)}); err != nil {
 		return nil, err
 	}
+	// Separate capability receipt; old children and signed manifest formats
+	// are unchanged. Only this verified parent advertises the stopped-data
+	// backup/rollback protocol it actually implements.
+	if err = writeControl(dir, preservationCapabilityFile, preservationSupervisor{Nonce: nonce, Protocol: preservationProtocol, StoppedBackupAndRollback: true}); err != nil {
+		return nil, err
+	}
+
 	cmd := exec.Command(c.Target, c.Args...)
 	cmd.Stdout, cmd.Stderr = c.Stdout, c.Stderr
 	cmd.Env = managedEnvironment(os.Environ(), dir, nonce, c.Key)

@@ -210,10 +210,18 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case len(parts) == 2 && parts[0] == "failure-assessments":
 			result, err = (app.FailureRecoveries{Service: s.Service}).Read(ctx, a, parts[1])
+		case len(parts) == 3 && parts[0] == "tasks" && parts[1] != "" && parts[2] == "publication-preview":
+			result, err = s.Service.PreviewTaskPublication(ctx, a, parts[1], s.hasPublicationAdapter())
+		case len(parts) == 3 && parts[0] == "candidates" && parts[1] != "" && parts[2] == "publication-preview":
+			result, err = s.Service.PreviewCandidatePublication(ctx, a, parts[1], s.hasPublicationAdapter())
 		case path == "leader/configuration":
 			result, err = (app.LeaderConfigurations{Service: s.Service}).Read(ctx, a)
 		case path == "planning/budget":
 			result, err = app.ReadGoalBudget(ctx, s.Service, a)
+		case path == "continuous-planning":
+			result, err = s.Service.ContinuousPlanningAuthorizations(ctx, a)
+		case len(parts) == 3 && parts[0] == "continuous-planning" && parts[1] != "" && parts[2] == "history":
+			result, err = s.Service.ContinuousPlanningAuthorizationHistory(ctx, a, parts[1])
 		case path == "tests/executions":
 			result, err = s.Service.TestExecutions(ctx, a)
 		case path == "tests/readiness":
@@ -503,6 +511,34 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.UpdateProjectPolicy(ctx, a, key, in)
 		}
+	case path == "project/publication/preview":
+		var in domain.PublicationTransitionRequest
+		if err = decodePublicationTransition(r, &in, "expected_version", "policy"); err == nil {
+			result, err = s.Service.PreviewPublicationTransition(ctx, a, in, s.hasPublicationAdapter())
+		}
+	case path == "project/publication/confirm":
+		var in domain.PublicationTransitionConfirmation
+		if err = decodePublicationTransition(r, &in, "expected_version", "policy", "preview_digest", "reason"); err == nil {
+			result, err = s.Service.ConfirmPublicationTransition(ctx, a, key, in, s.hasPublicationAdapter())
+		}
+	case len(parts) == 4 && parts[0] == "candidates" && parts[1] != "" && parts[2] == "delivery-migration" && parts[3] == "preview":
+		var in domain.CandidateDeliveryMigrationPreviewRequest
+		if err = decodePublicationTransition(r, &in, "policy"); err == nil {
+			if s.Integration == nil {
+				err = domain.Fail("publication_unavailable", "当前 Center 无可用集成程序")
+			} else {
+				result, err = s.Integration.PreviewCandidateDeliveryMigration(ctx, a, parts[1], in)
+			}
+		}
+	case len(parts) == 3 && parts[0] == "candidates" && parts[1] != "" && parts[2] == "delivery-migration":
+		var in domain.CandidateDeliveryMigrationRequest
+		if err = decodePublicationTransition(r, &in, "expected_digest", "policy", "reason", "action"); err == nil {
+			if s.Integration == nil {
+				err = domain.Fail("publication_unavailable", "当前 Center 无可用集成程序")
+			} else {
+				result, err = s.Integration.MigrateCandidateDelivery(ctx, a, key, parts[1], in)
+			}
+		}
 	case path == "project/publication":
 		var in domain.PublicationRequest
 		if err = decode(r, &in); err == nil {
@@ -527,6 +563,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.Requirement
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.CreateRequirement(ctx, a, key, in)
+		}
+	case len(parts) == 2 && parts[0] == "continuous-planning" && parts[1] != "":
+		var in domain.ContinuousPlanningAuthorizationRequest
+		if err = decodeContinuousPlanning(r, &in); err == nil {
+			result, err = s.Service.SetContinuousPlanningAuthorization(ctx, a, key, parts[1], in)
 		}
 	case path == "work-shares":
 		var in domain.WorkShareCreateRequest
@@ -697,6 +738,15 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.RecordDSHResumeResult(ctx, a, key, parts[1], in)
 		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[1] != "" && parts[2] == "delivery-resume":
+		var in domain.DeliveryResumeRequest
+		if err = decode(r, &in); err == nil {
+			if s.Integration == nil {
+				err = domain.Fail("conflict", "Center 集成程序尚不可用")
+			} else {
+				result, err = s.Integration.ResumeDelivery(ctx, a, key, parts[1], in)
+			}
+		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "retry-review-evidence":
 		var in domain.ReviewInputRetryRequest
 		if err = decode(r, &in); err == nil {
@@ -719,7 +769,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "budget":
 		var in domain.BudgetRequest
-		if err = decode(r, &in); err == nil {
+		if err = decodeTaskBudget(r, &in); err == nil {
 			result, err = s.Service.TaskBudget(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "scope":
@@ -753,6 +803,12 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.ClaimRequest
 		if err = decode(r, &in); err == nil {
 			err = s.Service.ReportNodePresence(ctx, a, in)
+			if err == nil {
+				// Existing Runner clients ignore this response. New clients
+				// opt in to the typed outcome only after the authenticated
+				// Center explicitly advertises its accepted contract version.
+				result = map[string]int{"delivery_outcome_version": domain.DeliveryOutcomeContractVersion}
+			}
 		}
 	case path == "runner/node-delivery/next":
 		result, err = s.Service.NextNodeDelivery(ctx, a)
@@ -851,6 +907,18 @@ func decode(r *http.Request, out any) error {
 		required = []string{"expected_version", "digest"}
 	case *domain.ProjectPolicyRequest:
 		required = []string{"expected_version", "checks", "protected_paths"}
+	case *domain.DeliveryResumeRequest:
+		required = []string{"expected_version", "source_run_id", "expected_head", "reason"}
+		var fields map[string]json.RawMessage
+		if jsoninput.Decode(body, &fields, 64<<10) != nil || len(fields) != len(required) {
+			return domain.Fail("invalid_input", "接续请求字段须精确匹配")
+		}
+		for _, name := range required {
+			if _, ok := fields[name]; !ok {
+				return domain.Fail("invalid_input", "接续请求字段须精确匹配")
+			}
+		}
+
 	}
 	if required != nil {
 		if e := jsoninput.Required(body, required...); e != nil {

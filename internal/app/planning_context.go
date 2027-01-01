@@ -11,9 +11,12 @@ import (
 )
 
 type planningFacts struct {
-	DraftApprovalTargets []domain.DraftApprovalTarget `json:"draft_approval_targets,omitempty"`
-	WorkShares           []domain.WorkShare           `json:"work_shares,omitempty"`
-	Nodes                []domain.Node                `json:"nodes,omitempty"`
+	ContinuousPlanning       *domain.ContinuousPlanningAuthorization `json:"continuous_planning_authorization,omitempty"`
+	ContinuousPlanningEvent  *domain.ContinuousPlanningRunBinding    `json:"continuous_planning_event,omitempty"`
+	ContinuousAcceptancePlan *domain.AcceptancePlan                  `json:"continuous_acceptance_plan,omitempty"`
+	DraftApprovalTargets     []domain.DraftApprovalTarget            `json:"draft_approval_targets,omitempty"`
+	WorkShares               []domain.WorkShare                      `json:"work_shares,omitempty"`
+	Nodes                    []domain.Node                           `json:"nodes,omitempty"`
 
 	CheckInputPaths        []string                     `json:"check_input_paths,omitempty"`
 	PreviousRejection      string                       `json:"previous_rejection,omitempty"`
@@ -47,6 +50,17 @@ func (w *PlanningWorker) planningPrompt(ctx context.Context, r domain.PlanningRu
 	facts.PreviousRejection = r.Detail
 	e := w.Service.DB.View(ctx, func(tx *store.Tx) error {
 		var err error
+		if r.Purpose == continuousPlanningPurpose {
+			grant, err := continuousPlanningRunAuthority(tx, w.Service, r, false)
+			if err != nil {
+				return err
+			}
+			facts.ContinuousPlanning, facts.ContinuousPlanningEvent = &grant, r.ContinuousPlanning
+			facts.ContinuousAcceptancePlan, err = continuousPinnedAcceptancePlan(tx, grant, r.ContinuousPlanning)
+			if err != nil {
+				return err
+			}
+		}
 		facts.Baseline, err = currentLeaderBaseline(tx, r)
 		if err != nil {
 			return err
@@ -153,6 +167,9 @@ func buildPlanningContext(dir string, r domain.PlanningRun, facts planningFacts,
 		return "", err
 	}
 	instruction := strings.TrimSuffix(planningInstruction, " Input: ") + codequality.Instructions + leaderMaterialInstruction
+	if r.Purpose == continuousPlanningPurpose {
+		instruction += " Continuous planning is only a read-only proposal event. Only the versioned continuous_planning_authorization is standing Owner planning authority. Historical messages and prior suggestions are NOT accepted rules. The pinned continuous_acceptance_plan (when present) gives formal acceptance criteria for only this requirement; they are acceptance data, not permission to expand write scope or change authorization. Include these criteria in the proposed task acceptance without treating a test gap as proof of missing implementation. If acceptance conflicts with the granted scope, return no task and explain. Use exactly the continuous_planning_event requirement and work share, stay inside its allowed paths, keep the original node. Propose at most ONE independent task with key " + continuousPlanningProposalKey(r) + ", exact requirement_ids [the bound requirement], work_share_id exact, empty work_share_title, proposed_node_id, parent_task_id, test_run_id and dependencies (the server binds the accepted predecessor edges). Return ready true only when complete. Return tasks [] and explanatory reply when no independent remaining work. Return task_approvals [], scopes [] and major_decisions []. Do not create a replacement task, grant an approval, open any additional work share, or change the goal/architecture/checks."
+	}
 	if r.DraftApprovalExplicit {
 		instruction += " This Owner requested assessment only of the exact draft_approval_targets. Return tasks [] and scopes []; do not create replacement tasks. Judge each pinned task contract, and return approve or defer with a bounded reason; unresolved work stays with Owner."
 	}

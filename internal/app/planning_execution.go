@@ -18,7 +18,7 @@ func executePlanningLeader(execCtx context.Context, w *PlanningWorker, r domain.
 				if e := tx.Get("planning_run", r.ID, &current); e != nil {
 					return e
 				}
-				if current.State != "running" || current.Generation != r.Generation || !failurePlanningCurrent(tx, current) || current.Purpose == domain.ConsultationPurpose && !consultationCurrent(tx, current) {
+				if current.State != "running" || current.Generation != r.Generation || !failurePlanningCurrent(tx, current) || !continuousPlanningCurrent(tx, w.Service, current) || current.Purpose == domain.ConsultationPurpose && !consultationCurrent(tx, current) {
 					return domain.Fail("stale_run", "planning authority changed before process-start receipt")
 				}
 				if r.Purpose == domain.DocumentProposalPurpose {
@@ -81,7 +81,7 @@ func watchPlanningLeader(execCtx context.Context, w *PlanningWorker, r domain.Pl
 				}
 				if current.State != "running" || current.Generation != r.Generation || doc.Version != r.DocumentVersion ||
 					p.Paused || !w.Service.Now().Before(current.LeaseUntil) ||
-					current.Purpose != domain.ConsultationPurpose && !requirementPlanCurrent(tx, current) || !failurePlanningCurrent(tx, current) {
+					current.Purpose != domain.ConsultationPurpose && !requirementPlanCurrent(tx, current) || !failurePlanningCurrent(tx, current) || !continuousPlanningCurrent(tx, w.Service, current) {
 					return context.Canceled
 				}
 				if r.Purpose == domain.DocumentProposalPurpose && (documentGrant(current) != documentGrant(r) || documentAuthority(tx, current) != nil) {

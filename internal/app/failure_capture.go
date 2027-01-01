@@ -12,7 +12,7 @@ import (
 // captureTaskFailure runs in the source transition's transaction. It records
 // stopped execution facts, not a diagnosis inferred from an error string.
 func captureTaskFailure(tx *store.Tx, s *Service, task domain.Task, detail string) error {
-	if task.GoalVersion == 0 || domain.TaskFinished(task) || task.CurrentRunID != "" ||
+	if deliveryHolding(task) || task.GoalVersion == 0 || domain.TaskFinished(task) || task.CurrentRunID != "" ||
 		(task.HoldReason != "failure_assessment" && task.HoldReason != "human_decision" &&
 			task.HoldReason != "tests_failed" && task.HoldReason != "budget") {
 		return nil

@@ -95,6 +95,16 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 			if e != nil {
 				return e
 			}
+			if r.Purpose == continuousPlanningPurpose {
+				if _, err := continuousPlanningRunAuthority(tx, s, r, true); err != nil {
+					if !isContinuousDomainError(err) && !errors.Is(err, domain.ErrNotFound) {
+						return err
+					}
+					settleQueuedWithoutLaunch(&r)
+					r.State, r.Detail, r.Version = "stale", err.Error(), r.Version+1
+					return tx.Put("planning_run", r.ID, r)
+				}
+			}
 			if r.Purpose == domain.ConsultationPurpose {
 				if e = w.reserveConsultation(tx, &r, d, &p, settings); e != nil {
 					return e
@@ -106,6 +116,7 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 			}
 			if r.Purpose == domain.DocumentProposalPurpose || r.DocumentBinding != nil {
 				if err := documentAuthority(tx, r); err != nil {
+					settleQueuedWithoutLaunch(&r)
 					r.State, r.Detail, r.Version = "stale", errDocumentChanged.Error(), r.Version+1
 					return tx.Put("planning_run", r.ID, r)
 				}
@@ -116,6 +127,7 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 				(r.ScopeRequestID != "" || r.RequirementChangeID != "" || r.FailureAssessmentID != "") &&
 					(!settings.Enabled || settings.Version != r.AutomationVersion) ||
 				!requirementPlanCurrent(tx, r) || !failurePlanningCurrent(tx, r) {
+				settleQueuedWithoutLaunch(&r)
 				r.State = "stale"
 				r.Version++
 				if e = s.blockPlanningAssessment(tx, r, d, "goal, requirement or automation policy changed before assessment"); e != nil {
@@ -135,11 +147,13 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 				return err
 			}
 			if !validDraftTargets {
+				settleQueuedWithoutLaunch(&r)
 				r.State, r.Detail, r.Version = "stale", "选中的草稿或自动审批策略已更新；未启动 Leader", r.Version+1
 				return tx.Put("planning_run", r.ID, r)
 			}
 			grant := planningGrant(settings, d)
 			if grant <= 0 {
+				settleQueuedWithoutLaunch(&r)
 				r.State = "blocked"
 				r.Detail = "planning or goal budget exhausted"
 				r.Version++
@@ -231,6 +245,9 @@ func (w *PlanningWorker) Tick(ctx context.Context) error {
 	if w.Executor == nil {
 		return errors.New("planning executor required")
 	}
+	if e := w.queueContinuousPlanning(ctx); e != nil {
+		return e
+	}
 	r, d, messages, e := w.reserve(ctx)
 	if e != nil || r.ID == "" {
 		return e
@@ -246,7 +263,7 @@ func (w *PlanningWorker) Tick(ctx context.Context) error {
 		if e := tx.Get("planning_run", r.ID, &current); e != nil {
 			return e
 		}
-		if current.State != "running" || current.Generation != r.Generation || !failurePlanningCurrent(tx, current) || current.Purpose == domain.ConsultationPurpose && !consultationCurrent(tx, current) {
+		if current.State != "running" || current.Generation != r.Generation || !failurePlanningCurrent(tx, current) || !continuousPlanningCurrent(tx, w.Service, current) || current.Purpose == domain.ConsultationPurpose && !consultationCurrent(tx, current) {
 			return domain.Fail("stale_run", "planning canceled before launch")
 		}
 		current.WorkingDirectory = dir
@@ -337,6 +354,13 @@ func (w *PlanningWorker) reconcile(ctx context.Context, restart bool) error {
 		return e
 	}
 	for _, r := range runs {
+		// Recover only the exact historical continuous pre-reservation shape.
+		// All other stale/uncertain histories remain fenced.
+		if restart && legacyUnsettledContinuousRejection(r) {
+			if e := w.recoverUnstartedContinuousRejection(ctx, r); e != nil {
+				return e
+			}
+		}
 		if r.TreeStopped && r.WorkingDirectory != "" {
 			if e := w.Service.cleanupPlanningDirectory(ctx, r.ID); e != nil {
 				return e

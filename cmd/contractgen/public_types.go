@@ -4,6 +4,7 @@ import "coordica/internal/domain"
 
 func publicTypes() []any {
 	types := publicPreparationTypes()
+	types = append(types, domain.DeliveryOutcomeReport{}, domain.DeliveryOutcomeStatus{}, domain.DeliveryResumeRequest{}, domain.UpdateIssue{}, domain.UpdateReadiness{})
 	types = append(types, domain.RepositoryNetworkIssue{}, domain.FixedCandidateHandoffRequest{}, domain.FixedCandidateHandoff{}, domain.FixedHandoffPreview{}, domain.FixedHandoffReconfirmRequest{})
 	types = append(types, domain.DocumentGenerationRequest{}, domain.DocumentBinding{})
 	types = append(types, domain.DocumentProposalDecision{}, domain.DocumentProposal{}, domain.DocumentProposals{}, domain.DocumentProposalDecisionRequest{})
@@ -16,6 +17,9 @@ func publicTypes() []any {
 	types = append(types, publicRuntimeTypes()...)
 	types = append(types, domain.PublicationPolicy{},
 		domain.PublicationRequest{},
+		domain.IntegrationHold{},
+		domain.PublicationTransitionRequest{}, domain.PublicationTransitionConfirmation{}, domain.PublicationTransitionPreview{}, domain.PublicationApprovalPreview{}, domain.PublicationTransitionBlocker{}, domain.PublicationTaskImpact{}, domain.PublicationCandidateImpact{}, domain.PublicationNodeImpact{},
+		domain.CandidateDeliveryMigrationPreviewRequest{}, domain.CandidateDeliveryMigrationRequest{}, domain.CandidateDeliveryMigrationPreview{}, domain.CandidateDeliveryMigrationReceipt{},
 		domain.RemoteCheck{},
 		domain.RemoteReview{},
 		domain.PullRequestStatus{})
@@ -169,6 +173,15 @@ func publicRuntimeTypes() []any {
 		domain.Task{},
 		domain.TaskRoutingRequest{},
 		domain.WorkShare{},
+		domain.ContinuousPlanningAuthorization{},
+		domain.ContinuousPlanningAuthorizationRequest{},
+		domain.ContinuousPlanningAuthorizationStatus{},
+		domain.ContinuousPlanningStatus{},
+		domain.ContinuousPlanningRunBinding{},
+		domain.ContinuousPlanningAcceptancePin{},
+		domain.RepairDecision{},
+		domain.RepairOption{},
+		domain.RepairCandidateFence{},
 		domain.WorkShareHandoff{},
 		domain.WorkShareCreateRequest{},
 		domain.WorkShareBindRequest{},

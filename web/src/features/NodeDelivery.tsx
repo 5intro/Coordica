@@ -24,13 +24,15 @@ function expectedRepo(project: Project) {
 export function NodeDeliveryCapabilities({ project, nodes, mode = 'node' }: { project: Project; nodes: DeliveryNode[]; mode?: DeliveryMode }) {
   const repo = expectedRepo(project);
   return <div className="settings-advanced">
-    <p>主责 Runner 必须先完成工作份额绑定，并在本机配置该项目仓库的独立 GitHub 授权。凭据文件留在 Runner，本页面不收集凭据。</p>
+    <p>外部主责 Runner 必须先完成工作份额绑定，并在本机配置该项目仓库的独立 GitHub 授权。凭据文件留在 Runner，本页面不收集凭据。</p>
     <p>中心仍独立核对固定候选、必需检查、审查及分支规则；权限不足、离线或旧节点不支持时保留等待，不回退为中心代传。</p>
     {mode === 'node_center_merge' && <p>开发主责本机自测、记录自审并创建或更新 PR；独立复核由其他合格节点承担，不得由开发者替代。最终合并仅由 Center 按现有授权与 GitHub 门禁执行。无合格复核节点则等待。</p>}
     {!repo && <p className="hold">项目仓库需为有效的 HTTPS GitHub 地址。</p>}
     {nodes.length ? <ul>{nodes.map((node) => {
       const match = Boolean(repo && node.node_delivery_repository === repo);
       const status = node.revoked ? '授权已撤销' : node.draining || node.disabled_new_work ? '暂停领取' :
+        node.local_center ? mode==='node' ? '旧节点合并模式不支持内置 Center 承担交付；切换前需核对其领取资格' : '内置 Center 使用中心发布主体，不要求外部 Runner 仓库配置；适配器和权限由中心核验' :
+        mode==='node_center_merge' && node.node_center_merge_version!==1 ? '未报告兼容的 Center 最终合并能力；等待升级核验' :
         match ? '已报告匹配仓库配置，实际权限与连通性待中心核验' :
           node.node_delivery_repository ? '报告仓库与项目不符，等待调整' : '未报告适用配置或旧版节点，等待核验';
       return <li key={node.id}>{nodeIdentity(node.id, nodes)}：{status}</li>;
@@ -55,25 +57,29 @@ const deliveryWaitLabels: Record<string, string> = {
   timeout: '交付操作超时，保留原回执', network_or_operation: '网络或操作未确认，请核对原交付记录',
 };
 
-export function NodeDeliveryEvidence({ candidate, snapshot, retryTest, busy = false }: { candidate: Candidate & { node_delivery?: NodeDeliveryReceipt | null }; snapshot: Snapshot; retryTest?: () => void; busy?: boolean }) {
+export function NodeDeliveryEvidence({ candidate, snapshot, retryTest, busy = false, effectivePublisher }: { candidate: Candidate & { node_delivery?: NodeDeliveryReceipt | null }; snapshot: Snapshot; retryTest?: () => void; busy?: boolean; effectivePublisher?: string }) {
   const receipt = candidate.node_delivery;
   // Historical node delivery stays visible after a policy change; do not infer
   // completion or capability from the current mode.
-  if (!receipt && (!snapshot.project || deliveryMode(snapshot.project) === 'center')) return null;
-  const hybrid = !!snapshot.project && deliveryMode(snapshot.project) === 'node_center_merge';
+  const actualMember = effectivePublisher==='node_pr_and_merge'||effectivePublisher==='node_pr_center_merge';
+  if (!receipt && (effectivePublisher ? !actualMember : !snapshot.project || deliveryMode(snapshot.project) === 'center')) return null;
+  const hybrid = effectivePublisher ? effectivePublisher==='node_pr_center_merge' : !!snapshot.project && deliveryMode(snapshot.project) === 'node_center_merge';
   const task = snapshot.tasks?.find(t => t.id === candidate.task_id);
+  const source = snapshot.runs?.find(run=>run.id===candidate.source_run_id&&run.task_id===candidate.task_id);
+  const localProducer=source&&snapshot.nodes?.find(node=>node.id===source.node_id)?.local_center;
+  if(!effectivePublisher&&!receipt&&localProducer&&hybrid)return <section aria-label="节点自主交付"><h3>原机交付</h3><p>原实现来自内置 Center；实际发布责任及中心适配器仍需核对，不把内置执行节点当作外部 Runner。</p></section>;
   if (!receipt) return <section aria-label="节点自主交付"><h3>节点自主交付</h3>
     <p>仍无节点交付回执。等待中心固定并授权主责节点，不自动改为中心代传。</p>
     {task?.dispatch_wait_reason && <p>当前派发等待：{task.dispatch_wait_reason === 'node_delivery_unavailable' ? '主责节点缺少匹配的自主交付配置' : '请查看任务详情'}</p>}
   </section>;
-  const historical = !receipt.head || receipt.head !== candidate.commit;
+  const historical = !receipt.head || receipt.head !== candidate.commit || Boolean(effectivePublisher&&!actualMember);
   const exactMerged = !historical && receipt.phase === 'merged' && candidate.state === 'landed'
     && candidate.pull_request?.state === 'merged' && candidate.pull_request.head === receipt.head
     && Boolean(candidate.pull_request.merge_commit) && candidate.pull_request.number === receipt.pull_request_number;
   return <section aria-label="节点自主交付" className="form-stack">
     <h3>节点自主交付</h3>
     <p>{nodeIdentity(receipt.node_id, snapshot.nodes ?? [])} · {hybrid && receipt.phase === 'review_wait' ? '等待独立复核与中心核对 GitHub 检查' : phaseLabels[receipt.phase] ?? '未知阶段，请等待中心核对'}</p>
-    {hybrid && <p>当前项目采用成员自测交付、Center 最终合并。历史交付回执以其原授权方式为准。</p>}
+    {hybrid && <p>成员自测交付、Center 最终合并。历史交付回执以其原授权方式为准；此处不授予合并权限。</p>}
     {receipt.wait_reason && <p className="hold">{deliveryWaitLabels[receipt.wait_reason] ?? '交付等待原因尚未核实'}；不会自动改派或重复合并。</p>}
     {receipt.phase === 'failed' && receipt.quiescent !== true && <p className="hold">原本机检查尚未确认停止，不允许重试。</p>}
     {!historical && candidate.state === 'reviewing' && receipt.phase === 'failed' && receipt.quiescent === true && !receipt.pull_request_number && retryTest && <button type="button" disabled={busy} onClick={retryTest}>重试主责节点自测</button>}

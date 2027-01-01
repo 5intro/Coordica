@@ -47,6 +47,11 @@ func applyCandidateReview(tx *store.Tx, s *Service, t *domain.Task, r domain.Run
 		}
 		if c.CheckPlan != nil && c.CheckPlan.PolicyVersion == p.TestPolicyVersion && domain.ChecksPassed(candidateChecks(p, *c), c.Checks) && c.CheckRunID != "" {
 			c.State = "ready_to_land"
+			if held, err := candidatePublicationHeld(tx, p, *c); err != nil {
+				return err
+			} else if held {
+				reviewOnlyCandidate(t, c)
+			}
 		}
 		return nil
 	}

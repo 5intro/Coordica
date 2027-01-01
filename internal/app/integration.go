@@ -91,6 +91,16 @@ func (w *Integrator) Tick(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
+	if len(candidates) == 0 && len(intents) == 0 {
+		return nil
+	}
+	p, err := s.Project(ctx)
+	if err != nil {
+		return err
+	}
+	if !domain.GitHubPublication(p) {
+		return w.tickDirect(ctx, candidates, intents)
+	}
 	for _, in := range intents {
 		if in.State == "dispatching" || in.State == "unknown" {
 			wait, err := w.nodeMergeWaiting(ctx, in)
@@ -134,7 +144,17 @@ func (w *Integrator) Tick(ctx context.Context) error {
 			if _, err := w.syncPullRequest(ctx, c, false); err != nil {
 				return err
 			}
+		case "review_only":
+			if e = w.observePullRequest(ctx, c); e != nil {
+				return e
+			}
+			continue
 		case "ready_to_land":
+			if held, err := w.holdReviewOnlyCandidate(ctx, c); err != nil {
+				return err
+			} else if held {
+				continue
+			}
 			p, err := s.Project(ctx)
 			if err != nil {
 				return err
@@ -175,6 +195,7 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 	var p domain.Project
 	var material domain.Artifact
 	var goalScope *gitops.Scope
+	var negotiated bool
 	e := s.DB.View(ctx, func(tx *store.Tx) error {
 		if e := tx.Get("task", c.TaskID, &t); e != nil {
 			return e
@@ -193,6 +214,12 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 		goalScope, e = currentGoalScope(tx)
 		if e != nil {
 			return e
+		}
+		var producer domain.Run
+		if err := tx.Get("run", c.SourceRunID, &producer); err == nil {
+			negotiated = producer.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion
+		} else if !errors.Is(err, domain.ErrNotFound) {
+			return err
 		}
 		return tx.Get("candidate_artifact", c.ID, &material)
 	})
@@ -222,6 +249,10 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 		var diff gitops.DiffResult
 		diff, e = w.Git.CheckScope(ctx, w.repo(), gitops.OID(c.Base), gitops.OID(c.Head), scope)
 		c.Protected = len(diff.Scope.Protected) > 0
+		if e == nil && negotiated && len(diff.Changes) == 0 {
+			w.mu.Unlock()
+			return w.holdEmptyDelivery(ctx, c)
+		}
 		if e == nil && goalScope != nil {
 			_, e = w.Git.CheckScope(ctx, w.repo(), gitops.OID(c.Base), gitops.OID(c.Head), goalScope)
 		}
@@ -285,6 +316,7 @@ func (w *Integrator) validate(ctx context.Context, c domain.Candidate) error {
 	s := w.Service
 	var r domain.Run
 	var p domain.Project
+	requiredChecks := false
 	e := s.DB.Update(ctx, func(tx *store.Tx) error {
 		var t domain.Task
 		if e := tx.Get("task", c.TaskID, &t); e != nil {
@@ -303,6 +335,12 @@ func (w *Integrator) validate(ctx context.Context, c domain.Candidate) error {
 			return domain.Fail("conflict", "候选暂不可验证")
 		}
 		c = latest
+		var producer domain.Run
+		if err := tx.Get("run", c.SourceRunID, &producer); err == nil {
+			requiredChecks = producer.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion && t.ArtifactType != "document"
+		} else if !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
 		if c.State != "prechecking" && (c.Review == nil || c.Review.Verdict != "approve" || c.Review.Candidate != c.Commit) {
 			return domain.Fail("conflict", "缺少固定候选独立评审")
 		}
@@ -387,6 +425,9 @@ func (w *Integrator) validate(ctx context.Context, c domain.Candidate) error {
 	}
 	if errors.Is(e, process.ErrTreeNotStopped) {
 		quiescent = false
+	}
+	if e == nil && requiredChecks && len(candidateChecks(p, c)) == 0 {
+		e = &checkexec.Failure{Kind: "check_configuration", Check: "delivery_evidence", Cause: errors.New("实现任务未配置有效的注册检查；保留固定候选，补充检查后重新验证")}
 	}
 	if e == nil {
 		results, quiescent, e = checkexec.Run(runCtx, work, candidateChecks(p, c), validationEnv())
@@ -481,6 +522,10 @@ func (w *Integrator) finishValidation(ctx context.Context, r domain.Run, c domai
 				cand.State = "ready_to_land"
 				if c.State == "prechecking" {
 					cand.State = "reviewing"
+				} else if held, e := candidatePublicationHeld(tx, project, cand); e != nil {
+					return e
+				} else if held {
+					reviewOnlyCandidate(&t, &cand)
 				}
 			} else {
 				if err = preserveInvalidatedDeliveryWitness(tx, cand); err != nil {
@@ -492,6 +537,11 @@ func (w *Integrator) finishValidation(ctx context.Context, r domain.Run, c domai
 			}
 			if err = tx.Put("candidate", cand.ID, cand); err != nil {
 				return err
+			}
+			if cand.State == "ready_to_land" || cand.State == "review_only" {
+				if err = refreshDeliveryVerification(tx, project, &t, cand); err != nil {
+					return err
+				}
 			}
 		} else {
 			if t.HoldReason == "" && t.State != "cancelled" && t.State != "integrated" {
@@ -541,6 +591,9 @@ func validationEnv() []string {
 	return out
 }
 func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
+	if held, err := w.holdReviewOnlyCandidate(ctx, c); err != nil || held {
+		return err
+	}
 	s := w.Service
 	p, e := s.Project(ctx)
 	if e != nil {
@@ -558,6 +611,14 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 		if !candidateAuthority(tx, task, p, c) {
 			return domain.Fail("authorization_changed", "candidate baseline or authority changed")
 		}
+		required, verified, e := deliveryEvidence(tx, task, p, c)
+		if e != nil {
+			return e
+		}
+		if required && !verified {
+			return &integrationStageError{stage: "pre_intent_gate", code: "delivery_verification", message: "业务交付证据尚未核验；未发起远端发布"}
+		}
+
 		if domain.GitHubPublication(p) {
 			return tx.Get("pull_request", task.ID, &binding)
 		}
@@ -570,8 +631,16 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 	if err := checkCandidateQuality(ctx, w, &c); err != nil {
 		return candidateQualityFailure(ctx, w, c, err)
 	}
-	actual, e := w.Git.Query(ctx, p.RepositoryURL, "refs/heads/"+p.TargetBranch)
+	var actual gitops.OID
+	if domain.GitHubPublication(p) {
+		actual, e = w.Git.Query(ctx, p.RepositoryURL, "refs/heads/"+p.TargetBranch)
+	} else {
+		actual, e = w.repositoryQuery(ctx, p, "pre_intent_query")
+	}
 	if e != nil {
+		if !domain.GitHubPublication(p) {
+			return &integrationStageError{stage: "pre_intent_query", cause: e}
+		}
 		return e
 	}
 	alreadyMerged := domain.GitHubPublication(p) && c.PullRequest != nil && c.PullRequest.State == "merged" && c.PullRequest.Head == c.Commit && c.PullRequest.MergeCommit != ""
@@ -642,7 +711,22 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 		if c.BaselineVersion != t.BaselineVersion || c.BaselineDigest != t.BaselineDigest || goalGate(tx, &t, false) != nil || current.State != "ready_to_land" || t.CurrentCandidateID != c.ID || project.Paused || t.HoldReason != "" || t.State != "awaiting_integration" || t.AuthorizationVersion != c.AuthorizationVersion || project.PolicyVersion != c.PolicyVersion || taskTimeSpent(tx, t) {
 			return domain.Fail("conflict", "放行条件已变化")
 		}
+		if held, err := candidatePublicationHeld(tx, project, current); err != nil {
+			return err
+		} else if held {
+			return nil
+		}
+		required, verified, e := deliveryEvidence(tx, t, project, current)
+		if e != nil {
+			return e
+		}
+		if required && !verified {
+			return &integrationStageError{stage: "pre_intent_gate", code: "delivery_verification", message: "业务交付证据尚未核验；未发起远端发布"}
+		}
 		if current.Protected && current.ApprovedCommit != current.Commit {
+			if !domain.GitHubPublication(project) {
+				return &integrationStageError{stage: "pre_intent_gate", code: "protected_approval", message: "受保护的固定候选尚未获得当前提交的批准；尚未发起推送。"}
+			}
 			return nil
 		}
 		if domain.GitHubPublication(project) {
@@ -671,6 +755,9 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 			return e
 		}
 		if len(blockingTests) != 0 {
+			if !domain.GitHubPublication(project) {
+				return &integrationStageError{stage: "pre_intent_gate", code: "blocking_tests", message: "当前主线或候选存在阻断合并的测试记录；尚未发起推送。"}
+			}
 			return nil
 		}
 		if current.ReviewRules != nil {
@@ -696,6 +783,13 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 		for _, ch := range current.Checks {
 			if !ch.Passed {
 				return domain.Fail("conflict", "检查未通过")
+			}
+		}
+		if !domain.GitHubPublication(project) {
+			if pending, err := migratedRemotePhasePending(tx); err != nil {
+				return err
+			} else if pending {
+				return &integrationStageError{stage: "pre_intent_gate", code: "publication_barrier", message: "迁移候选的原节点分支或 PR 写入尚未核对；暂不创建直接发布意图。"}
 			}
 		}
 		in = domain.Intent{ID: ID("op_"), CandidateID: c.ID, Expected: c.Main, Desired: c.Commit, State: "dispatching", CreatedAt: s.Now()}
@@ -772,8 +866,17 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 		}
 	} else {
 		w.mu.Lock()
-		_, e = w.Git.Publish(ctx, w.repo(), p.RepositoryURL, "refs/heads/"+p.TargetBranch, gitops.OID(in.Expected), gitops.OID(in.Desired))
+		var result gitops.PublishResult
+		result, e = w.Git.Publish(ctx, w.repo(), p.RepositoryURL, "refs/heads/"+p.TargetBranch, gitops.OID(in.Expected), gitops.OID(in.Desired))
 		w.mu.Unlock()
+		if e != nil && !result.WriteAttempted {
+			return w.directPublishNotSent(ctx, in, e, false)
+		}
+		if e != nil && result.WriteAttempted && errors.Is(e, gitops.ErrCAS) && !errors.Is(e, gitops.ErrUnknown) && !errors.Is(e, process.ErrTreeNotStopped) {
+			// Publish returns typed ErrCAS after launching push only for
+			// explicit lease rejection plus a successful remote read.
+			return w.directPublishNotSent(ctx, in, e, true)
+		}
 	}
 	if errors.Is(e, domain.ErrPublicationNotReady) {
 		return w.deferHostedMerge(ctx, in)
@@ -782,6 +885,9 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 		_ = s.DB.Update(ctx, func(tx *store.Tx) error {
 			in.State = "unknown"
 			in.Detail = errDetail(e)
+			if in.PublicationMode != "github" {
+				in.Detail = "远端写入结果未确认；保留原意图，仅核对远端事实，不直接重发。"
+			}
 			return tx.Put("intent", in.ID, in)
 		})
 	}
@@ -793,7 +899,12 @@ func (w *Integrator) reconcile(ctx context.Context, in domain.Intent) error {
 	if e != nil {
 		return e
 	}
-	actual, e := w.Git.Query(ctx, p.RepositoryURL, "refs/heads/"+p.TargetBranch)
+	var actual gitops.OID
+	if in.PublicationMode == "github" {
+		actual, e = w.Git.Query(ctx, p.RepositoryURL, "refs/heads/"+p.TargetBranch)
+	} else {
+		actual, e = w.repositoryQuery(ctx, p, "remote_write_unknown")
+	}
 	if e != nil {
 		return e
 	}
@@ -801,7 +912,13 @@ func (w *Integrator) reconcile(ctx context.Context, in domain.Intent) error {
 	if !contains && string(actual) != in.Expected {
 		// Querying a descendant is evidence of this exact C being present,
 		// not merely an equivalent tree. Fetch again to bind that evidence.
-		latest, err := w.Base(ctx)
+		var latest string
+		var err error
+		if in.PublicationMode == "github" {
+			latest, err = w.Base(ctx)
+		} else {
+			latest, err = w.repositoryBase(ctx, "remote_write_unknown", false)
+		}
 		if err != nil {
 			return err
 		}
@@ -810,6 +927,12 @@ func (w *Integrator) reconcile(ctx context.Context, in domain.Intent) error {
 		if e != nil {
 			return e
 		}
+	}
+	if in.PublicationMode != "github" && !contains {
+		// Dispatching on restart is also ambiguous: the remote may still
+		// process a prior request. An unchanged/moved ref without C alone
+		// cannot prove a negative outcome. No automatic resend.
+		return &integrationStageError{stage: "remote_write_unknown", code: "unconfirmed_remote", message: "远端尚未确认原候选提交；保留原发布意图并只读核对。"}
 	}
 	var hosted *domain.PullRequestStatus
 	if contains && in.PublicationMode == "github" && w.PullRequests != nil && domain.GitHubPublication(p) {
@@ -909,6 +1032,7 @@ func (w *Integrator) reconcile(ctx context.Context, in domain.Intent) error {
 			c.Detail = "远端未确认目标提交；需要核对后重试"
 			t.HoldReason = "human_decision"
 		}
+		c.IntegrationHold = nil
 		c.Version++
 		t.Version++
 		if e := tx.Put("intent", in.ID, in); e != nil {
@@ -984,6 +1108,15 @@ func (s *Service) ApproveCandidate(ctx context.Context, a Actor, key, id string,
 		}
 		if c.BaselineVersion != task.BaselineVersion || c.BaselineDigest != task.BaselineDigest {
 			return nil, domain.Fail("baseline_changed", "候选基线已失效")
+		}
+		project, err := getProject(tx)
+		if err != nil {
+			return nil, err
+		}
+		if held, err := candidatePublicationHeld(tx, project, c); err != nil {
+			return nil, err
+		} else if held {
+			return nil, domain.Fail("conflict", "仅审查或迁移候选需要新的独立发布授权，原批准不可用于发布")
 		}
 		if c.State != "ready_to_land" || c.Commit == "" {
 			return nil, domain.Fail("conflict", "候选尚未完成评审与检查")

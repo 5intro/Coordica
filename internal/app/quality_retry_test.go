@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"coordica/internal/domain"
 	"coordica/internal/gitops"
@@ -15,6 +16,8 @@ func TestQualityLandingIOFailurePreservesReviewedCandidateAndRetries(t *testing.
 	f := newITFixture(t)
 	f.implement(t, "src/feature.txt")
 	f.reviewAndValidate(t)
+	now := f.s.Now()
+	f.s.Now = func() time.Time { return now }
 	before := f.snapshot(t)
 	candidate := f.candidate(t)
 	f.w.Git = gitops.New(filepath.Join(t.TempDir(), "missing-git"))
@@ -22,6 +25,11 @@ func TestQualityLandingIOFailurePreservesReviewedCandidateAndRetries(t *testing.
 		t.Fatal("unavailable Git scan allowed landing")
 	}
 	after := f.snapshot(t)
+	hold := after.Candidates[0].IntegrationHold
+	if hold == nil || hold.Stage != "pre_intent_gate" || hold.Commit != candidate.Commit || !hold.RetryAt.After(now) {
+		t.Fatal("missing exact operational hold", hold)
+	}
+	after.Candidates[0].IntegrationHold = nil
 	if !reflect.DeepEqual(before.Candidates, after.Candidates) || !reflect.DeepEqual(before.Tasks, after.Tasks) {
 		t.Fatal("operational scan error discarded review or consumed repair attempts", before.Tasks, after.Tasks)
 	}
@@ -29,6 +37,7 @@ func TestQualityLandingIOFailurePreservesReviewedCandidateAndRetries(t *testing.
 		t.Fatal("scan failure changed cumulative accounting")
 	}
 	f.w.Git = f.g
+	now = hold.RetryAt.Add(time.Second)
 	if err := f.w.Tick(context.Background()); err != nil {
 		t.Fatal(err)
 	}

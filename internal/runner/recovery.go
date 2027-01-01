@@ -31,12 +31,13 @@ func (r *Runner) recheckStopped(path string, record spool) (spool, bool, error) 
 		return record, false, err
 	}
 	record.Request = &domain.CompleteRequest{
-		Generation:     record.Assignment.Run.Generation,
-		ElapsedSeconds: record.Request.ElapsedSeconds,
-		Status:         "stopped",
-		SessionID:      record.Request.SessionID,
-		Detail:         "Runner confirmed the recorded process group stopped; preserved workspace",
-		Quiescent:      true,
+		Generation:      record.Assignment.Run.Generation,
+		ElapsedSeconds:  record.Request.ElapsedSeconds,
+		Status:          "stopped",
+		SessionID:       record.Request.SessionID,
+		Detail:          "Runner confirmed the recorded process group stopped; preserved workspace",
+		Quiescent:       true,
+		DeliveryOutcome: deliveryReportRestart(record.Assignment.Run, true),
 	}
 	record.Key = randomKey()
 	record.Acknowledged = false
