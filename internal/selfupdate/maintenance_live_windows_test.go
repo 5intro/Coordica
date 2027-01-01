@@ -108,9 +108,9 @@ func TestMaintenanceSupervisorHandleCanonicalIdentity(t *testing.T) {
 }
 
 // The real current CLI is built from the checked-out source, not an arbitrary
- // executable named coordica.exe. The test supplies its verified digest as the
- // synthetic source/target manifest value; production still requires signed
- // manifest bytes or a pinned official release.
+// executable named coordica.exe. The test supplies its verified digest as the
+// synthetic source/target manifest value; production still requires signed
+// manifest bytes or a pinned official release.
 func TestMaintenanceNativeChatIndependence(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -172,7 +172,7 @@ func TestMaintenanceNativeChatIndependence(t *testing.T) {
 	defer server.Close()
 	defer unblock()
 	profile := filepath.Join(peerDir, "profile.json")
-	raw, err := json.Marshal(chatprofile.Profile{CenterURL: server.URL, CredentialID: "client_"+strings.Repeat("a", 32), Token: "chat_"+strings.Repeat("b", 32)})
+	raw, err := json.Marshal(chatprofile.Profile{CenterURL: server.URL, CredentialID: "client_" + strings.Repeat("a", 32), Token: "chat_" + strings.Repeat("b", 32)})
 	if err != nil || chatprofile.Write(profile, raw) != nil {
 		t.Fatal("cannot prepare synthetic limited profile")
 	}
@@ -241,8 +241,8 @@ func TestMaintenanceNativeChatIndependence(t *testing.T) {
 	}
 	target := filepath.Join(targetDir, "coordica.exe")
 	check(target, dataDir, "separate") // idle
-	check(exe, dataDir, "same") // same install
-	check(target, peerDir, "same") // same data
+	check(exe, dataDir, "same")        // same install
+	check(target, peerDir, "same")     // same data
 
 	query(3)
 	select {
