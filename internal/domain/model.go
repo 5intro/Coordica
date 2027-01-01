@@ -272,6 +272,8 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
+	// Center receipt clock at the end of this dashboard snapshot (not the browser clock).
+	ServerTime                      *time.Time       `json:"server_time,omitempty"`
 	NodeTestsSupported              bool             `json:"node_tests_supported,omitempty"`
 	WorkspaceAccess                 *WorkspaceAccess `json:"workspace_access,omitempty"`
 	CheckParameterRevisionSupported bool             `json:"check_parameter_revision_supported,omitempty"`

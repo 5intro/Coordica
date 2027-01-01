@@ -6,6 +6,7 @@ export function useSnapshot<T>(client: { snapshot(signal?: AbortSignal): Promise
   const [snapshot, setSnapshot] = useState<T>();
   const [failure, setFailure] = useState<{ cause: unknown }>();
   const [updatedAt, setUpdatedAt] = useState<Date>();
+  const [receivedAt, setReceivedAt] = useState<number>();
   const [loading, setLoading] = useState(true);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const generation = useRef(0);
@@ -22,12 +23,14 @@ export function useSnapshot<T>(client: { snapshot(signal?: AbortSignal): Promise
         if (disposed || current !== generation.current) return;
         setSnapshot(next);
         setUpdatedAt(new Date());
+        setReceivedAt(performance.now());
         setFailure(undefined);
       } catch (failure) {
         if (disposed || current !== generation.current) return;
         if (discardOnError?.(failure)) {
           setSnapshot(undefined);
           setUpdatedAt(undefined);
+          setReceivedAt(undefined);
         }
         setFailure({ cause: failure });
       } finally {
@@ -41,5 +44,5 @@ export function useSnapshot<T>(client: { snapshot(signal?: AbortSignal): Promise
     return () => { disposed = true; controller.abort(); clearTimeout(timer); };
   }, [client, refreshVersion, interval, discardOnError]);
 
-  return { snapshot, error: failure ? messageOf(failure.cause) : '', cause: failure?.cause, updatedAt, loading, refresh, refreshVersion };
+  return { snapshot, error: failure ? messageOf(failure.cause) : '', cause: failure?.cause, updatedAt, receivedAt, loading, refresh, refreshVersion };
 }

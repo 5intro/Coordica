@@ -1622,6 +1622,7 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  server_time?: string | null;
   node_tests_supported?: boolean;
   workspace_access?: WorkspaceAccess | null;
   check_parameter_revision_supported?: boolean;

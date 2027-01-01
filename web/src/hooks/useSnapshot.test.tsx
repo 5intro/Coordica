@@ -19,8 +19,11 @@ describe('snapshot polling', () => {
     act(() => result.current.refresh());
     await waitFor(() => expect(result.current.snapshot?.events?.[0].sequence).toBe(2));
     expect(oldSignal?.aborted).toBe(true);
+    const receipt = result.current.receivedAt;
+    expect(typeof receipt).toBe('number');
     await act(async () => late({ ...snapshot, events: [{ sequence: 1, time: '', actor: 'owner', kind: 'stale', object_id: '', detail: '' }] }));
     expect(result.current.snapshot?.events?.[0].sequence).toBe(2);
+    expect(result.current.receivedAt).toBe(receipt);
     unmount();
   });
 
@@ -29,9 +32,12 @@ describe('snapshot polling', () => {
     vi.spyOn(client, 'snapshot').mockResolvedValueOnce(snapshot).mockRejectedValueOnce(new Error('中心离线'));
     const { result, unmount } = renderHook(() => useSnapshot(client, 60000));
     await waitFor(() => expect(result.current.snapshot).toEqual(snapshot));
+    const receipt = result.current.receivedAt;
+    expect(typeof receipt).toBe('number');
     act(() => result.current.refresh());
     await waitFor(() => expect(result.current.error).toBe('中心离线'));
     expect(result.current.snapshot).toEqual(snapshot);
+    expect(result.current.receivedAt).toBe(receipt);
     unmount();
   });
 });

@@ -264,10 +264,7 @@ describe('Overview factual work lists', () => {
     expect(screen.getByRole('dialog', { name: localTask.title })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '打开运行页面 →' }));
     expect(navigate).toHaveBeenCalledWith('runs', 'review-run');
-    const idle = within(hosts.getByRole('region', { name: '空闲主机' }));
-    expect(idle.getByText('已撤销')).toBeTruthy();
-    expect(idle.getByText('暂无运行实例')).toBeTruthy();
-    expect(idle.queryAllByRole('button')).toHaveLength(0);
+    expect(hosts.queryByRole('region', { name: '空闲主机' })).toBeNull();
     const unknown = within(hosts.getByRole('region', { name: '主机未命名' }));
     expect(unknown.getByText('失联 · 未确认静止')).toBeTruthy();
     expect(hosts.queryByText(/实例 finished/)).toBeNull();

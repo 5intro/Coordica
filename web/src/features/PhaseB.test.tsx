@@ -289,7 +289,7 @@ describe('Phase B owner writes and authority fences', () => {
     const { client, refresh } = controls();
     const navigate = vi.fn();
     render(<Agents snapshot={{ ...snapshot, nodes: [{ ...nodeSnapshot.node, capabilities: [] }], tasks: [localTask], runs: [{ ...localRun, state: 'lost' }] }} client={client} refresh={refresh} navigate={navigate} />);
-    expect(screen.getByText('工具未再报告 · 可用性未知')).toBeTruthy();
+    expect(screen.getByText('可用性未知')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /失联 · 未确认静止/ }));
     expect(navigate).toHaveBeenCalledWith('runs', localRun.id);
     fireEvent.change(screen.getByLabelText('Agent 可用性'), { target: { value: 'unavailable' } });

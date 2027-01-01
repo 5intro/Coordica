@@ -168,7 +168,7 @@ it('groups six capabilities under one host with management controls once and sep
   expect(screen.getByRole('heading', { name: '中心程序执行' })).toBeTruthy();
   fireEvent.click(screen.getByText('主机设置'));
   expect(screen.getAllByRole('button', { name: '配置调度权限' })).toHaveLength(1);
-  expect(screen.getAllByRole('button', { name: '撤销节点' })).toHaveLength(1);
+  expect(screen.getAllByRole('button', { name: '删除节点' })).toHaveLength(1);
   expect(screen.getByText('工具能力与技术详情').closest('details')).toHaveProperty('open', false);
   fireEvent.click(screen.getByText('工具能力与技术详情'));
   expect(within(screen.getByRole('table')).getAllByRole('row')).toHaveLength(7);

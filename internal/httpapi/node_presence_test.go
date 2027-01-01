@@ -39,3 +39,24 @@ func TestNodePresenceBeforeProjectInitialization(t *testing.T) {
 		t.Fatal("presence exposed on owner-only listener", w.Code)
 	}
 }
+
+func TestDashboardPresenceUsesCenterReceiptClock(t *testing.T) {
+	f := newBoundaryFixture(t)
+	receipt := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := receipt
+	f.server.Service.Now = func() time.Time { return now }
+	if w := boundaryRequest(f.server.RunnerHandler(), "POST", "/api/v1/runner/presence", f.node.Token, `{"capabilities":[]}`); w.Code != http.StatusOK {
+		t.Fatal(w.Code)
+	}
+	now = receipt.Add(31 * time.Second)
+	w := boundaryRequest(f.server.AdminHandler(), "GET", "/api/v1/state", f.owner, "")
+	var state domain.Snapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &state); w.Code != http.StatusOK || err != nil || state.ServerTime == nil || !state.ServerTime.Equal(now) || len(state.Nodes) != 1 || !state.Nodes[0].LastSeen.Equal(receipt) {
+		t.Fatal("dashboard did not report Center clock and actual node receipt", w.Code, err)
+	}
+	w = boundaryRequest(f.server.AdminHandler(), "GET", "/api/v1/export", f.owner, "")
+	var exported domain.Snapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &exported); w.Code != http.StatusOK || err != nil || exported.ServerTime != nil {
+		t.Fatal("presentation clock changed export", w.Code, err)
+	}
+}

@@ -8368,6 +8368,17 @@
             "null"
           ]
         },
+        "server_time": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "task_lifecycle_routing": {
           "type": "boolean"
         },
