@@ -146,15 +146,20 @@ func TestMaintenanceNativeChatIndependence(t *testing.T) {
 	var releaseOnce sync.Once
 	unblock := func() { releaseOnce.Do(func() { close(release) }) }
 	var calls atomic.Int32
+	credentialID, token := "client_"+strings.Repeat("a", 32), "chat_"+strings.Repeat("b", 32)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if req.Method != "GET" {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
+		if req.Header.Get("Authorization") != "Bearer "+token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		switch req.URL.Path {
 		case "/api/v1/chat/identity":
-			fmt.Fprint(w, `{"chat_scope":"center","revoked":false}`)
+			fmt.Fprintf(w, `{"id":%q,"chat_scope":"center","revoked":false}`, credentialID)
 		case "/api/v1/chat/overview":
 			if calls.Add(1) == 2 {
 				close(entered)
@@ -172,7 +177,7 @@ func TestMaintenanceNativeChatIndependence(t *testing.T) {
 	defer server.Close()
 	defer unblock()
 	profile := filepath.Join(peerDir, "profile.json")
-	raw, err := json.Marshal(chatprofile.Profile{CenterURL: server.URL, CredentialID: "client_" + strings.Repeat("a", 32), Token: "chat_" + strings.Repeat("b", 32)})
+	raw, err := json.Marshal(chatprofile.Profile{CenterURL: server.URL, CredentialID: credentialID, Token: token})
 	if err != nil || chatprofile.Write(profile, raw) != nil {
 		t.Fatal("cannot prepare synthetic limited profile")
 	}
@@ -209,7 +214,7 @@ func TestMaintenanceNativeChatIndependence(t *testing.T) {
 		t.Helper()
 		var response json.RawMessage
 		if err := reader.Decode(&response); err != nil || !strings.Contains(string(response), expect) {
-			t.Fatal("synthetic MCP response missing or invalid")
+			t.Fatalf("synthetic MCP response missing or invalid: expected %q, overview calls=%d", expect, calls.Load())
 		}
 	}
 	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"maintenance-fixture","version":"1"}}}`)
