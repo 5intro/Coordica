@@ -8,7 +8,7 @@ import { ScopeRequests } from './ScopeRequests';
 import { Tasks } from './Tasks';
 import { Planning } from './Planning';
 import { Blocks } from './Blocks';
-import { blockRecords } from './management';
+import { blockRecords, decisionRecords } from './management';
 
 const request: ScopeAssessment = { id: 'scope-1', version: 2, run_id: 'original-run', generation: 4, task_id: localTask.id, task_version: 8, authorization_version: 3, goal_version: 7, goal_authorization_version: 5, automation_version: 6, policy_version: 9, reason: 'Need the shared parser', paths: ['web/src/parser.ts', ' literal path '], state: 'queued' };
 const planningRun: PlanningRun = { baseline_version: 1, baseline_digest: 'fixture', scope_request_id: request.id, id: 'scope-planning', version: 1, execution_adapter: 'codex_cli', process_id: 0, working_directory: '', task_mapping: [], document_version: 7, authorization_version: 5, automation_version: 6, generation: 1, state: 'lost', attempt: 1, max_retries: 2, grant_seconds: 30, elapsed_seconds: 12, lease_until: '', deadline: '', started_at: '', tree_stopped: false, settled: false, session_id: '', detail: '', task_ids: [] };
@@ -120,4 +120,16 @@ describe('read-only scope request facts', () => {
     expect(screen.queryByRole('link')).toBeNull();
     expect(blockRecords(older)).toEqual([]);
   });
+});
+
+it('includes exact awaiting-owner scope in human decision inbox while queued and stop waits remain operational',()=>{
+  const task={...localTask,hold_reason:'scope_requested',version:request.task_version,authorization_version:request.authorization_version};
+  const state={...snapshot,tasks:[task],scope_requests:[{...request,state:'awaiting_owner'}]};
+  expect(decisionRecords(state)).toHaveLength(1);
+  for(const status of ['queued','awaiting_stop','consumed','blocked'])expect(decisionRecords({...state,scope_requests:[{...request,state:status}]})).toHaveLength(0);
+  const navigate=vi.fn();
+  render(<Blocks snapshot={state} client={client} refresh={vi.fn()} navigate={navigate}/>);
+  expect(screen.getByText('是否批准扩大本任务的写入范围？')).toBeTruthy();
+  fireEvent.click(screen.getByRole('link',{name:/打开任务审核范围提议/}));
+  expect(navigate).toHaveBeenCalledWith('tasks',task.id);
 });

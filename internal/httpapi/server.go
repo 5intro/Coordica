@@ -136,13 +136,16 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 // paths never fall through to owner dispatch when new admin operations appear.
 func runnerRoute(r *http.Request) bool {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
-	if r.Method == http.MethodGet && (path == "runner/tests" || path == "runner/state" || path == "runner/local-entry" || path == "runner/dsh-resume-request") {
+	if r.Method == http.MethodGet && (path == "runner/tests" || path == "runner/test-executions" || path == "runner/state" || path == "runner/local-entry" || path == "runner/dsh-resume-request") {
 		return true
 	}
 	if r.Method == http.MethodPost && (path == "runner/tests" || path == "runner/register" || path == "runner/claim" || path == "runner/claim-retire" || path == "runner/presence" || path == "runner/requirements" || path == "runner/chat-credentials") {
 		return true
 	}
 	parts := strings.Split(path, "/")
+	if r.Method == http.MethodGet && len(parts) == 3 && parts[0] == "runner" && parts[1] == "test-executions" {
+		return true
+	}
 	if r.Method == http.MethodPost && len(parts) == 3 && parts[0] == "runner" && parts[1] == "node-delivery" {
 		switch parts[2] {
 		case "next", "authorize", "receipt", "input":
@@ -268,6 +271,16 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			result, err = s.Service.NextDSHResumeRequest(ctx, a)
 		case path == "runner/tests":
 			result, err = s.Service.NodeTests(ctx, a, a.NodeID)
+		case path == "runner/test-executions" || len(parts) == 3 && parts[0] == "runner" && parts[1] == "test-executions":
+			if r.URL.RawQuery != "" {
+				err = domain.Fail("invalid_input", "测试历史仅接受路径游标")
+				break
+			}
+			cursor := ""
+			if len(parts) == 3 {
+				cursor = parts[2]
+			}
+			result, err = s.Service.NodeTestExecutions(ctx, a, cursor)
 		case len(parts) == 3 && parts[0] == "nodes" && parts[2] == "tests":
 			result, err = s.Service.NodeTests(ctx, a, parts[1])
 		case len(parts) == 4 && parts[0] == "nodes" && parts[2] == "tests" && parts[3] == "permission":

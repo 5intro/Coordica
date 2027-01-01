@@ -1159,10 +1159,15 @@ export interface NodeSnapshot {
   requirements: (Requirement)[] | null;
 }
 export interface NodeTestsSnapshot {
-  executions: (TestExecution)[] | null;
+  executions?: (TestExecution)[] | null;
   checks: (NodeTestCheckRef)[] | null;
   permission: NodeTestPermission;
   tests: (NodeTest)[] | null;
+}
+export interface NodeTestExecutionsPage {
+  permission: NodeTestPermission;
+  executions: (TestExecution)[] | null;
+  next_cursor?: string;
 }
 export interface NodeTestSave {
   expected_version: number;

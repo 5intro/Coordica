@@ -57,6 +57,7 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux.HandleFunc("GET /api/v1/local/state", s.state)
 	mux.HandleFunc("GET /api/v1/local/tests", s.nodeTests)
+	mux.HandleFunc("GET /api/v1/local/test-executions", s.nodeTestExecutions)
 	mux.HandleFunc("POST /api/v1/local/tests", s.saveNodeTest)
 	if s.DSHCLI != nil {
 		mux.HandleFunc("GET /api/v1/local/dsh-cli", s.dshCLIStatus)

@@ -105,14 +105,19 @@ func deliveryTestExecution(projectID string, b nodeDeliveryBinding) (domain.Test
 			return domain.TestExecution{}, false
 		}
 	}
-	complete := r.Evidence.Quiescent && domain.ChecksPassed(g.Checks, r.Evidence.Checks)
+	passedStage := r.Stage == "branch_pending" || r.Stage == "pr_pending" || r.Stage == "review_wait" || r.Stage == "merge_pending" || r.Stage == "merged"
+	complete := passedStage && r.Evidence.Quiescent && r.Evidence.SelfReview == "reviewed" && domain.ChecksPassed(g.Checks, r.Evidence.Checks)
 	state := "unknown"
 	if r.Evidence.Quiescent {
 		state = "completed"
 	}
+	result := recordedResult(r.Evidence.Checks, complete)
+	if r.Stage == "test_failed" {
+		state, result = "failed", "failed"
+	}
 	return domain.TestExecution{ID: "delivery:" + g.DeliveryID, Source: "node_delivery", TaskID: g.TaskID, NodeID: g.NodeID,
 		RunID: g.RunID, CandidateID: g.CandidateID, Commit: g.Spec.Head, ObservedAt: recordedTime(b.TestObservedAt),
-		Execution: state, Result: recordedResult(r.Evidence.Checks, complete), Detail: r.WaitReason, Checks: r.Evidence.Checks}, true
+		Execution: state, Result: result, Detail: r.WaitReason, Checks: r.Evidence.Checks}, true
 }
 
 func executionRecords(projectID string, runs []domain.Run, candidates []domain.Candidate, deliveries []nodeDeliveryBinding) []domain.TestExecution {

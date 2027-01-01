@@ -1,3 +1,4 @@
+import type { NodeTestExecutionsPage } from '../api.generated';
 import type { NodeSnapshot, TestExecution } from '../api.generated';
 import { ApiClient, ApiError } from './client';
 
@@ -49,6 +50,15 @@ export class NodeTestsClient {
       || result.tests.some(test=>!validNodeTest(test,nodeID)) || new Set(result.tests.map(test=>test.id)).size!==result.tests.length
       || (result.executions != null && (!Array.isArray(result.executions) || result.executions.some(e=>!e || e.node_id!==nodeID || !e.task_id || !e.run_id || !e.id || e.detail || !e.checks?.length || e.checks.some(c=>c.output))))
       || !result.permission.enabled && (result.tests.length || result.checks.length || result.executions?.length)) throw invalid();
+    return result;
+  }
+  async readExecutions(nodeID:string, after='',signal?:AbortSignal) {
+    const result=await this.client.read<NodeTestExecutionsPage>('/local/test-executions'+(after?'?after='+encodeURIComponent(after):''),signal);
+    if(!result||!validTestPermission(result.permission,nodeID)||!Array.isArray(result.executions)||result.executions.length>64
+      ||result.executions.some(e=>!e||e.node_id!==nodeID||!e.task_id||!e.run_id||!e.id||e.detail||!e.checks?.length||e.checks.some(c=>c.output))
+      ||new Set(result.executions.map(e=>e.id)).size!==result.executions.length
+      ||(result.next_cursor!=null&&(typeof result.next_cursor!=='string'||result.next_cursor.length>2048||result.next_cursor===after||!result.executions.length))
+      ||!result.permission.enabled&&(result.executions.length||result.next_cursor)) throw invalid();
     return result;
   }
   async save(nodeID:string, permissionVersion:number, expectedVersion:number, test:NodeTestDraft) {

@@ -90,3 +90,21 @@ it('Owner permission changes are explicitly versioned, scoped and never performe
  fireEvent.click(screen.getByRole('button',{name:'保存节点测试权限'}));
  await waitFor(()=>expect(write).toHaveBeenCalledWith(`/nodes/${nodeID}/tests/permission`,{expected_version:0,enabled:false},undefined,{},expect.any(Function)));
 });
+
+it('loads bounded execution pages separately from definitions and hides them on revoked or stale access',async()=>{
+ const client=new NodeTestsClient();
+ const catalog=vi.spyOn(client,'read').mockResolvedValue(page);
+ const entry={id:'first',source:'run',task_id:localTask.id,node_id:nodeID,run_id:ownRun.id,commit:'a'.repeat(40),execution:'succeeded',result:'passed',checks:[{name:'First recorded check',passed:true,exit_code:0,output:'',duration_seconds:1}]};
+ const history=vi.spyOn(client,'readExecutions').mockResolvedValueOnce({permission:page.permission,executions:[entry],next_cursor:'next'}).mockResolvedValueOnce({permission:page.permission,executions:[{...entry,id:'second',commit:'b'.repeat(40)}]});
+ const view=render(<RunnerOwnTests snapshot={own} stale={false} receipts={null} refresh={refresh} client={client}/>);
+ fireEvent.click(screen.getByRole('button',{name:'真实执行记录'}));
+ await screen.findByRole('button',{name:'载入更多历史'});
+ expect(history).toHaveBeenCalledWith(nodeID,'',expect.any(AbortSignal));
+ const catalogCalls=catalog.mock.calls.length;
+ fireEvent.click(screen.getByRole('button',{name:'载入更多历史'}));
+ await waitFor(()=>expect(history).toHaveBeenCalledWith(nodeID,'next',expect.any(AbortSignal)));
+ await screen.findByText('2 / 2 条真实记录');
+ expect(catalog.mock.calls.length).toBe(catalogCalls);
+ view.rerender(<RunnerOwnTests snapshot={own} stale={true} receipts={null} refresh={refresh} client={client}/>);
+ expect(screen.queryByText('2 / 2 条真实记录')).toBeNull();
+});

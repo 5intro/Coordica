@@ -5796,6 +5796,31 @@
       ],
       "type": "object"
     },
+    "NodeTestExecutionsPage": {
+      "additionalProperties": false,
+      "properties": {
+        "executions": {
+          "items": {
+            "$ref": "#/$defs/TestExecution"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "next_cursor": {
+          "type": "string"
+        },
+        "permission": {
+          "$ref": "#/$defs/NodeTestPermission"
+        }
+      },
+      "required": [
+        "permission",
+        "executions"
+      ],
+      "type": "object"
+    },
     "NodeTestPermission": {
       "additionalProperties": false,
       "properties": {
@@ -5887,7 +5912,6 @@
         }
       },
       "required": [
-        "executions",
         "checks",
         "permission",
         "tests"

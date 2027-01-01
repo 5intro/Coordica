@@ -150,7 +150,7 @@ func publicRuntimeTypes() []any {
 		domain.RequirementProposal{},
 		domain.WorkspaceAccess{},
 		domain.NodeSnapshot{},
-		domain.NodeTestsSnapshot{},
+		domain.NodeTestsSnapshot{}, domain.NodeTestExecutionsPage{},
 		domain.NodeTestSave{},
 		domain.NodeTestPermissionSave{},
 		domain.NodeTest{},
