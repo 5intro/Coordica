@@ -7,6 +7,7 @@ Build, provenance, schema regeneration, quality and release-signing gates
 remain independent of this plan. A full plan retains all four current batches.
 """
 import argparse
+import hashlib
 from collections import defaultdict, deque
 import json
 from pathlib import Path, PurePosixPath
@@ -36,16 +37,17 @@ DYNAMIC_TEST_DEPENDENTS = {
     "coordica/cmd/coordica-updater": {"coordica/internal/selfupdate"},
 }
 
-# Windows-only historical supervisor recipe compatibility changes do not
-# alter shared scheduling, deployment, or other platform runtime paths.
-# Opt in only for this exact small source/test surface. A broader change
-# retains full verification. The four named planner files are allowed
-# together only for the initial explicit policy change, whose Python
-# regression tests still run on every platform.
-MAINTENANCE_RECIPE_SOURCE = {
-    "internal/selfupdate/maintenance_live.go",
-    "internal/selfupdate/maintenance_live_test.go",
+# Owner-approved one-time narrow Windows historical supervisor recipe
+# update. Bind the exact reviewed source and test bytes so a future edit
+# to authentication, process binding, or any other logic in these files
+# cannot accidentally inherit this special CI scope.
+MAINTENANCE_RECIPE_HASHES = {
+    "internal/selfupdate/maintenance_live.go":
+        "a277e3c3a5947015158e36e48bc68382c85124f5d340be9e41ddaaa9e7f4fe1c",
+    "internal/selfupdate/maintenance_live_test.go":
+        "814f0e2dd35d499038567f6789eb412461b75cbdeef1bf1072c60c2daa71a9ad",
 }
+MAINTENANCE_RECIPE_SOURCE = set(MAINTENANCE_RECIPE_HASHES)
 MAINTENANCE_RECIPE_DOC = {"examples/acceptance/UPDATE-CHANNEL.md"}
 MAINTENANCE_RECIPE_PLANNER = {
     "scripts/ci-impact.py", "scripts/ci-run-impact.py",
@@ -53,14 +55,19 @@ MAINTENANCE_RECIPE_PLANNER = {
 }
 
 
-def maintenance_recipe_only(paths):
+def maintenance_recipe_only(paths, root=ROOT):
     changed = set(paths)
     if not MAINTENANCE_RECIPE_SOURCE.issubset(changed):
         return False
     allowed = MAINTENANCE_RECIPE_SOURCE | MAINTENANCE_RECIPE_DOC
-    # Ordinary future recipe-only fixes omit the planner entirely.
     extra = changed & MAINTENANCE_RECIPE_PLANNER
-    return (not extra or extra == MAINTENANCE_RECIPE_PLANNER) and changed <= allowed | MAINTENANCE_RECIPE_PLANNER
+    if (extra and extra != MAINTENANCE_RECIPE_PLANNER) or not changed <= allowed | MAINTENANCE_RECIPE_PLANNER:
+        return False
+    try:
+        return all(hashlib.sha256((root / name).read_bytes()).hexdigest() == expected
+                   for name, expected in MAINTENANCE_RECIPE_HASHES.items())
+    except OSError:
+        return False
 
 
 FULL_PATHS = {
@@ -111,7 +118,7 @@ def plan(paths, records, root=ROOT):
         frontend = False
         if not paths:
             return full("empty/ambiguous diff")
-        if maintenance_recipe_only(paths):
+        if maintenance_recipe_only(paths, root):
             if dirs.get("internal/selfupdate") != "coordica/internal/selfupdate":
                 return full("maintenance package unavailable")
             return {"mode": "scoped", "reason": "Windows historical supervisor recipe-only regression",

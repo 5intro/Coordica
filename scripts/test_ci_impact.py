@@ -111,6 +111,14 @@ class CIImpactTests(unittest.TestCase):
                       recipe + ["internal/app/access.go"],
                       recipe + planner[:1], planner, recipe[:-1]):
             self.assertEqual(impact.plan(paths, self.rows)["mode"], "full")
+        # Even identical paths are not sufficient if source content differs.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in impact.MAINTENANCE_RECIPE_SOURCE:
+                p = root / name
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("unreviewed edit", encoding="utf-8")
+            self.assertFalse(impact.maintenance_recipe_only(recipe, root))
 
     def test_shared_and_unknown_remain_full(self):
         for path in ("unknown.txt", "internal/deleted/new.go", "go.mod", ".github/workflows/ci.yml",
