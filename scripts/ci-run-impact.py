@@ -39,6 +39,9 @@ def validated_plan(value):
         return FALLBACK.copy()
     if mode == "full":
         return {**FALLBACK, "reason": value.get("reason", FALLBACK["reason"])}
+    scope = value.get("go_test_scope")
+    if scope is not None and (scope != "maintenance_recipe" or paths != ["./internal/selfupdate"] or value.get("frontend") is not False):
+        return FALLBACK.copy()
     if any(not isinstance(path, str) or not PACKAGE.fullmatch(path) for path in paths):
         return FALLBACK.copy()
     return value
@@ -58,11 +61,17 @@ def load_plan():
 
 
 def batch_command(batch, plan):
+    checked = validated_plan(plan)
     flag, pattern = BATCHES[batch]
+    if checked.get("go_test_scope") == "maintenance_recipe":
+        # Only the M group contains TestMaintenance*. All other groups
+        # explicitly compile the same package with zero selected tests.
+        # This scope never applies to general updater/signing changes.
+        flag, pattern = "-run", ("^TestMaintenance" if batch in ("gm", "jm") else "^$")
     # The build cache stays enabled. Test result caching cannot attest an
     # integration test that builds/runs a separately changed command from HEAD.
     return [sys.executable, str(ROOT / "scripts/test-go.py"), "--", "-race", "-timeout=15m", "-count=1",
-            flag, pattern, *validated_plan(plan)["go_packages"]]
+            flag, pattern, *checked["go_packages"]]
 
 
 def run_guard(command):

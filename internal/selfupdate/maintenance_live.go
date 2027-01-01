@@ -115,6 +115,7 @@ type LegacySupervisor struct {
 
 type supervisorRecipe struct {
 	commit, commitTime, sha string
+	moduleVersion           string
 	size                    int64
 }
 
@@ -125,9 +126,14 @@ type supervisorRecipe struct {
 // GOOS=windows GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0,
 // go build -buildvcs=true -trimpath ./cmd/coordica-updater.
 var legacySupervisorRecipes = []supervisorRecipe{
-	{"2a74b21514047580b017beaeebfd056a0844846c", "2026-12-31T04:42:04Z", "4585e523f69f3c8bd869cb699eb2f0d12838fd40d12621664928292126305cb2", 8473600},
-	{"76144688cb462044c5f3c3b410e4734a048faf69", "2027-01-01T05:05:07Z", "a28d8363f0efe071f8f3a402ef512aa2a4e4c8778e0fd9b7fd21c2ad0f74dfc5", 8529408},
-	{"7afa754c3b20220d26e979e44f0b4b269477d544", "2027-01-01T09:37:12Z", "c4903fae772583d20cb228ac9cf74c0abaed2814f86b24e61ddbe39770a75c2c", 8530432},
+	{"2a74b21514047580b017beaeebfd056a0844846c", "2026-12-31T04:42:04Z", "4585e523f69f3c8bd869cb699eb2f0d12838fd40d12621664928292126305cb2", "v0.2.5-dev.0.20261231044204-2a74b2151404", 8473600},
+	{"76144688cb462044c5f3c3b410e4734a048faf69", "2027-01-01T05:05:07Z", "a28d8363f0efe071f8f3a402ef512aa2a4e4c8778e0fd9b7fd21c2ad0f74dfc5", "", 8529408},
+	{"7afa754c3b20220d26e979e44f0b4b269477d544", "2027-01-01T09:37:12Z", "c4903fae772583d20cb228ac9cf74c0abaed2814f86b24e61ddbe39770a75c2c", "", 8530432},
+	// A second independently reproduced byte-exact history of the same
+	// 2a74 source tree. A detached depth-one --no-tags checkout changes Go's
+	// module pseudo-version; both original pins must remain valid. The
+	// metadata only selects the recipe, and full size/SHA256 remain mandatory.
+	{"2a74b21514047580b017beaeebfd056a0844846c", "2026-12-31T04:42:04Z", "57ad5753fa9f979532e4ae7d377b66c1e7d77732899425b04eb843b1b4a6dae6", "v0.0.0-20261231044204-2a74b2151404", 8473600},
 }
 
 type maintenanceLaunchError struct{ code string }
@@ -189,17 +195,30 @@ func selectSupervisorRecipe(info *debug.BuildInfo, source Build) (supervisorReci
 		values[v.Key] = v.Value
 	}
 	var recipe supervisorRecipe
+	knownRevision := false
+	revision := values["vcs.revision"]
+	// The historical pair is permitted only with P3.2; same-build
+	// dedicated updaters remain supported for P3.2/P3.4.
+	if revision != source.Commit && !(revision == legacySupervisorRecipes[0].commit && source.Commit == legacySupervisorRecipes[1].commit) {
+		return supervisorRecipe{}, launchError("legacy_supervisor_build_unknown")
+	}
 	for _, v := range legacySupervisorRecipes {
-		if v.commit == values["vcs.revision"] {
+		if v.commit != revision {
+			continue
+		}
+		knownRevision = true
+		if v.moduleVersion == "" || v.moduleVersion == info.Main.Version {
 			recipe = v
 			break
 		}
 	}
-	// This historical updater was documented and verified with P3.2;
-	// same-build dedicated updaters remain supported for P3.2/P3.4.
-	if recipe.commit == "" || (recipe.commit != source.Commit && !(recipe.commit == legacySupervisorRecipes[0].commit && source.Commit == legacySupervisorRecipes[1].commit)) {
+	if !knownRevision {
 		return supervisorRecipe{}, launchError("legacy_supervisor_build_unknown")
 	}
+	if recipe.commit == "" {
+		return supervisorRecipe{}, launchError("legacy_supervisor_digest_mismatch")
+	}
+
 	if info.GoVersion != "go1.27.2" || values["vcs.time"] != recipe.commitTime || values["vcs.modified"] != "false" || values["GOOS"]+"-"+values["GOARCH"] != "windows-amd64" || source.Platform != "windows-amd64" || values["GOAMD64"] != "v1" || values["CGO_ENABLED"] != "0" || values["-trimpath"] != "true" {
 		return supervisorRecipe{}, launchError("legacy_supervisor_digest_mismatch")
 	}

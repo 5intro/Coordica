@@ -52,6 +52,17 @@ class CIRunImpactTests(unittest.TestCase):
         self.assertIn('test "$BUILD_RESULT" = success', workflow)
         self.assertIn('test "$GO_RESULT" = success', workflow)
 
+    def test_recipe_scope_runs_only_maintenance_tests_once_per_partition(self):
+        plan = {"mode": "scoped", "frontend": False, "go_packages": ["./internal/selfupdate"],
+                "go_test_scope": "maintenance_recipe"}
+        for partition in (("af", "gm", "ns", "other"), ("ac", "de", "f", "gi", "jm", "np", "qs", "other")):
+            commands = [runner.batch_command(batch, plan) for batch in partition]
+            self.assertEqual(sum(cmd[7] == "^TestMaintenance" for cmd in commands), 1)
+            self.assertTrue(all(cmd[7] in ("^TestMaintenance", "^$") for cmd in commands))
+            self.assertTrue(all(cmd[-1] == "./internal/selfupdate" for cmd in commands))
+        invalid = {**plan, "go_packages": ["./internal/app"]}
+        self.assertEqual(runner.batch_command("af", invalid)[-1], "./...")
+
     def test_planner_import_failure_is_full(self):
         with patch.dict(runner.os.environ, {"CI_FULL": "false"}), \
                 patch.object(runner.importlib.util, "module_from_spec", side_effect=ImportError):

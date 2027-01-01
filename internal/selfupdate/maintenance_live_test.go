@@ -41,22 +41,34 @@ func TestMaintenanceStopProofRejectsPIDReuseAndOtherMatchingImage(t *testing.T) 
 
 func TestMaintenanceLegacySupervisorRecipeAndByteIdentity(t *testing.T) {
 	meta := func(r supervisorRecipe) *debug.BuildInfo {
-		info := &debug.BuildInfo{GoVersion: "go1.27.2", Path: "coordica/cmd/coordica-updater", Main: debug.Module{Path: "coordica"}}
+		info := &debug.BuildInfo{GoVersion: "go1.27.2", Path: "coordica/cmd/coordica-updater", Main: debug.Module{Path: "coordica", Version: r.moduleVersion}}
 		for k, v := range map[string]string{"vcs.revision": r.commit, "vcs.time": r.commitTime, "vcs.modified": "false", "GOOS": "windows", "GOARCH": "amd64", "GOAMD64": "v1", "CGO_ENABLED": "0", "-trimpath": "true"} {
 			info.Settings = append(info.Settings, debug.BuildSetting{Key: k, Value: v})
 		}
 		return info
 	}
-	h, p32, p34 := legacySupervisorRecipes[0], legacySupervisorRecipes[1], legacySupervisorRecipes[2]
+	h, p32, p34, shallow := legacySupervisorRecipes[0], legacySupervisorRecipes[1], legacySupervisorRecipes[2], legacySupervisorRecipes[3]
 	for _, tc := range []struct {
 		r      supervisorRecipe
 		source string
 		want   bool
-	}{{h, p32.commit, true}, {p32, p32.commit, true}, {p34, p34.commit, true}, {h, p34.commit, false}, {p34, p32.commit, false}, {supervisorRecipe{commit: "unknown"}, p32.commit, false}} {
-		_, e := selectSupervisorRecipe(meta(tc.r), Build{Platform: "windows-amd64", Commit: tc.source})
-		if (e == nil) != tc.want {
+	}{{h, p32.commit, true}, {shallow, p32.commit, true}, {p32, p32.commit, true}, {p34, p34.commit, true}, {h, p34.commit, false}, {shallow, p34.commit, false}, {p34, p32.commit, false}, {supervisorRecipe{commit: "unknown"}, p32.commit, false}} {
+		selected, e := selectSupervisorRecipe(meta(tc.r), Build{Platform: "windows-amd64", Commit: tc.source})
+		if (e == nil) != tc.want || (tc.want && selected.sha != tc.r.sha) {
 			t.Fatalf("unexpected trust decision: %v", e)
 		}
+	}
+	if h.commit != shallow.commit || h.sha == shallow.sha || h.size != shallow.size || h.moduleVersion == shallow.moduleVersion {
+		t.Fatal("historical recipes must remain distinct")
+	}
+	unknown := meta(h)
+	unknown.Main.Version = "v0.0.0-unsupported"
+	if _, e := selectSupervisorRecipe(unknown, Build{Platform: "windows-amd64", Commit: p32.commit}); e == nil || e.Error() != "legacy_supervisor_digest_mismatch" {
+		t.Fatalf("unknown module variant: %v", e)
+	}
+	// An asserted matching shallow pseudo-version is not authorization.
+	if verifyPinnedSupervisorBytes(bytes.NewReader(make([]byte, shallow.size)), shallow) == nil {
+		t.Fatal("same-size untrusted bytes accepted")
 	}
 	wrong := meta(h)
 	wrong.GoVersion = "go1.26.0"
