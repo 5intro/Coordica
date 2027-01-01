@@ -1,3 +1,4 @@
+import { deliveryHold, deliveryLabel, TaskArtifactType, TaskDeliveryOutcome } from './DeliveryOutcome';
 import { FixedCandidateHandoff } from './FixedCandidateHandoff';
 import { IntegrationHoldStatus } from './IntegrationHoldStatus';
 import { integrationHoldSummary, taskHeldCandidate, unknownPublication } from './integrationHoldModel';
@@ -103,6 +104,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
                       <button className="text-button" aria-pressed={isSelected} onClick={() => setSelected(item.id)}>{item.title}</button>
                       <Status value={statusFor(item)}/>
                     </div>
+                    {deliveryLabel(item) && <small className="collection-hold">{deliveryLabel(item)}</small>}
                     {integrationWait && <small className="collection-hold">{integrationWait}</small>}
                     {item.dispatch_wait_reason && <small className="collection-hold">{dispatchWaitLabel(item.dispatch_wait_reason)}</small>}
                     {item.hold_reason && <small className="collection-hold">阻断原因：{reasonLabel(item.hold_reason)}</small>}
@@ -177,7 +179,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   async function transition(command: string, message: string) {
     if(command==='approve'&&!publicationPreview.ready)return;
     // A pending remote result is not a failed execution to be replayed.
-    if (command === 'resume' && remoteUnknown) return;
+    if (command === 'resume' && (remoteUnknown || deliveryHold(task))) return;
     if (command === 'resume' && rejectedRepair && repairDecision) {
       if (!repairMayResume || !window.confirm('仅恢复当前固定候选在原主机的下一轮返修？此次使用一次已获授权的修复额度，不扩大权限，后续仍须重新验证和审查。')) return;
       if (await action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/resume`, repairResumeRequest(task, repairDecision)),
@@ -197,6 +199,8 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
       {candidate && <a href={`#candidates?id=${encodeURIComponent(candidate.id)}`}>查看当前候选</a>}
     </nav>}
     {publicationWait && <IntegrationHoldStatus candidate={publicationWait} snapshot={snapshot} refresh={refresh} surface="task" stale={snapshotStale}/> }
+    <TaskArtifactType task={task}/>
+    <TaskDeliveryOutcome key={`${task.id}:${task.version}`} task={task} snapshot={snapshot} client={client} refresh={refresh} stale={snapshotStale} remoteUnknown={remoteUnknown}/>
     {task.hold_reason && <p className="hold">
       阻断原因：{repairDecision ? repairReasonLabel(repairDecision.reason) : reasonLabel(task.hold_reason)}
       {repairDecision && <>。{repairDecision.message} {repairEntry && <a href={`#blocks?id=${encodeURIComponent(repairEntry.id)}`}>查看原机返修决策 →</a>}</>}
@@ -219,7 +223,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
         aria-describedby={explainApprovalScope ? approvalScopeId : undefined}
         onClick={() => transition('approve', '任务契约已批准。')}>批准执行</button>}
       {!terminal && (blocked
-        ? <button className="secondary" disabled={action.busy || usedPilotClaim || remoteUnknown || (rejectedRepair && !repairMayResume)}
+        ? <button className="secondary" disabled={action.busy || usedPilotClaim || remoteUnknown || deliveryHold(task) || (rejectedRepair && !repairMayResume)}
           onClick={() => transition('resume', '已请求恢复任务。')}>{resumeLabel}</button>
         : <button className="secondary" disabled={action.busy}
           onClick={() => transition('pause', '已请求暂停任务。')}>暂停</button>)}

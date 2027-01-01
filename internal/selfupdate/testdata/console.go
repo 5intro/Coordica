@@ -19,6 +19,12 @@ import (
 )
 
 func fixtureContext(parent context.Context) context.Context {
+	// The static compatibility command does not access the fixture's network,
+	// data, or trust configuration. It is deliberately given none.
+	if len(os.Args) == 2 && os.Args[1] == "update-compatibility" {
+		return parent
+	}
+
 	// Map only the release host to the test's loopback HTTPS listener.
 	// The explicit test root is process-local. No system trust changes.
 	der, err := base64.StdEncoding.DecodeString(os.Getenv("FIXTURE_CERT"))

@@ -1,3 +1,4 @@
+import { RunDeliveryOutcome, runDeliveryLabel } from './DeliveryOutcome';
 import type { NodeSnapshot, Run } from '../api.generated';
 import { Glass } from '../components/material/Glass';
 import { Icon } from '../components/material/icons';
@@ -64,6 +65,7 @@ function ExecutionRow({ run, title, stale }: { run: Run; title: string; stale: b
         </span>
         <span className="runner-run-facts">
           <Status {...evidence} />
+          {runDeliveryLabel(run) && <small>{runDeliveryLabel(run)}</small>}
           <span className={`status ${run.quiescent ? 'green' : 'neutral'}`}>{run.quiescent ? '已确认静止' : '未确认静止'}</span>
         </span>
         <span>已计入 {duration(run.elapsed_seconds)}</span>
@@ -72,6 +74,7 @@ function ExecutionRow({ run, title, stale }: { run: Run; title: string; stale: b
       <div className="runner-evidence">
         <code>{run.id}</code>
         {(run.model || run.reasoning_effort) && <small>本次执行参数 · {run.model || '模型未记录'} · {run.reasoning_effort || '强度未记录'}</small>}
+        <RunDeliveryOutcome run={run} stale={stale}/>
         <p>{run.detail || '中心尚无补充记录。'}</p>
         <p>中心发放 {time(run.started_at)}{run.finished_at ? ` · 中心收尾记录 ${time(run.finished_at)}` : ''}
           {run.grant_seconds > 0 && ` · 授予 ${duration(run.grant_seconds)}`} · 租约截止 {time(run.lease_until)}</p>

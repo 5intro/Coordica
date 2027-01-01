@@ -3,6 +3,8 @@ package selfupdate
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net"
 	"net/netip"
@@ -35,6 +37,25 @@ func TestConsoleTeamUpdate(t *testing.T) {
 			}
 		})
 	}
+	t.Run("SignedStationaryCompatibilityProbe", func(t *testing.T) {
+		ch := newFixtureChannel(t, next, false)
+		sum := sha256.Sum256(ch.signed)
+		p, e := prepareActivation(ch.signed, ch.public, time.Now(), current.Build, domain.APIVersion, hex.EncodeToString(sum[:]), current.app, next.app)
+		mustFixture(t, e)
+		commit, e := runPreservationProbe(t.Context(), p, domain.APIVersion, 1, domain.DeliveryOutcomeContractVersion)
+		if e != nil || commit != next.Commit {
+			t.Fatal("actual signed target compatibility check failed", commit, e)
+		}
+		if _, e = os.Lstat(filepath.Join(filepath.Dir(next.app), PreservationProbeMarker)); !os.IsNotExist(e) {
+			t.Fatal("positive process exit did not settle probe marker", e)
+		}
+		if ch.downloads.Load() != 0 {
+			t.Fatal("static compatibility probe used network")
+		}
+		if e := checkDigest(next.app, p.offer.Artifact.SHA256, maxArtifact); e != nil {
+			t.Fatal("signed target changed during probe")
+		}
+	})
 	t.Run("P2SupervisorDirectTLS", func(t *testing.T) { exerciseTeamUpdate(t, p2, current, false) })
 	t.Run("P2RelayKeepsUnretiredClaim", func(t *testing.T) { exerciseTeamUpdate(t, p2, current, true) })
 	t.Run("CurrentSupervisorRelayAndRollback", func(t *testing.T) { exerciseTeamUpdate(t, current, next, true) })

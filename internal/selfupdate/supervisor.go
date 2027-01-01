@@ -283,6 +283,13 @@ func launchManaged(c SupervisorConfig, root string, expected Build) (*managedPro
 	if err = writeControl(dir, supervisorDiagnosticFile, supervisorDiagnostic{Nonce: nonce, Build: CurrentBuild(), Trust: launchTrust(c.Key)}); err != nil {
 		return nil, err
 	}
+	// Separate capability receipt; old children and signed manifest formats
+	// are unchanged. Only this verified parent advertises the stopped-data
+	// backup/rollback protocol it actually implements.
+	if err = writeControl(dir, preservationCapabilityFile, preservationSupervisor{Nonce: nonce, Protocol: preservationProtocol, StoppedBackupAndRollback: true}); err != nil {
+		return nil, err
+	}
+
 	cmd := exec.Command(c.Target, c.Args...)
 	cmd.Stdout, cmd.Stderr = c.Stdout, c.Stderr
 	cmd.Env = managedEnvironment(os.Environ(), dir, nonce, c.Key)

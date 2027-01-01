@@ -53,6 +53,13 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: coordica serve|pair|runner|ctl|runtime-session|mcp|chat-init|setup|doctor|tls|restore|version")
 	}
+	if args[0] == "update-compatibility" {
+		if len(args) != 1 {
+			return errors.New("static update compatibility takes no arguments")
+		}
+		return json.NewEncoder(os.Stdout).Encode(selfupdate.Compatibility(domain.APIVersion, store.DataSchemaVersion))
+	}
+
 	child, err := selfupdate.ChildFromEnvironment()
 	if err != nil {
 		return err
@@ -193,6 +200,9 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	}
 	defer db.Close()
 	s := app.New(db, absolute)
+	if e = s.VerifyUpdateWitness(ctx, selfupdate.CurrentBuild().Commit, false); e != nil {
+		return e
+	}
 	s.CodexPilotRouting = *pilotRouting
 	s.LeaderCatalog = leader
 	tokenPath, e := s.Bootstrap(ctx)
@@ -270,6 +280,25 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	var embeddedInitUncertain bool
 	if child != nil {
 		api.Updates.SetSupervisedChild(child)
+		api.Updates.SetReadiness(func(checkCtx context.Context, phase string, verify bool) domain.UpdateReadiness {
+			r := s.UpdateReadiness(checkCtx, phase, child.SupportsStationaryPreservation(), verify)
+			if embedded != nil {
+				local := embedded.r.UpdateReadiness(phase)
+				r.Ready = r.Ready && local.Ready
+				r.Blockers = append(r.Blockers, local.Blockers...)
+				r.Notices = append(r.Notices, local.Notices...)
+			}
+
+			if _, err := os.Lstat(filepath.Join(absolute, "updates", selfupdate.PreservationProbeMarker)); !errors.Is(err, os.ErrNotExist) {
+				r.Ready = false
+				r.Blockers = append(r.Blockers, domain.UpdateIssue{Code: "compatibility_probe_unsettled", Kind: "compatibility", Message: "原兼容性检查停止回执尚未确认。", Impact: "尚不能安全替换程序。", Action: "核对原检查进程树与维护回执，不要强制升级。"})
+			}
+			if embeddedInitUncertain {
+				r.Ready = false
+				r.Blockers = append(r.Blockers, domain.UpdateIssue{Code: "local_executor_unavailable", Kind: "runner", Message: "Center 本机执行器状态未能核实。", Impact: "可能仍有待交接执行或回执。", Action: "在 Agent 管理核对本机节点和原执行记录。"})
+			}
+			return r
+		})
 		api.Updates.EnableActivation(func(id string, signed []byte, stagedPath string) error {
 			if *relayFile != "" {
 				if err := updateRelayPreflight(*relayFile, true); err != nil {
@@ -279,10 +308,50 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 			if err := child.ValidateInstall(domain.APIVersion, id, signed, stagedPath); err != nil {
 				return err
 			}
+			preserve := child.SupportsStationaryPreservation()
+			preliminary := s.UpdateReadiness(ctx, "activation", preserve, true)
+			if !preliminary.Ready {
+				return &domain.UpdateBlocked{Readiness: preliminary}
+			}
+			targetCommit := ""
+			needsPreservation := false
+			requiredDelivery := 0
+			for _, n := range preliminary.Notices {
+				if n.Code == "candidate_preserved" || n.Code == "delivery_outcome_preserved" {
+					needsPreservation = true
+				}
+				if n.Code == "delivery_outcome_preserved" {
+					requiredDelivery = domain.DeliveryOutcomeContractVersion
+				}
+			}
+			if needsPreservation {
+				var err error
+				targetCommit, err = child.ValidatePreservationTarget(ctx, domain.APIVersion, store.DataSchemaVersion, id, signed, stagedPath, requiredDelivery)
+				if err != nil {
+					return err
+				}
+			}
 			commit := func() error {
 				return gate.Freeze(ctx, func() error {
-					if e := s.UpdateReady(ctx); e != nil {
-						return e
+					final := s.UpdateReadiness(ctx, "activation", preserve, true)
+					if !final.Ready {
+						return &domain.UpdateBlocked{Readiness: final}
+					}
+					needsWitness := false
+					for _, n := range final.Notices {
+						if n.Code == "candidate_preserved" || n.Code == "delivery_outcome_preserved" {
+							needsWitness = true
+							if targetCommit == "" || (n.Code == "delivery_outcome_preserved" && requiredDelivery != domain.DeliveryOutcomeContractVersion) {
+								final.Ready = false
+								final.Blockers = append(final.Blockers, domain.UpdateIssue{Code: "target_compatibility_unverified", Kind: "compatibility", Message: "候选状态已变化；目标构建的保全兼容性尚未核实。", Impact: "未更换程序，完整保留成果。", Action: "重新预检并明确重试激活。"})
+								return &domain.UpdateBlocked{Readiness: final}
+							}
+						}
+					}
+					if needsWitness {
+						if e := s.WriteUpdateWitness(ctx, selfupdate.CurrentBuild().Commit, targetCommit); e != nil {
+							return e
+						}
 					}
 					return child.RequestInstall(id, signed, stagedPath)
 				})
@@ -359,6 +428,9 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	} else {
 		_, priorErr := os.Lstat(filepath.Join(absolute, "local-agent"))
 		embeddedInitUncertain = !errors.Is(priorErr, os.ErrNotExist)
+	}
+	if e = s.VerifyUpdateWitness(ctx, selfupdate.CurrentBuild().Commit, true); e != nil {
+		return e
 	}
 	if e = child.Ready(ctx); e != nil {
 		return e

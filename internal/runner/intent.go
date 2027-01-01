@@ -81,6 +81,7 @@ func (r *Runner) attemptIntent(ctx context.Context, record *spool) error {
 				p.Completion.Quiescent = false
 				record.PID = 0 // Agent PID cannot prove a later Git tree stopped.
 			}
+			invalidateScopeDeliveryOutcome(record.Assignment.Run, &p.Completion)
 			if saveErr := writePrivateJSON(r.spoolPath(record.Assignment.Run.ID), record); saveErr != nil {
 				return errors.Join(err, saveErr)
 			}
@@ -132,6 +133,9 @@ func (r *Runner) attemptIntent(ctx context.Context, record *spool) error {
 		p.Settled = true
 		if err != nil {
 			p.Completion.Detail = r.safeText("native intent receipt rejected or unavailable; no scope granted: " + shortDetail(err))
+			if enableDeliveryOutcome(record.Assignment.Run) && p.Completion.DeliveryOutcome != nil {
+				p.Completion.Detail = p.Completion.DeliveryOutcome.Diagnosis
+			}
 		}
 		if saveErr := writePrivateJSON(r.spoolPath(run.ID), record); saveErr != nil {
 			return saveErr

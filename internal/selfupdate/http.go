@@ -1,7 +1,9 @@
 package selfupdate
 
 import (
+	"coordica/internal/domain"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -62,6 +64,15 @@ func (m *Manager) HTTP(w http.ResponseWriter, r *http.Request) {
 		status, err = m.StartStage(input.OfferID)
 	}
 	if err != nil {
+		var blocked *domain.UpdateBlocked
+		if errors.As(err, &blocked) {
+			send(http.StatusConflict, struct {
+				Code      string                 `json:"code"`
+				Message   string                 `json:"message"`
+				Readiness domain.UpdateReadiness `json:"readiness"`
+			}{"readiness_blocked", blocked.Error(), blocked.Readiness})
+			return
+		}
 		problem(http.StatusConflict, "更新候选已变化或不可下载，请刷新状态。")
 		return
 	}

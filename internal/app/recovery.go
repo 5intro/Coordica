@@ -17,6 +17,18 @@ func (s *Service) recoverStopped(tx *store.Tx, p domain.Project, t *domain.Task,
 	if t.CurrentRunID != r.ID || t.Generation != r.Generation || !r.Quiescent || (r.State != "stopped" && r.State != "lost") {
 		return false, nil
 	}
+	if deliveryHolding(*t) {
+		t.CurrentRunID = ""
+		if t.DeliveryOutcome.ContinuationState == "claimed" {
+			t.DeliveryOutcome.ContinuationState = "waiting_stop_evidence"
+			t.DeliveryOutcome.Holding = true
+			t.DeliveryOutcome.ResumeAuthorized = false
+			// Keep prior Head as historical provenance, but explicitly block its reuse.
+			t.DeliveryOutcome.Reason = "续作停止但未交回新材料；保留上一快照，先核对原执行以免丢失新改动"
+			t.HoldReason = "delivery_verification"
+		}
+		return true, nil
+	}
 	if domain.TaskFinished(*t) || t.ApprovedVersion == 0 || (t.HoldReason != "" && t.HoldReason != "offline") {
 		t.CurrentRunID = ""
 		return true, nil

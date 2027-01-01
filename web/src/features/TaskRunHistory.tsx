@@ -1,3 +1,4 @@
+import { RunDeliveryOutcome } from './DeliveryOutcome';
 import type { Event, Run, Snapshot, Task } from '../api.generated';
 import { roleLabel, Status, time } from '../components/ui';
 import { awaitingFirstClaim, completedTask, firstClaimLabel, runDetailState } from './taskState';
@@ -59,6 +60,7 @@ export function TaskRunHistory({ task, runs, snapshot, approvedAfterGoalChange }
             nodeName={snapshot.nodes?.find((node) => node.id === run.node_id)?.name || run.node_id} />
           : <small>{time(run.started_at)}</small>}
         {run.detail && <small>{run.detail}</small>}
+        <RunDeliveryOutcome run={run}/>
         <a href={`#runs?id=${encodeURIComponent(run.id)}`}>查看{roleLabel(run.kind)} Run</a>
       </div>
       <Status value={runDetailState(run)} />

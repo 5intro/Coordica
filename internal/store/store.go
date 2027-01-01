@@ -23,6 +23,9 @@ type Store struct {
 	mu      sync.Mutex
 	changes chan struct{}
 }
+
+const DataSchemaVersion = 1
+
 type Tx struct {
 	tx  *sql.Tx
 	ctx context.Context
@@ -69,7 +72,7 @@ func Open(path string) (*Store, error) {
 	}
 	var version int
 	err = db.QueryRow("SELECT version FROM schema_version").Scan(&version)
-	if err != nil || version != 1 {
+	if err != nil || version != DataSchemaVersion {
 		db.Close()
 		return nil, fmt.Errorf("unsupported database schema %d: %v", version, err)
 	}

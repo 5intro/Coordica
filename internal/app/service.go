@@ -150,7 +150,7 @@ func (s *Service) Export(ctx context.Context, a Actor) (domain.Snapshot, error) 
 	return s.snapshot(ctx, a, -1)
 }
 func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain.Snapshot, error) {
-	v := domain.Snapshot{APIVersion: domain.APIVersion, NodeTestsSupported: true, TaskLifecycleRouting: true, ScopePreviewSupported: true, CheckParameterRevisionSupported: true, WorkShareRouting: true, NodeDeliverySupported: true, PublicationTransitionSupported: true, NodeCenterMergeSupported: true, CodexPilotRouting: s.CodexPilotRouting}
+	v := domain.Snapshot{APIVersion: domain.APIVersion, DeliveryOutcomeSupported: true, NodeTestsSupported: true, TaskLifecycleRouting: true, ScopePreviewSupported: true, CheckParameterRevisionSupported: true, WorkShareRouting: true, NodeDeliverySupported: true, PublicationTransitionSupported: true, NodeCenterMergeSupported: true, CodexPilotRouting: s.CodexPilotRouting}
 	if err := owner(a); err != nil {
 		return v, err
 	}
@@ -187,6 +187,11 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 				return err
 			}
 			t := &v.Tasks[i]
+			if v.Project != nil {
+				if err = deliveryOutcomePresentation(tx, *v.Project, t, s.Now()); err != nil {
+					return err
+				}
+			}
 			if v.RepositoryNetworkIssue != nil && t.State == "ready" && t.HoldReason == "" && t.DispatchWaitReason == "" {
 				t.DispatchWaitReason = "repository_unavailable"
 			}
@@ -379,7 +384,7 @@ func (s *Service) CreateTask(ctx context.Context, a Actor, key string, t domain.
 		if t.MergeNodeID != "" && t.MergeNodeID != "center" {
 			t.DevelopmentNodeID = t.MergeNodeID
 		}
-		clean := domain.Task{DevelopmentNodeID: t.DevelopmentNodeID, ReviewNodeID: t.ReviewNodeID, MergeNodeID: t.MergeNodeID, WorkShareID: t.WorkShareID, ParentTaskID: t.ParentTaskID, CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
+		clean := domain.Task{ArtifactType: t.ArtifactType, DevelopmentNodeID: t.DevelopmentNodeID, ReviewNodeID: t.ReviewNodeID, MergeNodeID: t.MergeNodeID, WorkShareID: t.WorkShareID, ParentTaskID: t.ParentTaskID, CodexPilotNodeID: t.CodexPilotNodeID, ID: ID("task_"), Version: 1, Title: t.Title, Description: t.Description, Acceptance: t.Acceptance, RequirementIDs: t.RequirementIDs, Dependencies: t.Dependencies, AllowedPaths: t.AllowedPaths, HotResources: t.HotResources, Tool: t.Tool, State: "draft", AuthorizationVersion: 1, BudgetSeconds: t.BudgetSeconds, MaxRunSeconds: t.MaxRunSeconds, MaxRepairs: t.MaxRepairs, MaxRetries: t.MaxRetries, CreatedAt: s.Now(), TestRunID: t.TestRunID}
 		var bindingErr error
 		clean.RequirementRevisions, bindingErr = requirementBindings(tx, clean.RequirementIDs)
 		if bindingErr != nil {
@@ -441,6 +446,14 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			t.State = "ready"
 			t.ApprovedVersion = t.Version + 1
 		case "pause":
+			if deliveryHolding(t) {
+				if !t.DeliveryOutcome.ResumeAuthorized && t.DeliveryOutcome.ContinuationState != "claimed" {
+					return nil, domain.Fail("conflict", "原交付已保留技术阻断，不能改为普通暂停")
+				}
+				if t.DeliveryOutcome.ResumeAuthorized {
+					revokeUnusedDeliveryResume(&t)
+				}
+			}
 			if domain.TaskFinished(t) {
 				return nil, domain.Fail("conflict", "任务已结束")
 			}
@@ -454,6 +467,9 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 				return nil, err
 			}
 		case "resume":
+			if deliveryHolding(t) {
+				return nil, domain.Fail("conflict", "原交付需从固定快照显式接续")
+			}
 			if t.HoldReason == "check_configuration" {
 				return nil, domain.Fail("conflict", "请先修正检查参数并显式重新验证原候选")
 			}
@@ -641,6 +657,19 @@ func (s *Service) ProjectAction(ctx context.Context, a Actor, key, action string
 		switch action {
 		case "pause":
 			p.Paused = true
+			tasks, err := store.List[domain.Task](tx, "task")
+			if err != nil {
+				return nil, err
+			}
+			for _, task := range tasks {
+				if task.DeliveryOutcome != nil && task.DeliveryOutcome.ResumeAuthorized {
+					revokeUnusedDeliveryResume(&task)
+					task.Version++
+					if err = tx.Put("task", task.ID, task); err != nil {
+						return nil, err
+					}
+				}
+			}
 			if e := stopPlanning(tx); e != nil {
 				return nil, e
 			}

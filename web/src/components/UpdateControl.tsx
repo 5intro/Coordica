@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiClient, messageOf } from '../api/client';
 import { UpdateTrustDetails, type SupervisorTrust } from './UpdateTrustDetails';
+import { UpdateReadinessDetails, readinessState, type UpdateReadiness } from './UpdateReadiness';
 
 export type UpdateBuild = { commit: string; clean: boolean; platform: string; tag?: string };
 export type UpdateObservation = { build?: UpdateBuild; restart?: 'pending' | 'target' | 'old' | 'timeout' };
@@ -13,6 +14,7 @@ type UpdateStatus = {
   failure_code?: string;
   trust?: { source: string; fingerprint?: string };
   supervisor?: SupervisorTrust;
+  readiness?: UpdateReadiness;
   staged_offer?: { id: string; tag: string; commit: string };
   offer?: { id: string; tag: string; commit: string };
 };
@@ -77,8 +79,21 @@ export function UpdateControl({ client, onObservation }: { client: ApiClient; on
     void read();
     return () => { stopped = true; clearTimeout(timer); controller.abort(); };
   }, [client, status?.state]);
+  const phase = status?.state === 'staged' ? 'activation' : 'download';
+  const readiness = readinessState(status?.readiness, phase);
+  const allowsOperation = readiness === 'ready' || readiness === 'legacy';
+  async function refreshReadiness() {
+    if (pending) return;
+    setPending(true); setError('');
+    try {
+      const next = await client.read<UpdateStatus>('/local/update');
+      if (!validState(next)) throw new Error('更新状态无法核实。');
+      setStatus(next); observe(next);
+    } catch (failure) { setError(messageOf(failure)); }
+    finally { setPending(false); }
+  }
   async function action(kind: 'check' | 'stage' | 'install') {
-    if (pending || (kind !== 'check' && (!status?.offer || error || (kind === 'stage' ? status.state !== 'available' : status.state !== 'staged' || !status.can_activate)))) return;
+    if (pending || (kind !== 'check' && (!allowsOperation || !status?.offer || error || (kind === 'stage' ? status.state !== 'available' : status.state !== 'staged' || !status.can_activate)))) return;
     if (kind !== 'check' && status?.can_activate && status.offer) { restartRef.current = undefined; setRestart(undefined); setRequestedCommit(status.offer.commit); }
     setPending(true); setError('');
     try {
@@ -98,18 +113,21 @@ export function UpdateControl({ client, onObservation }: { client: ApiClient; on
       {status?.state === 'available' && !error ? '发现更新' : '软件更新'}
     </summary>
     <div className="workspace-update-panel" role="status">
-      <strong>{status?.offer?.tag ?? status?.build.tag ?? '本机程序'}</strong>
+      <strong>当前运行：{status?.build.tag ?? '本机程序'}</strong>
       {status?.build.commit && <small>当前提交 {status.build.commit.slice(0, 8)}{!status.build.clean && '（构建身份未确认）'}</small>}
-      {status?.offer && <small>目标提交 {status.offer.commit.slice(0, 8)}</small>}
+      {status?.offer && <small>目标版本 {status.offer.tag} · 提交 {status.offer.commit.slice(0, 8)}</small>}
+      {status?.state === 'staged' && status.offer && <small>已校验暂存：{status.offer.tag} · {status.offer.commit.slice(0, 8)}（尚未运行）</small>}
       <p>{restart === 'pending' && error ? '程序正在重启，正在自动重连；请勿重复安装。' : restart === 'old' ? '重新连接后仍未看到目标版本。可能已回退或尚未完成，请核对监督器回执。' : restart === 'timeout' ? '重启等待超时，未确认目标版本。请检查健康状态与监督器回执，不要重复安装。' : error || (requestedCommit && status?.build.clean && status.build.commit === requestedCommit ? '已启动目标版本。' : status?.message) || '正在读取本机更新状态…'}</p>
       {requestedCommit && status?.build.clean && status.build.commit === requestedCommit && <small>如需显示新版页面资源，请刷新网页。</small>}
       {status?.staged_offer && status.staged_offer.id !== status.offer?.id && <small>保留已暂存 {status.staged_offer.tag}，直至新制品核验成功。</small>}
       {(status?.state === 'unconfigured' || status?.state === 'staged' && !status.can_activate || status?.failure_code === 'network' || status?.failure_code === 'tls' || status?.failure_code === 'timeout' || status?.failure_code === 'relay_preflight' || status?.failure_code === 'platform_unpublished') && <a href="https://github.com/5intro/Coordica/blob/main/examples/acceptance/UPDATE-CHANNEL.md" target="_blank" rel="noreferrer">更新配置与网络排查说明 ↗</a>}
+      {status && (status.state === 'available' || status.state === 'staged') && <UpdateReadinessDetails readiness={status.readiness} phase={phase} canActivate={status.can_activate}/>}
       {status && <UpdateTrustDetails trust={status.trust} supervisor={status.supervisor} canActivate={status.can_activate}/>}
       <div className="actions">
         <button type="button" className="secondary" disabled={!canCheck} onClick={() => void action('check')}>检查更新</button>
-        {status?.state === 'available' && !error && <button type="button" className="primary" disabled={busy} onClick={() => void action('stage')}>{status.can_activate ? '更新并重启' : '下载并校验'}</button>}
-        {status?.can_activate && status.state === 'staged' && !error && <button type="button" className="primary" disabled={busy} onClick={() => void action('install')}>重试安装并重启</button>}
+        {status && (status.state === 'available' || status.state === 'staged') && <button type="button" className="secondary" disabled={busy} onClick={() => void refreshReadiness()}>重新核对停机准备</button>}
+        {status?.state === 'available' && !error && <button type="button" className="primary" disabled={busy || !allowsOperation} onClick={() => void action('stage')}>{status.can_activate ? readiness === 'legacy' ? '旧版：下载并尝试重启' : '更新并重启' : '下载并校验'}</button>}
+        {status?.can_activate && status.state === 'staged' && !error && <button type="button" className="primary" disabled={busy || !allowsOperation} onClick={() => void action('install')}>{readiness === 'legacy' ? '旧版：尝试安装并重启' : '安装并重启'}</button>}
         {status?.state === 'staged' && <small>安装与重启尚未执行。</small>}
       </div>
     </div>

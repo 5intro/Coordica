@@ -1,3 +1,4 @@
+import { technicalDeliveryHold } from './DeliveryOutcome';
 import type { Snapshot, Run, Candidate, Node, Capability, Task, Decision, ScopeAssessment } from '../api.generated';
 import type { Page } from '../App';
 import { scopeRequests } from './ScopeRequests';
@@ -70,6 +71,7 @@ export function decisionRecords(snapshot: Snapshot): BlockRecord[] {
   const filtered = blockRecords(snapshot).filter(row => {
     if (row.repairDecision) return row.repairDecision.inbox;
     if (row.decision) return !isOperationalDecision(row.decision);
+    if (row.page === 'tasks' && row.task && technicalDeliveryHold(row.task)) return false;
     if (row.page === 'tasks' && ['human_decision','budget','check_configuration','scope'].includes(row.reason)) return true;
     if (row.page === 'tasks' && row.task?.hold_reason === 'scope_requested' && row.scopeRequests?.some(r=>r.state==='awaiting_owner' && r.task_id===row.task?.id)) return true;
     return row.id.startsWith('candidate:') && (snapshot.candidates ?? []).some(c=>c.id===row.target && c.state==='ready_to_land' && protectedCandidate(snapshot,c));

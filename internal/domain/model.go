@@ -70,8 +70,10 @@ type RequirementProposal struct {
 	Body          string `json:"body"`
 }
 type Task struct {
-	LeaderApproval    *LeaderTaskApproval `json:"leader_approval,omitempty"`
-	ScopeContinuation *ScopeContinuation  `json:"scope_continuation,omitempty"`
+	ArtifactType      string                 `json:"artifact_type,omitempty"`
+	DeliveryOutcome   *DeliveryOutcomeStatus `json:"delivery_outcome,omitempty"`
+	LeaderApproval    *LeaderTaskApproval    `json:"leader_approval,omitempty"`
+	ScopeContinuation *ScopeContinuation     `json:"scope_continuation,omitempty"`
 
 	DevelopmentNodeID string `json:"development_node_id,omitempty"`
 	ReviewNodeID      string `json:"review_node_id,omitempty"`
@@ -165,6 +167,9 @@ type Node struct {
 	TokenHash              string           `json:"-"`
 }
 type Run struct {
+	DeliveryOutcomeVersion    int                        `json:"delivery_outcome_version,omitempty"`
+	DeliveryOutcome           *DeliveryOutcomeReport     `json:"delivery_outcome,omitempty"`
+	DeliveryBase              string                     `json:"delivery_base,omitempty"`
 	ReviewCommandObservations []ReviewCommandObservation `json:"review_command_observations,omitempty"`
 
 	FixedHandoffDigest        string `json:"fixed_handoff_digest,omitempty"`
@@ -278,9 +283,10 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
-	RepairDecisions        map[string]RepairDecision `json:"repair_decisions,omitempty"`
-	FixedCandidateHandoffs []FixedCandidateHandoff   `json:"fixed_candidate_handoffs,omitempty"`
-	RepositoryNetworkIssue *RepositoryNetworkIssue   `json:"repository_network_issue,omitempty"`
+	DeliveryOutcomeSupported bool                      `json:"delivery_outcome_supported,omitempty"`
+	RepairDecisions          map[string]RepairDecision `json:"repair_decisions,omitempty"`
+	FixedCandidateHandoffs   []FixedCandidateHandoff   `json:"fixed_candidate_handoffs,omitempty"`
+	RepositoryNetworkIssue   *RepositoryNetworkIssue   `json:"repository_network_issue,omitempty"`
 	// Center receipt clock at the end of this dashboard snapshot (not the browser clock).
 	ServerTime                      *time.Time       `json:"server_time,omitempty"`
 	NodeTestsSupported              bool             `json:"node_tests_supported,omitempty"`
@@ -401,6 +407,7 @@ type RegisterResponse struct {
 const AssignmentContextVersion = 1
 
 type ClaimRequest struct {
+	DeliveryOutcomeVersion   int `json:"delivery_outcome_version,omitempty"`
 	FixedHandoffVersion      int `json:"fixed_handoff_version,omitempty"`
 	ScopeContinuationVersion int `json:"scope_continuation_version,omitempty"`
 
@@ -449,6 +456,7 @@ type HeartbeatResponse struct {
 const CompletionTerminalFailure = "terminal_failure"
 
 type CompleteRequest struct {
+	DeliveryOutcome           *DeliveryOutcomeReport     `json:"delivery_outcome,omitempty"`
 	ReviewCommandObservations []ReviewCommandObservation `json:"review_command_observations,omitempty"`
 
 	ScopePreservation *ScopePreservationReceipt `json:"scope_preservation,omitempty"`
@@ -542,6 +550,9 @@ func ValidateProject(p Project) error {
 	return nil
 }
 func ValidateTask(t Task) error {
+	if !ValidDeliveryArtifactType(t.ArtifactType) {
+		return Fail("invalid_input", "任务成果类型无效")
+	}
 	if strings.TrimSpace(t.Title) == "" || strings.TrimSpace(t.Description) == "" || strings.TrimSpace(t.Acceptance) == "" || len(t.AllowedPaths) == 0 {
 		return Fail("invalid_input", "任务必须包含标题、目标、验收和允许路径")
 	}

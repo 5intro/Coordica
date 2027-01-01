@@ -2040,6 +2040,9 @@
             "null"
           ]
         },
+        "delivery_outcome_version": {
+          "type": "integer"
+        },
         "execution_intent_version": {
           "type": "integer"
         },
@@ -2084,6 +2087,16 @@
       "properties": {
         "artifact_id": {
           "type": "string"
+        },
+        "delivery_outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeliveryOutcomeReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "detail": {
           "type": "string"
@@ -3565,6 +3578,173 @@
         "expected_source_version",
         "action",
         "evidence"
+      ],
+      "type": "object"
+    },
+    "DeliveryOutcomeReport": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_state": {
+          "type": "string"
+        },
+        "changed_files": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "continuation_conditions": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "diagnosis": {
+          "type": "string"
+        },
+        "diagnostic_code": {
+          "type": "string"
+        },
+        "last_successful_step": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "process_exit_code": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "process_state": {
+          "type": "string"
+        },
+        "remaining_items": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "outcome",
+        "remaining_items",
+        "continuation_conditions"
+      ],
+      "type": "object"
+    },
+    "DeliveryOutcomeStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "type": "string"
+        },
+        "artifact_state": {
+          "type": "string"
+        },
+        "base": {
+          "type": "string"
+        },
+        "can_resume": {
+          "type": "boolean"
+        },
+        "continuation_state": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string"
+        },
+        "holding": {
+          "type": "boolean"
+        },
+        "needs_owner_verification": {
+          "type": "boolean"
+        },
+        "original_base": {
+          "type": "string"
+        },
+        "original_node_id": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "report": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeliveryOutcomeReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resume_authorized": {
+          "type": "boolean"
+        },
+        "resume_digest": {
+          "type": "string"
+        },
+        "resume_main": {
+          "type": "string"
+        },
+        "source_run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome",
+        "source_run_id",
+        "original_node_id",
+        "artifact_state",
+        "base",
+        "original_base",
+        "reason",
+        "holding",
+        "can_resume",
+        "needs_owner_verification"
+      ],
+      "type": "object"
+    },
+    "DeliveryResumeRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_head": {
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "source_run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "source_run_id",
+        "expected_head",
+        "reason"
       ],
       "type": "object"
     },
@@ -9217,6 +9397,22 @@
           "format": "date-time",
           "type": "string"
         },
+        "delivery_base": {
+          "type": "string"
+        },
+        "delivery_outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeliveryOutcomeReport"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "delivery_outcome_version": {
+          "type": "integer"
+        },
         "detail": {
           "type": "string"
         },
@@ -10111,6 +10307,9 @@
             "null"
           ]
         },
+        "delivery_outcome_supported": {
+          "type": "boolean"
+        },
         "events": {
           "items": {
             "$ref": "#/$defs/Event"
@@ -10369,6 +10568,9 @@
         "approved_version": {
           "type": "integer"
         },
+        "artifact_type": {
+          "type": "string"
+        },
         "assigned_node_id": {
           "type": "string"
         },
@@ -10398,6 +10600,16 @@
         },
         "current_run_id": {
           "type": "string"
+        },
+        "delivery_outcome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeliveryOutcomeStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "dependencies": {
           "items": {
@@ -11531,6 +11743,84 @@
         "enabled",
         "implement",
         "review"
+      ],
+      "type": "object"
+    },
+    "UpdateIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "impact": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "kind",
+        "message",
+        "impact",
+        "action"
+      ],
+      "type": "object"
+    },
+    "UpdateReadiness": {
+      "additionalProperties": false,
+      "properties": {
+        "blockers": {
+          "items": {
+            "$ref": "#/$defs/UpdateIssue"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "checked_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "notices": {
+          "items": {
+            "$ref": "#/$defs/UpdateIssue"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": "string"
+        },
+        "ready": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "phase",
+        "checked_at",
+        "ready",
+        "blockers",
+        "notices"
       ],
       "type": "object"
     },

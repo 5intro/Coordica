@@ -44,8 +44,9 @@ type Config struct {
 	PollInterval           time.Duration      `json:"poll_interval,omitempty"`
 }
 type Runner struct {
-	reprobeAfterFailure atomic.Bool
-	dshCLI              dshCLIState
+	reprobeAfterFailure      atomic.Bool
+	deliveryOutcomeSupported atomic.Bool
+	dshCLI                   dshCLIState
 
 	preflightUnknown  bool
 	preflightRunning  bool
@@ -428,6 +429,9 @@ func (r *Runner) pendingClaim(ctx context.Context, capabilities []domain.Capabil
 	if err := readJSON(path, &pending); errors.Is(err, os.ErrNotExist) {
 		pending = claimPending{Key: randomKey(), Request: domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities,
 			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), NodeCenterMergeVersion: r.nodeCenterMergeVersion(), ScopeContinuationVersion: 1, FixedHandoffVersion: domain.FixedHandoffVersion}}
+		if r.deliveryOutcomeSupported.Load() {
+			pending.Request.DeliveryOutcomeVersion = domain.DeliveryOutcomeContractVersion
+		}
 		r.attachExecutionPreflight(&pending.Request)
 		if err := writePrivateJSON(path, pending); err != nil {
 			return claimPending{}, err
@@ -444,7 +448,35 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 	request := domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities, AssignmentContextVersion: domain.AssignmentContextVersion,
 		ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), NodeCenterMergeVersion: r.nodeCenterMergeVersion(), ScopeContinuationVersion: 1, FixedHandoffVersion: domain.FixedHandoffVersion}
 	r.attachExecutionPreflight(&request)
-	_, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, nil)
+	// An old-compatible authenticated heartbeat discovers capability on first
+	// connection. Before a fresh v1 claim, commit a second presence containing
+	// the exact same version and capability payload: Windows compares their
+	// full digests. Reconnect to a legacy Center reverts only presence, never
+	// an existing durable claim.
+	supportedPreviously := r.deliveryOutcomeSupported.Load()
+	if supportedPreviously {
+		request.DeliveryOutcomeVersion = domain.DeliveryOutcomeContractVersion
+	}
+	send := func() (bool, error) {
+		var reply deliveryPresenceReply
+		_, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, &reply)
+		return err == nil && reply.supported(), err
+	}
+	supported, err := send()
+	if request.DeliveryOutcomeVersion != 0 && (err == nil && !supported || deliveryPresenceUnknown(err)) {
+		request.DeliveryOutcomeVersion = 0
+		supported, err = send()
+	}
+	if err == nil && supported && request.DeliveryOutcomeVersion == 0 {
+		request.DeliveryOutcomeVersion = domain.DeliveryOutcomeContractVersion
+		supported, err = send()
+		if err == nil && !supported || deliveryPresenceUnknown(err) {
+			request.DeliveryOutcomeVersion = 0
+			_, err = send()
+			supported = false
+		}
+	}
+	r.deliveryOutcomeSupported.Store(err == nil && supported && request.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion)
 	if err != nil {
 		return r.legacyPresence(ctx, capabilities, err)
 	}
@@ -508,7 +540,7 @@ func (r *Runner) recoverRecords(ctx context.Context) error {
 		if err != nil {
 			quiet = false
 		}
-		request := domain.CompleteRequest{Generation: record.Assignment.Run.Generation, Status: "stopped", Detail: "Runner restarted; preserved workspace and reconciled prior process", Quiescent: quiet}
+		request := domain.CompleteRequest{Generation: record.Assignment.Run.Generation, Status: "stopped", Detail: "Runner restarted; preserved workspace and reconciled prior process", Quiescent: quiet, DeliveryOutcome: deliveryReportRestart(record.Assignment.Run, quiet)}
 		if !quiet {
 			request.Detail = "Runner restarted; prior process quiescence cannot be confirmed"
 			r.report("recovery.process_unknown", record.Assignment.Run.ID, request.Detail)

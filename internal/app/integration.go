@@ -195,6 +195,7 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 	var p domain.Project
 	var material domain.Artifact
 	var goalScope *gitops.Scope
+	var negotiated bool
 	e := s.DB.View(ctx, func(tx *store.Tx) error {
 		if e := tx.Get("task", c.TaskID, &t); e != nil {
 			return e
@@ -213,6 +214,12 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 		goalScope, e = currentGoalScope(tx)
 		if e != nil {
 			return e
+		}
+		var producer domain.Run
+		if err := tx.Get("run", c.SourceRunID, &producer); err == nil {
+			negotiated = producer.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion
+		} else if !errors.Is(err, domain.ErrNotFound) {
+			return err
 		}
 		return tx.Get("candidate_artifact", c.ID, &material)
 	})
@@ -242,6 +249,10 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 		var diff gitops.DiffResult
 		diff, e = w.Git.CheckScope(ctx, w.repo(), gitops.OID(c.Base), gitops.OID(c.Head), scope)
 		c.Protected = len(diff.Scope.Protected) > 0
+		if e == nil && negotiated && len(diff.Changes) == 0 {
+			w.mu.Unlock()
+			return w.holdEmptyDelivery(ctx, c)
+		}
 		if e == nil && goalScope != nil {
 			_, e = w.Git.CheckScope(ctx, w.repo(), gitops.OID(c.Base), gitops.OID(c.Head), goalScope)
 		}
@@ -305,6 +316,7 @@ func (w *Integrator) validate(ctx context.Context, c domain.Candidate) error {
 	s := w.Service
 	var r domain.Run
 	var p domain.Project
+	requiredChecks := false
 	e := s.DB.Update(ctx, func(tx *store.Tx) error {
 		var t domain.Task
 		if e := tx.Get("task", c.TaskID, &t); e != nil {
@@ -323,6 +335,12 @@ func (w *Integrator) validate(ctx context.Context, c domain.Candidate) error {
 			return domain.Fail("conflict", "候选暂不可验证")
 		}
 		c = latest
+		var producer domain.Run
+		if err := tx.Get("run", c.SourceRunID, &producer); err == nil {
+			requiredChecks = producer.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion && t.ArtifactType != "document"
+		} else if !errors.Is(err, domain.ErrNotFound) {
+			return err
+		}
 		if c.State != "prechecking" && (c.Review == nil || c.Review.Verdict != "approve" || c.Review.Candidate != c.Commit) {
 			return domain.Fail("conflict", "缺少固定候选独立评审")
 		}
@@ -407,6 +425,9 @@ func (w *Integrator) validate(ctx context.Context, c domain.Candidate) error {
 	}
 	if errors.Is(e, process.ErrTreeNotStopped) {
 		quiescent = false
+	}
+	if e == nil && requiredChecks && len(candidateChecks(p, c)) == 0 {
+		e = &checkexec.Failure{Kind: "check_configuration", Check: "delivery_evidence", Cause: errors.New("实现任务未配置有效的注册检查；保留固定候选，补充检查后重新验证")}
 	}
 	if e == nil {
 		results, quiescent, e = checkexec.Run(runCtx, work, candidateChecks(p, c), validationEnv())
@@ -517,6 +538,11 @@ func (w *Integrator) finishValidation(ctx context.Context, r domain.Run, c domai
 			if err = tx.Put("candidate", cand.ID, cand); err != nil {
 				return err
 			}
+			if cand.State == "ready_to_land" || cand.State == "review_only" {
+				if err = refreshDeliveryVerification(tx, project, &t, cand); err != nil {
+					return err
+				}
+			}
 		} else {
 			if t.HoldReason == "" && t.State != "cancelled" && t.State != "integrated" {
 				t.HoldReason = "offline"
@@ -585,6 +611,14 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 		if !candidateAuthority(tx, task, p, c) {
 			return domain.Fail("authorization_changed", "candidate baseline or authority changed")
 		}
+		required, verified, e := deliveryEvidence(tx, task, p, c)
+		if e != nil {
+			return e
+		}
+		if required && !verified {
+			return &integrationStageError{stage: "pre_intent_gate", code: "delivery_verification", message: "业务交付证据尚未核验；未发起远端发布"}
+		}
+
 		if domain.GitHubPublication(p) {
 			return tx.Get("pull_request", task.ID, &binding)
 		}
@@ -681,6 +715,13 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 			return err
 		} else if held {
 			return nil
+		}
+		required, verified, e := deliveryEvidence(tx, t, project, current)
+		if e != nil {
+			return e
+		}
+		if required && !verified {
+			return &integrationStageError{stage: "pre_intent_gate", code: "delivery_verification", message: "业务交付证据尚未核验；未发起远端发布"}
 		}
 		if current.Protected && current.ApprovedCommit != current.Commit {
 			if !domain.GitHubPublication(project) {

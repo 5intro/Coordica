@@ -2,6 +2,7 @@ package selfupdate
 
 import (
 	"context"
+	"coordica/internal/domain"
 	"errors"
 	"io"
 	"net/http"
@@ -108,5 +109,68 @@ func TestManagerManagedActivationRequiresExplicitRetryAfterBlocked(t *testing.T)
 	awaitState(t, m, "staged")
 	if attempts.Load() != 2 || downloads.Load() != 1 {
 		t.Fatal("retry did not preserve original verified offer")
+	}
+}
+
+func TestManagerReadinessBeforeDownloadAndAfterStageHTTP(t *testing.T) {
+	raw, pub, manifest, b, now := fixture(t)
+	var downloads, attempts atomic.Int32
+	var stopConfirmed atomic.Bool
+	c := Client()
+	c.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		content := string(raw)
+		if r.URL.String() == releaseRoot+"download/"+manifest.Tag+"/"+manifest.Artifacts[0].Name {
+			downloads.Add(1)
+			content = "fixture"
+			stopConfirmed.Store(false)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(content)), Header: make(http.Header), Request: r}, nil
+	})
+	m := newManager(t.Context(), c, pub, b, "v1", t.TempDir(), func() time.Time { return now })
+	m.SetReadiness(func(_ context.Context, phase string, verify bool) domain.UpdateReadiness {
+		r := domain.UpdateReadiness{Ready: stopConfirmed.Load(), CheckedAt: now, Phase: phase, Blockers: []domain.UpdateIssue{}, Notices: []domain.UpdateIssue{}}
+		if !r.Ready {
+			r.Blockers = append(r.Blockers, domain.UpdateIssue{Code: "run_stop_unconfirmed", Kind: "run", ID: "run_example", Message: "stop evidence pending", Impact: "kept", Action: "confirm"})
+		}
+		return r
+	})
+	m.EnableActivation(func(string, []byte, string) error {
+		attempts.Add(1)
+		return &domain.UpdateBlocked{Readiness: domain.UpdateReadiness{Phase: "activation", Ready: false, Blockers: []domain.UpdateIssue{{Code: "target_compatibility_unverified", Kind: "compatibility", Message: "signed target unsupported"}}, Notices: []domain.UpdateIssue{}}}
+	})
+	s := awaitState(t, m, "available")
+	post := func(path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("POST", "/api/v1/local/update/"+path, strings.NewReader(`{"offer_id":"`+s.Offer.ID+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Coordica-Local", "1")
+		w := httptest.NewRecorder()
+		m.HTTP(w, req)
+		return w
+	}
+	if s.Readiness == nil || s.Readiness.Ready || s.Readiness.Phase != "download" {
+		t.Fatal(s)
+	}
+	blocked := post("stage")
+	if blocked.Code != 409 || !strings.Contains(blocked.Body.String(), "run_stop_unconfirmed") || downloads.Load() != 0 {
+		t.Fatal("pre-download gate not enforced", blocked.Code, blocked.Body.String())
+	}
+	stopConfirmed.Store(true)
+	if w := post("stage"); w.Code != 202 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	s = awaitState(t, m, "staged")
+	if downloads.Load() != 1 || attempts.Load() != 0 || s.Readiness == nil || s.Readiness.Ready || s.Readiness.Phase != "activation" {
+		t.Fatal("post-download readiness did not prevent activation", s)
+	}
+	stopConfirmed.Store(true)
+	if w := post("install"); w.Code != 202 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	s = awaitState(t, m, "staged")
+	if attempts.Load() != 1 || s.Readiness == nil || s.Readiness.Ready || s.Readiness.Blockers[0].Code != "target_compatibility_unverified" || s.Build.Commit != b.Commit {
+		t.Fatal("target compatibility error was lost or mislabeled", s)
+	}
+	if w := post("install"); w.Code != 409 || attempts.Load() != 1 || downloads.Load() != 1 {
+		t.Fatal("immutable incompatible target replayed", w.Code, attempts.Load())
 	}
 }

@@ -110,6 +110,8 @@ func buildConsoles(t *testing.T) (consoleBuild, consoleBuild, consoleBuild) {
 }
 
 type fixtureChannel struct {
+	signed    []byte
+	public    ed25519.PublicKey
 	env       []string
 	downloads atomic.Int32
 }
@@ -148,7 +150,7 @@ func newFixtureChannel(t *testing.T, b consoleBuild, windowsOnly bool) *fixtureC
 		})
 		mustFixture(t, err)
 	}
-	ch := new(fixtureChannel)
+	ch := &fixtureChannel{signed: signed, public: key.Public().(ed25519.PublicKey)}
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/" + Repository + "/releases/latest/download/" + manifestName:

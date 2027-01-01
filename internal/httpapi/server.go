@@ -738,6 +738,15 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.RecordDSHResumeResult(ctx, a, key, parts[1], in)
 		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[1] != "" && parts[2] == "delivery-resume":
+		var in domain.DeliveryResumeRequest
+		if err = decode(r, &in); err == nil {
+			if s.Integration == nil {
+				err = domain.Fail("conflict", "Center 集成程序尚不可用")
+			} else {
+				result, err = s.Integration.ResumeDelivery(ctx, a, key, parts[1], in)
+			}
+		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "retry-review-evidence":
 		var in domain.ReviewInputRetryRequest
 		if err = decode(r, &in); err == nil {
@@ -794,6 +803,12 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.ClaimRequest
 		if err = decode(r, &in); err == nil {
 			err = s.Service.ReportNodePresence(ctx, a, in)
+			if err == nil {
+				// Existing Runner clients ignore this response. New clients
+				// opt in to the typed outcome only after the authenticated
+				// Center explicitly advertises its accepted contract version.
+				result = map[string]int{"delivery_outcome_version": domain.DeliveryOutcomeContractVersion}
+			}
 		}
 	case path == "runner/node-delivery/next":
 		result, err = s.Service.NextNodeDelivery(ctx, a)
@@ -892,6 +907,18 @@ func decode(r *http.Request, out any) error {
 		required = []string{"expected_version", "digest"}
 	case *domain.ProjectPolicyRequest:
 		required = []string{"expected_version", "checks", "protected_paths"}
+	case *domain.DeliveryResumeRequest:
+		required = []string{"expected_version", "source_run_id", "expected_head", "reason"}
+		var fields map[string]json.RawMessage
+		if jsoninput.Decode(body, &fields, 64<<10) != nil || len(fields) != len(required) {
+			return domain.Fail("invalid_input", "接续请求字段须精确匹配")
+		}
+		for _, name := range required {
+			if _, ok := fields[name]; !ok {
+				return domain.Fail("invalid_input", "接续请求字段须精确匹配")
+			}
+		}
+
 	}
 	if required != nil {
 		if e := jsoninput.Required(body, required...); e != nil {

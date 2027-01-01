@@ -257,6 +257,7 @@ func runRunner(ctx context.Context, args []string) error {
 		view := &nodeconsole.Server{Network: network, API: api, ExpectedNodeID: r.Config().NodeID, DSHCLI: r, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
 		if child != nil {
 			view.Updates.SetSupervisedChild(child)
+			view.Updates.SetReadiness(func(_ context.Context, phase string, _ bool) domain.UpdateReadiness { return r.UpdateReadiness(phase) })
 			view.Updates.EnableActivation(func(id string, signed []byte, staged string) error {
 				if cfg.Relay != nil {
 					if e := updateRelayPreflight(cfg.Relay.ConfigFile, false); e != nil {

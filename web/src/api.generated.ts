@@ -373,6 +373,60 @@ export interface ChatDetail {
   version: number;
   item: ChatItem;
 }
+export interface DeliveryOutcomeReport {
+  outcome: string;
+  last_successful_step?: string;
+  remaining_items: (string)[] | null;
+  diagnostic_code?: string;
+  diagnosis?: string;
+  continuation_conditions: (string)[] | null;
+  process_exit_code?: number | null;
+  process_state?: string;
+  artifact_state?: string;
+  changed_files?: number | null;
+}
+export interface DeliveryOutcomeStatus {
+  outcome: string;
+  source_run_id: string;
+  original_node_id: string;
+  artifact_id?: string;
+  artifact_state: string;
+  head?: string;
+  base: string;
+  original_base: string;
+  report?: DeliveryOutcomeReport | null;
+  reason: string;
+  holding: boolean;
+  can_resume: boolean;
+  needs_owner_verification: boolean;
+  continuation_state?: string;
+  resume_authorized?: boolean;
+  resume_main?: string;
+  resume_digest?: string;
+}
+export interface DeliveryResumeRequest {
+  expected_version: number;
+  source_run_id: string;
+  expected_head: string;
+  reason: string;
+}
+export interface UpdateIssue {
+  code: string;
+  kind: string;
+  id?: string;
+  task_id?: string;
+  state?: string;
+  message: string;
+  impact: string;
+  action: string;
+}
+export interface UpdateReadiness {
+  phase: string;
+  checked_at: string;
+  ready: boolean;
+  blockers: (UpdateIssue)[] | null;
+  notices: (UpdateIssue)[] | null;
+}
 export interface RepositoryNetworkIssue {
   operation?: string;
   stage: string;
@@ -1293,6 +1347,8 @@ export interface RunnerTestReceipt {
   failed: number;
 }
 export interface Task {
+  artifact_type?: string;
+  delivery_outcome?: DeliveryOutcomeStatus | null;
   leader_approval?: LeaderTaskApproval | null;
   scope_continuation?: ScopeContinuation | null;
   development_node_id?: string;
@@ -1550,6 +1606,9 @@ export interface RunProgress {
   state: string;
 }
 export interface Run {
+  delivery_outcome_version?: number;
+  delivery_outcome?: DeliveryOutcomeReport | null;
+  delivery_base?: string;
   review_command_observations?: (ReviewCommandObservation)[] | null;
   fixed_handoff_digest?: string;
   scope_preservation_required?: boolean;
@@ -1806,6 +1865,7 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  delivery_outcome_supported?: boolean;
   repair_decisions?: Record<string, RepairDecision>;
   fixed_candidate_handoffs?: (FixedCandidateHandoff)[] | null;
   repository_network_issue?: RepositoryNetworkIssue | null;
@@ -1894,6 +1954,7 @@ export interface RegisterResponse {
   token: string;
 }
 export interface ClaimRequest {
+  delivery_outcome_version?: number;
   fixed_handoff_version?: number;
   scope_continuation_version?: number;
   execution_preflight_version?: number;
@@ -1945,6 +2006,7 @@ export interface HeartbeatResponse {
   lease_until: string;
 }
 export interface CompleteRequest {
+  delivery_outcome?: DeliveryOutcomeReport | null;
   review_command_observations?: (ReviewCommandObservation)[] | null;
   scope_preservation?: ScopePreservationReceipt | null;
   execution_failure_code?: string;

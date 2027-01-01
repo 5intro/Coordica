@@ -552,7 +552,7 @@ Coordica 不会修改仓库规则或跳过额外审批。暂停项目时只核�
 - 首次探测失败且能证明新进程退出时，恢复原始数据和程序再启动旧版本，保存失败新版数据；无法证明安全停机/回退成功时保留所有证据并停止自动替换。.update.pending 标记表示过程可能未完成，禁止盲目重启。该试点依赖可信单账号本机和专用安装/数据目录，不是任意服务的通用自升级，不保证防止另一旧程序或其他用户并行写入。Windows/macOS 真实升级及公开发布渠道仍待独立验收。
 
 
-**真实使用回归验收：** [2026-12-31 P1 验收](examples/acceptance/P1-2026-12-31.md) · [P1/P2 签名更新试点首次配置](examples/acceptance/UPDATE-CHANNEL.md) · [Windows 团队更新验收与回退](examples/acceptance/WINDOWS-TEAM-UPDATE.md) · [独立网络配置与固定候选交接](examples/acceptance/NETWORK-AND-HANDOFF.md) · [人工决策与真实测试执行记录](examples/acceptance/DECISIONS-AND-TEST-HISTORY.md) · [固定候选审查证据与版本兼容](examples/acceptance/REVIEW-EVIDENCE-AND-COMPATIBILITY.md) · [原机返修、持续规划与预算调整验收](examples/acceptance/CONTINUOUS-PLANNING-AND-REPAIR.md)。
+**真实使用回归验收：** [2026-12-31 P1 验收](examples/acceptance/P1-2026-12-31.md) · [P1/P2 签名更新试点首次配置](examples/acceptance/UPDATE-CHANNEL.md) · [Windows 团队更新验收与回退](examples/acceptance/WINDOWS-TEAM-UPDATE.md) · [独立网络配置与固定候选交接](examples/acceptance/NETWORK-AND-HANDOFF.md) · [人工决策与真实测试执行记录](examples/acceptance/DECISIONS-AND-TEST-HISTORY.md) · [固定候选审查证据与版本兼容](examples/acceptance/REVIEW-EVIDENCE-AND-COMPATIBILITY.md) · [原机返修、持续规划与预算调整验收](examples/acceptance/CONTINUOUS-PLANNING-AND-REPAIR.md) · [候选公平调度及交付迁移](examples/acceptance/PUBLICATION-QUEUE-AND-MIGRATION.md) · [维护更新与受阻交付](examples/acceptance/DELIVERY-OUTCOME-AND-MAINTENANCE.md)。
 
 **维护者签名发布（首次需单独启用）**
 

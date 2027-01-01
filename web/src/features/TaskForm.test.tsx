@@ -165,3 +165,34 @@ describe('opt-in Codex pilot routing', () => {
     expect((screen.getByLabelText(/^Codex 内测执行主机/) as HTMLSelectElement).value).toBe('mixed');
   });
 });
+
+describe('explicit task artifact type',()=>{
+  it('saves document as an explicit type independent of filename and wording',async()=>{
+    const client=new ApiClient('fixture');const write=vi.spyOn(client,'write').mockResolvedValue({id:'task-document'});
+    const snapshot={...emptyPhaseB,delivery_outcome_supported:true};
+    const {container}=form(mixedNodes,client,snapshot);
+    fillDraft(container);
+    fireEvent.change(screen.getByLabelText(/^交付类型/),{target:{value:'document'}});
+    fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
+    await waitFor(()=>expect(write).toHaveBeenCalledWith('/tasks',expect.objectContaining({artifact_type:'document',allowed_paths:['web/src/**']})));
+  });
+  it('does not downgrade document silently when compatibility changes',()=>{
+    const client=new ApiClient('fixture');const write=vi.spyOn(client,'write');
+    const props={nodes:mixedNodes,requirements:[],tasks:[],client,refresh:vi.fn(),onCreated:vi.fn(),onCancel:vi.fn()};
+    const view=render(<TaskForm {...props} snapshot={{...emptyPhaseB,delivery_outcome_supported:true}}/>);
+    fillDraft(view.container);
+    fireEvent.change(screen.getByLabelText(/^交付类型/),{target:{value:'document'}});
+    view.rerender(<TaskForm {...props} snapshot={emptyPhaseB}/>);
+    expect(screen.getByRole('alert').textContent).toMatch(/不能按其他类型保存/);
+    expect((screen.getByRole('button',{name:'保存草稿'}) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));expect(write).not.toHaveBeenCalled();
+  });
+  it('omits artifact field for a legacy center and keeps implementation as its default',async()=>{
+    const client=new ApiClient('fixture');const write=vi.spyOn(client,'write').mockResolvedValue({id:'legacy'});
+    const {container}=form(mixedNodes,client);
+    fillDraft(container);expect(screen.queryByLabelText(/^交付类型/)).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'保存草稿'}));
+    await waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
+    expect(write.mock.calls[0][1]).not.toHaveProperty('artifact_type');
+  });
+});
