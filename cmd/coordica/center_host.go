@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"coordica/internal/networkconfig"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -212,11 +213,7 @@ func centerServe(ctx context.Context, args []string) error {
 	if e = os.Setenv("PATH", c.RuntimePath); e != nil {
 		return e
 	}
-	if c.HTTPSProxy != "" {
-		if e = os.Setenv("HTTPS_PROXY", c.HTTPSProxy); e != nil {
-			return e
-		}
-	}
+	networkconfig.SetLegacySharedProxy(c.HTTPSProxy)
 	return serveFixed(ctx, argv, &c, *path)
 }
 

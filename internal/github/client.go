@@ -5,6 +5,7 @@ package github
 import (
 	"bytes"
 	"context"
+	"coordica/internal/networkconfig"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -38,7 +39,19 @@ func New(repository, tokenFile string) (*Client, error) {
 	if e != nil || parsed != repository || !filepath.IsAbs(tokenFile) {
 		return nil, errors.New("fixed GitHub repository and absolute token file required")
 	}
-	return &Client{repository: repository, tokenFile: tokenFile, baseURL: "https://api.github.com", http: &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("GitHub redirects are disabled") }}}, nil
+	transport := http.DefaultTransport
+	if original, ok := transport.(*http.Transport); ok {
+		copy := original.Clone()
+		copy.Proxy = func(req *http.Request) (*url.URL, error) {
+			profile, err := networkconfig.ResolveLocal(networkconfig.Git)
+			if err != nil {
+				return nil, err
+			}
+			return networkconfig.HTTPProxy(profile)(req)
+		}
+		transport = copy
+	}
+	return &Client{repository: repository, tokenFile: tokenFile, baseURL: "https://api.github.com", http: &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("GitHub redirects are disabled") }}}, nil
 }
 
 func (c *Client) token() (string, error) {

@@ -10,7 +10,7 @@ import (
 
 func validPreflightCode(code string) bool {
 	switch code {
-	case "ready", "windows_sandbox_config", "windows_sandbox_probe_failed", "windows_sandbox_read_failed", "windows_sandbox_write_failed", "windows_sandbox_readonly_violation", "windows_command_denied", "windows_startup_encoding", "windows_network", "windows_execution_unready":
+	case "ready", "windows_sandbox_config", "windows_sandbox_proxy_config", "windows_sandbox_probe_failed", "windows_sandbox_read_failed", "windows_sandbox_write_failed", "windows_sandbox_readonly_violation", "windows_command_denied", "windows_startup_encoding", "windows_network", "windows_execution_unready":
 		return true
 	default:
 		return false
@@ -29,6 +29,15 @@ func validatePreflights(req domain.ClaimRequest) error {
 		key := r.Tool + ":" + r.Role
 		if seen[key] || domain.ValidateToolID(r.Tool) != nil || (r.Role != "implement" && r.Role != "review" && r.Role != "leader") || !validPreflightCode(r.Code) || r.Ready != (r.Code == "ready") {
 			return domain.Fail("invalid_input", "预检证据不合法")
+		}
+		if r.ProxyInheritance != "" && r.ProxyInheritance != "matches_presence" && r.ProxyInheritance != "mismatch" {
+			return domain.Fail("invalid_input", "预检代理证据无效")
+		}
+		if r.NetworkState != "" && r.NetworkState != "not_tested" && r.NetworkState != "reported_unavailable" {
+			return domain.Fail("invalid_input", "预检网络证据无效")
+		}
+		if (r.IsolationWrite || r.IsolationReadOnly) && !r.IsolationRead || r.IsolationWrite && r.IsolationReadOnly {
+			return domain.Fail("invalid_input", "预检隔离证据无效")
 		}
 		seen[key] = true
 	}

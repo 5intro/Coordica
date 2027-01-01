@@ -54,6 +54,7 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 		copyPreflightReceipt(&n, req)
 		n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
 		n.NodeCenterMergeVersion = validNodeCenterMergeVersion(req.NodeCenterMergeVersion)
+		n.FixedHandoffVersion = req.FixedHandoffVersion
 		runs, e := store.List[domain.Run](tx, "run")
 		if e != nil {
 			return e
@@ -122,8 +123,11 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 		if raw, found, err := replayMutation(ctx, w.Service, a, key, "run.claim", req, claimAuthority(a)); err != nil || found {
 			return raw, err
 		}
-		base, e = w.Base(ctx)
+		base, e = w.repositoryBase(ctx, "claim_baseline", false)
 		if e != nil {
+			if repositoryUnavailableError(e) {
+				return nil, e
+			}
 			return nil, claimCloneDiagnostic(e, a.NodeID, *readyTask)
 		}
 	}

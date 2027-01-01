@@ -1,3 +1,4 @@
+import { FixedCandidateHandoff } from '../FixedCandidateHandoff';
 import type { Candidate, Snapshot } from '../../api.generated';
 import { ApiClient } from '../../api/client';
 import { Feedback, Status, reasonLabel, short, time } from '../../components/ui';
@@ -24,6 +25,7 @@ export function CandidateDetail({ candidate, snapshot, client, refresh }: Props)
   };
   return <article className="panel candidate-detail">
     <CandidateContext candidate={candidate} snapshot={snapshot} />
+    {snapshot.tasks?.find(t=>t.id===candidate.task_id)&&<FixedCandidateHandoff task={snapshot.tasks.find(t=>t.id===candidate.task_id)!} candidate={candidate} snapshot={snapshot} client={client} refresh={refresh}/>}
     <NodeDeliveryEvidence candidate={candidate} snapshot={snapshot} busy={action.busy} retryTest={() => {
       if (window.confirm('确认重新执行原固定候选的主责节点自测？保留旧回执并重新核对授权，不会重新派发实现任务。')) {
         void action.execute(() => client.write<Candidate>(`/candidates/${encodeURIComponent(candidate.id)}/node-delivery-retry`, {

@@ -22,7 +22,7 @@ func TestWindowsSandboxProbeRequiresActualFileAndReadWriteEvidence(t *testing.T)
 		{"read-only-create", ":read-only", "COORDICA_CREATE_DENIED\nCOORDICA_OVERWRITE_DENIED", "windows_sandbox_readonly_violation", true, false, false, false},
 		{"read-only-overwrite", ":read-only", "COORDICA_CREATE_DENIED\nCOORDICA_OVERWRITE_DENIED", "windows_sandbox_readonly_violation", false, true, false, false},
 		{"wrong-random", ":read-only", "COORDICA_CREATE_DENIED\nCOORDICA_OVERWRITE_DENIED", "windows_sandbox_read_failed", false, false, true, false},
-		{"proxy-missing", ":read-only", "COORDICA_CREATE_DENIED\nCOORDICA_OVERWRITE_DENIED", "windows_network", false, false, false, true},
+		{"proxy-missing", ":read-only", "COORDICA_CREATE_DENIED\nCOORDICA_OVERWRITE_DENIED", "", false, false, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sample, err := createWindowsSandboxSample(t.TempDir())
@@ -51,10 +51,13 @@ func TestWindowsSandboxProbeRequiresActualFileAndReadWriteEvidence(t *testing.T)
 			wanted := configuredProxyKeys([]string{"HTTPS_PROXY=http://fixture-secret.invalid", "COORDICA_TOKEN=ignored"})
 			report := assessWindowsProbe(sample, tc.profile, wanted, []byte(marker+proxy+tc.scriptReceipt), nil, true, nil)
 			if tc.issue == "" {
-				if !report.Ready || report.Code != "ready" || !report.ProxyVisible || !report.ProxyConfigured {
+				if !report.Ready || report.Code != "ready" || report.ProxyVisible == tc.proxyMissing || !report.ProxyConfigured || !report.ReadVerified || report.ProxyInheritanceComplete == tc.proxyMissing {
 					t.Fatal(report)
 				}
 			} else if report.Ready || report.Code != tc.issue {
+				t.Fatal(report)
+			}
+			if report.Ready && (report.NetworkState != "not_tested" || report.WriteVerified != (tc.profile == ":workspace") || report.ReadOnlyVerified != (tc.profile == ":read-only")) {
 				t.Fatal(report)
 			}
 			if strings.Contains(report.Detail, "fixture-secret") {

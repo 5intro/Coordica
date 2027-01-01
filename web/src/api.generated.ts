@@ -373,6 +373,59 @@ export interface ChatDetail {
   version: number;
   item: ChatItem;
 }
+export interface RepositoryNetworkIssue {
+  operation?: string;
+  stage: string;
+  code: string;
+  message: string;
+  last_attempt: string;
+  retry_at: string;
+  failures: number;
+}
+export interface FixedCandidateHandoffRequest {
+  expected_version: number;
+  candidate_id: string;
+  candidate_version: number;
+  expected_commit: string;
+  expected_main: string;
+  expected_current_main?: string;
+  target_node_id: string;
+  extra_repair: boolean;
+  reason: string;
+}
+export interface FixedCandidateHandoff {
+  id: string;
+  supersedes_id?: string;
+  task_id: string;
+  candidate_id: string;
+  candidate_version: number;
+  commit: string;
+  main: string;
+  confirmed_main?: string;
+  materialized_digest?: string;
+  source_run_id: string;
+  from_node_id: string;
+  to_node_id: string;
+  authorization_version: number;
+  extra_repair: boolean;
+  reason: string;
+  at: string;
+}
+export interface FixedHandoffPreview {
+  candidate_id: string;
+  candidate_version: number;
+  task_version: number;
+  current_main: string;
+  candidate_main: string;
+  commit: string;
+  paths: (string)[] | null;
+}
+export interface FixedHandoffReconfirmRequest {
+  expected_version: number;
+  handoff_id: string;
+  expected_current_main?: string;
+  reason?: string;
+}
 export interface DocumentGenerationRequest {
   project_id: string;
   goal_version: number;
@@ -1087,6 +1140,7 @@ export interface WorkspaceAccess {
   capabilities: (string)[] | null;
 }
 export interface NodeSnapshot {
+  repository_network_issue?: RepositoryNetworkIssue | null;
   claimed_pools_scoped?: boolean;
   delivery_mode?: string;
   node_tests_supported?: boolean;
@@ -1339,6 +1393,7 @@ export interface Capability {
   detail: string;
 }
 export interface Node {
+  fixed_handoff_version?: number;
   local_center?: boolean;
   execution_preflight_version?: number;
   execution_preflights?: (ExecutionPreflightReceipt)[] | null;
@@ -1370,6 +1425,7 @@ export interface RunProgress {
   state: string;
 }
 export interface Run {
+  fixed_handoff_digest?: string;
   scope_preservation_required?: boolean;
   scope_preservation?: ScopePreservationReceipt | null;
   failure_kind?: string;
@@ -1622,6 +1678,8 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  fixed_candidate_handoffs?: (FixedCandidateHandoff)[] | null;
+  repository_network_issue?: RepositoryNetworkIssue | null;
   server_time?: string | null;
   node_tests_supported?: boolean;
   workspace_access?: WorkspaceAccess | null;
@@ -1705,6 +1763,7 @@ export interface RegisterResponse {
   token: string;
 }
 export interface ClaimRequest {
+  fixed_handoff_version?: number;
   scope_continuation_version?: number;
   execution_preflight_version?: number;
   execution_preflights?: (ExecutionPreflightReceipt)[] | null;
@@ -1717,6 +1776,11 @@ export interface ClaimRequest {
   execution_intent_version?: number;
 }
 export interface ExecutionPreflightReceipt {
+  isolation_read?: boolean;
+  isolation_write?: boolean;
+  isolation_read_only?: boolean;
+  proxy_inheritance?: string;
+  network_state?: string;
   tool: string;
   role: string;
   code: string;

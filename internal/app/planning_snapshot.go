@@ -43,6 +43,9 @@ func phaseBSnapshot(tx *store.Tx, v *domain.Snapshot) error {
 		return e
 	}
 	v.Blocks = []domain.BlockItem{}
+	if v.RepositoryNetworkIssue != nil {
+		v.Blocks = append(v.Blocks, domain.BlockItem{Kind: "repository", ObjectID: "current", Reason: "repository_unavailable", Actions: []string{"retry_repository"}})
+	}
 	for _, t := range v.Tasks {
 		if t.HoldReason != "" {
 			v.Blocks = append(v.Blocks, domain.BlockItem{Kind: "task", ObjectID: t.ID, Reason: t.HoldReason, Actions: []string{"inspect_task"}})

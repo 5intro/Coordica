@@ -18,6 +18,7 @@ import (
 	"coordica/internal/apiclient"
 	"coordica/internal/domain"
 	"coordica/internal/localhttp"
+	"coordica/internal/networkconfig"
 	"coordica/internal/selfupdate"
 )
 
@@ -35,6 +36,7 @@ type Server struct {
 	DshResults     DshResultsReader
 	DSHCLI         DSHCLIConfigurator
 	Updates        *selfupdate.Manager
+	Network        *networkconfig.Manager
 }
 
 func (s *Server) Handler() http.Handler {
@@ -43,6 +45,11 @@ func (s *Server) Handler() http.Handler {
 		respond(w, http.StatusOK, domain.CenterHealth{Status: "ok", APIVersion: domain.APIVersion})
 	})
 	mux.HandleFunc("GET /api/v1/local/info", s.localInfo)
+	if s.Network != nil {
+		mux.HandleFunc("GET /api/v1/local/network", s.Network.HTTP)
+		mux.HandleFunc("POST /api/v1/local/network", s.Network.HTTP)
+		mux.HandleFunc("POST /api/v1/local/network/probe", s.Network.ProbeHTTP)
+	}
 	if s.Updates != nil {
 		for _, route := range []string{"GET /api/v1/local/update", "POST /api/v1/local/update/check", "POST /api/v1/local/update/stage", "POST /api/v1/local/update/install"} {
 			mux.HandleFunc(route, s.Updates.HTTP)

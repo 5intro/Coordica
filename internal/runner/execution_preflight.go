@@ -106,6 +106,16 @@ func (r *Runner) collectExecutionPreflights(ctx context.Context, capabilities []
 			} else if !done.callerInterrupted && keys[done.target.key] && ctx.Err() == nil {
 				result := done.result
 				receipt := domain.ExecutionPreflightReceipt{Tool: done.target.tool, Role: done.target.role, Code: result.Code, Ready: result.Applicable && result.Ready && result.Code == "ready"}
+				if result.ReadVerified {
+					receipt.IsolationRead = result.ReadVerified
+					receipt.IsolationWrite = result.WriteVerified
+					receipt.IsolationReadOnly = result.ReadOnlyVerified
+					receipt.ProxyInheritance = "mismatch"
+					if result.ProxyInheritanceComplete {
+						receipt.ProxyInheritance = "matches_presence"
+					}
+					receipt.NetworkState = result.NetworkState
+				}
 				if !receipt.Ready && (receipt.Code == "" || receipt.Code == "ready") {
 					receipt.Code = "windows_execution_unready"
 				}

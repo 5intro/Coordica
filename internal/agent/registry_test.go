@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -415,6 +416,16 @@ func TestLeaderEnvironmentDoesNotForwardOwnerOrPublicationAuthority(t *testing.T
 		t.Run(casing, func(t *testing.T) {
 			proxies := map[string]string{"HTTPS_PROXY": "http://fixture-user:fixture-password@proxy.invalid:8080", "HTTP_PROXY": "http://proxy.invalid:8080", "ALL_PROXY": "socks5://proxy.invalid:1080", "NO_PROXY": "localhost,127.0.0.1,::1"}
 			for key, value := range proxies {
+				// Isolate both spellings from the host's actual proxy
+				// environment; Windows aliases are case-insensitive.
+				t.Setenv(key, "")
+				t.Setenv(strings.ToLower(key), "")
+				if err := os.Unsetenv(key); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Unsetenv(strings.ToLower(key)); err != nil {
+					t.Fatal(err)
+				}
 				if casing == "lower" {
 					key = strings.ToLower(key)
 				}
@@ -441,11 +452,11 @@ func TestLeaderEnvironmentDoesNotForwardOwnerOrPublicationAuthority(t *testing.T
 				}
 			}
 			for key, value := range proxies {
-				if casing == "lower" {
-					key = strings.ToLower(key)
-				}
 				if env[key] != value {
-					t.Fatalf("Leader did not preserve transport environment variable %s", key)
+					t.Fatalf("Leader did not preserve resolved transport variable %s", key)
+				}
+				if runtime.GOOS != "windows" && env[strings.ToLower(key)] != value {
+					t.Fatalf("POSIX transport alias missing %s", key)
 				}
 			}
 		})

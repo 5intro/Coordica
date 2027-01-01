@@ -57,6 +57,9 @@ func (s *Service) NodeSnapshot(ctx context.Context, a Actor) (domain.NodeSnapsho
 		if project.ID == "" {
 			return nil
 		}
+		if result.RepositoryNetworkIssue, err = repositoryIssue(tx); err != nil {
+			return err
+		}
 		readTests, manageTests, err := nodeOwnTestCapabilities(tx, result.Node.ID)
 		if err != nil {
 			return err

@@ -238,3 +238,43 @@ func TestCommitScopedReportsGeneratedDependencyInputWithoutDiscardingIt(t *testi
 		t.Fatalf("snapshot refusal altered dependency contents: %q %v", data, readErr)
 	}
 }
+
+func TestFixedMaterializedDigestBindsTextAndBinaryAcrossCheckouts(t *testing.T) {
+	ctx := context.Background()
+	g, repo, _, _ := scopedFixture(t)
+	writeFile(t, repo, ".gitattributes", "src/modify.txt text eol=lf\nsrc/raw.bin -text\n")
+	if err := os.WriteFile(filepath.Join(repo, "src", "raw.bin"), []byte{0, 255, 13, 10, 7}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	commit, err := g.CommitAll(ctx, repo, "binary and text fixture", testIdentity)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := filepath.Join(t.TempDir(), "source.bundle")
+	if _, err = g.CreateSnapshotBundle(ctx, repo, commit, bundle); err != nil {
+		t.Fatal(err)
+	}
+	a, b := filepath.Join(t.TempDir(), "one"), filepath.Join(t.TempDir(), "two")
+	if err = g.CloneSnapshot(ctx, bundle, commit, a); err != nil {
+		t.Fatal(err)
+	}
+	if err = g.CloneSnapshot(ctx, bundle, commit, b); err != nil {
+		t.Fatal(err)
+	}
+	first, err := g.MaterializedDigest(ctx, a, commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := g.MaterializedDigest(ctx, b, commit)
+	if err != nil || first != next {
+		t.Fatal("different fixed file bytes", err)
+	}
+	if err = os.WriteFile(filepath.Join(b, "src", "modify.txt"), []byte("base\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Git may normalize this CRLF on clean status, but the raw digest cannot agree.
+	changed, err := g.MaterializedDigest(ctx, b, commit)
+	if err == nil && changed == first {
+		t.Fatal("line-ending change not detected")
+	}
+}

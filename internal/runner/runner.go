@@ -79,6 +79,7 @@ type Runner struct {
 	registry             *agent.Registry
 	execute              func(context.Context, agent.Request, func(agent.Event)) (agent.Result, error)
 	readReviewInput      func(context.Context, domain.Assignment, string) (string, error)
+	fixedMaterialDigest  func(context.Context, string, gitops.OID) (string, error)
 	mu                   sync.Mutex
 	active               map[string]bool
 	logMu                sync.Mutex
@@ -163,6 +164,7 @@ func New(config Config) (*Runner, error) {
 		active: map[string]bool{}, lastLog: map[string]string{}, maintenance: make(chan maintenanceRequest),
 	}
 	r.readReviewInput = r.reviewInput
+	r.fixedMaterialDigest = r.git.MaterializedDigest
 	r.windowsPreflight = localWindowsPreflight()
 	r.preflight = registry.Preflight
 	r.preflightCache = map[string]cachedExecutionPreflight{}
@@ -425,7 +427,7 @@ func (r *Runner) pendingClaim(ctx context.Context, capabilities []domain.Capabil
 	var pending claimPending
 	if err := readJSON(path, &pending); errors.Is(err, os.ErrNotExist) {
 		pending = claimPending{Key: randomKey(), Request: domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities,
-			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), NodeCenterMergeVersion: r.nodeCenterMergeVersion(), ScopeContinuationVersion: 1}}
+			AssignmentContextVersion: domain.AssignmentContextVersion, ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), NodeCenterMergeVersion: r.nodeCenterMergeVersion(), ScopeContinuationVersion: 1, FixedHandoffVersion: domain.FixedHandoffVersion}}
 		r.attachExecutionPreflight(&pending.Request)
 		if err := writePrivateJSON(path, pending); err != nil {
 			return claimPending{}, err
@@ -440,7 +442,7 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 	// Presence uses current cached discovery, independently of durable claims.
 	// It never creates claim.json while recovery holds every execution slot.
 	request := domain.ClaimRequest{ReviewContractVersion: domain.ReviewContractVersion, ProgressVersion: domain.ProgressVersion, Capabilities: capabilities, AssignmentContextVersion: domain.AssignmentContextVersion,
-		ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), NodeCenterMergeVersion: r.nodeCenterMergeVersion(), ScopeContinuationVersion: 1}
+		ExecutionIntentVersion: domain.ExecutionIntentVersion, NodeDeliveryRepository: r.deliveryRepository(), NodeCenterMergeVersion: r.nodeCenterMergeVersion(), ScopeContinuationVersion: 1, FixedHandoffVersion: domain.FixedHandoffVersion}
 	r.attachExecutionPreflight(&request)
 	_, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, nil)
 	if err != nil {

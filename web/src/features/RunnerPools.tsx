@@ -1,4 +1,5 @@
 import type { NodeSnapshot, Task } from '../api.generated';
+import { NetworkSettings, RepositoryNetworkStatus } from './NetworkSettings';
 import { runnerAllows } from '../api/workspaceAccess';
 import { WorkspaceRecordFacts } from '../components/WorkspaceRecords';
 import { Empty, roleLabel, short, stateLabel, Status } from '../components/ui';
@@ -154,8 +155,8 @@ export function RunnerPools(input: Props) {
             <details><summary>原领取 Run ID</summary><code>{r.run_id}</code></details>
           </>,
         }))} />;
-    case 'tasks': return <TaskPool {...props} />;
-    case 'blocks': return <BlockPool {...props} />;
+    case 'tasks': return <>{snapshot.repository_network_issue&&<RepositoryNetworkStatus issue={snapshot.repository_network_issue}/>}<TaskPool {...props} /></>;
+    case 'blocks': return <>{snapshot.repository_network_issue&&<RepositoryNetworkStatus issue={snapshot.repository_network_issue}/>}<BlockPool {...props} /></>;
     case 'documents': return <DocumentPool {...props} />;
     case 'candidates':
       return <RunnerPool focus={focus} note="仅展示本机实际领取的独立审查与本机开发产生的候选回执。最终审批和合并按项目授权处理。" empty="尚无本机候选回执"
@@ -186,6 +187,8 @@ export function RunnerPools(input: Props) {
       return <section className="overview-layout">
         <div className="panel runner-detail">
           <h2>本机配置与接入</h2>
+          <NetworkSettings />
+          {snapshot.repository_network_issue&&<RepositoryNetworkStatus issue={snapshot.repository_network_issue}/>}
           <p>首次接入请向 Owner 领取本机专用邀请，在终端完成配对。打开 Runner 启动时打印的本机地址。</p>
           <p>重启时沿用原节点数据目录和证书。暂时离线时页面会自动重连，无需重复配对或再次提交需求。</p>
           <p>如遇无权限，请 Owner 核对右侧节点 ID。变更模型、思考强度和调度权限需要 Owner 在中心操作。</p>

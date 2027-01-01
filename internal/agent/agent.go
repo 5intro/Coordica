@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"coordica/internal/networkconfig"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,9 @@ type Request struct {
 	AllowedTools                                           []string
 	nativeSandboxMode                                      string
 	nativeLaunchEnv                                        []string
+	nativeShellProxyArgs                                   []string
+	nativeShellProxyKeys                                   map[string]bool
+	nativeNetworkProbe                                     bool
 }
 type Event struct {
 	Type string          `json:"type"`
@@ -73,6 +77,9 @@ func (r *Registry) Execute(ctx context.Context, req Request, onEvent func(Event)
 		return Result{ExitCode: -1}, errors.New("unregistered agent tool")
 	}
 	req.Tool = def.ID
+	if _, err := networkconfig.ResolveLocal(networkconfig.Model); err != nil {
+		return Result{ExitCode: -1, TreeStopped: true}, errors.New("invalid local model network configuration")
+	}
 	if req.OutputSchemaPath != "" && def.Protocol != ProtocolCodex && def.Protocol != ProtocolClaude {
 		return Result{ExitCode: -1}, errors.New("registered protocol does not support output schemas")
 	}
@@ -122,6 +129,9 @@ func (r *Registry) Execute(ctx context.Context, req Request, onEvent func(Event)
 		// and one explicitly selected native sandbox, not separate defaults.
 		req.nativeSandboxMode = mode
 		req.nativeLaunchEnv = executionEnv(req)
+		if err = isolatedSandboxProxy(&req); err != nil {
+			return Result{ExitCode: -1, TreeStopped: true}, preflightFailure("windows_sandbox_proxy_config", true).executionError()
+		}
 		if !nativeCodexLaunchContract(def, req) {
 			report := preflightFailure("windows_sandbox_config", true)
 			return Result{ExitCode: -1, TreeStopped: true}, report.executionError()
@@ -177,12 +187,12 @@ func SanitizeEvent(event Event, secrets ...string) Event {
 	return Event{Type: redactText(event.Type, secrets), Data: sanitizeWithSecrets(event.Data, secrets)}
 }
 func knownSecrets() []string {
-	var values []string
+	values := networkconfig.SecretValues()
 	for _, entry := range os.Environ() {
 		key, value, ok := strings.Cut(entry, "=")
 		key = strings.ToUpper(key)
 		if ok && value != "" && (strings.HasSuffix(key, "_TOKEN") || strings.HasSuffix(key, "_API_KEY") || key == "COORDICA_GIT_AUTHORIZATION" ||
-			key == "HTTP_PROXY" || key == "HTTPS_PROXY" || key == "ALL_PROXY" || key == "NO_PROXY" && value != "*") {
+			key == "HTTP_PROXY" || key == "HTTPS_PROXY" || key == "ALL_PROXY" || strings.HasPrefix(key, "COORDICA_") && (strings.HasSuffix(key, "_HTTP_PROXY") || strings.HasSuffix(key, "_HTTPS_PROXY") || strings.HasSuffix(key, "_ALL_PROXY")) || key == "NO_PROXY" && value != "*") {
 			values = append(values, value)
 		}
 	}
@@ -243,7 +253,8 @@ func developmentEnv() []string {
 		}
 		env = append(env, entry)
 	}
-	return append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
+	profile, _ := networkconfig.ResolveLocal(networkconfig.Model)
+	return networkconfig.ChildEnvironment(append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never"), profile)
 }
 
 func emit(onEvent func(Event), kind string, data any) {
@@ -282,5 +293,6 @@ func executionEnv(req Request) []string {
 			env = append(env, entry)
 		}
 	}
-	return append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
+	profile, _ := networkconfig.ResolveLocal(networkconfig.Model)
+	return networkconfig.ChildEnvironment(append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never"), profile)
 }

@@ -1,3 +1,5 @@
+import { FixedCandidateHandoff } from './FixedCandidateHandoff';
+import { RepositoryNetworkStatus } from './NetworkSettings';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Snapshot, Task } from '../api.generated';
 import { ApiClient } from '../api/client';
@@ -57,7 +59,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
     if (bounds.top < top) list.scrollTop += Math.floor(bounds.top - top);
     else if (bounds.bottom > bottom) list.scrollTop += Math.ceil(bounds.bottom - bottom);
   }, [linkedTask, selected]);
-  return <><SectionTitle title="任务池" actions={<>{sharesAvailable && <button onClick={() => setSelected('shares')}>工作份额</button>}<button className="primary" onClick={() => setSelected('new')}>新建任务 ＋</button></>} filters={<div className="segmented" aria-label="列表范围"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部</button><button aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>活动</button><button aria-pressed={filter === 'history'} onClick={() => setFilter('history')}>历史</button></div>} />
+  return <>{snapshot.repository_network_issue && <RepositoryNetworkStatus issue={snapshot.repository_network_issue} client={client} refresh={refresh}/>}<SectionTitle title="任务池" actions={<>{sharesAvailable && <button onClick={() => setSelected('shares')}>工作份额</button>}<button className="primary" onClick={() => setSelected('new')}>新建任务 ＋</button></>} filters={<div className="segmented" aria-label="列表范围"><button aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部</button><button aria-pressed={filter === 'active'} onClick={() => setFilter('active')}>活动</button><button aria-pressed={filter === 'history'} onClick={() => setFilter('history')}>历史</button></div>} />
     <WorkspaceRecords title={selected === 'shares' ? '项目工作份额' : selected === 'new' ? '新任务' : task?.title || '任务详情'} outsideResults={task && !shown.includes(task) ? task.id : undefined} browser={<>
         <div className="task-toolbar">
           <label className="search"><span className="sr-only">搜索任务</span><input type="search" placeholder="标题、工具、节点、阻断或 ID" {...search} /></label>
@@ -161,6 +163,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     void action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/${command}`, { expected_version: task.version }), message);
   }
   return <article className="panel task-detail"><div className="record-meta"><Status value={taskDisplayState(task, runs)} /></div>{!pendingApproval && task.codex_pilot_node_id && <p>Codex 内测执行主机 {pilotNode?.name ?? task.codex_pilot_node_id}</p>}<details><summary>技术详情</summary><p>任务：<code>{task.id}</code> · v{task.version}</p><p>候选：<code>{task.current_candidate_id || '无'}</code></p><p>运行：<code>{task.current_run_id || '无'}</code></p><p>阻断原因原始值：<code>{task.hold_reason || '无'}</code></p></details><h2>{task.title}</h2><a className="pool-detail-link" href={`#tasks?id=${encodeURIComponent(task.id)}`}>任务永久链接</a><details><summary>技术详情：授权版本</summary><div className="contract-meta"><span>契约 v{task.version}</span><span>授权 v{task.authorization_version}</span><span>分配代次 {task.generation}</span></div></details>
+    <FixedCandidateHandoff task={task} snapshot={snapshot} client={client} refresh={refresh} stale={snapshotStale}/>
     <TaskRouting key={`roles:${task.version}`} task={task} snapshot={snapshot} stale={snapshotStale} client={client} refresh={refresh} />
     <TaskWorkShare key={task.version} task={task} snapshot={snapshot} snapshotStale={snapshotStale} client={client} refresh={refresh} />
     {(linkedRun || candidate) && <nav className="task-record-links" aria-label="任务记录">

@@ -13,15 +13,20 @@ import (
 // not a certification of agent authentication or unrestricted OS access.
 // No raw command output, proxy address, or credential is included.
 type ExecutionPreflight struct {
-	Applicable      bool   `json:"applicable"`
-	Ready           bool   `json:"ready"`
-	TreeStopped     bool   `json:"tree_stopped"`
-	Code            string `json:"code"`
-	Detail          string `json:"detail"`
-	Mode            string `json:"mode,omitempty"`
-	Profile         string `json:"profile,omitempty"`
-	ProxyConfigured bool   `json:"proxy_configured"`
-	ProxyVisible    bool   `json:"proxy_visible"`
+	Applicable               bool   `json:"applicable"`
+	Ready                    bool   `json:"ready"`
+	TreeStopped              bool   `json:"tree_stopped"`
+	Code                     string `json:"code"`
+	Detail                   string `json:"detail"`
+	Mode                     string `json:"mode,omitempty"`
+	Profile                  string `json:"profile,omitempty"`
+	ProxyConfigured          bool   `json:"proxy_configured"`
+	ProxyVisible             bool   `json:"proxy_visible"`
+	ReadVerified             bool   `json:"read_verified"`
+	WriteVerified            bool   `json:"write_verified"`
+	ReadOnlyVerified         bool   `json:"read_only_verified"`
+	ProxyInheritanceComplete bool   `json:"proxy_inheritance_complete"`
+	NetworkState             string `json:"network_state,omitempty"`
 	// Caller cancellation is not an environment failure and is never serialized.
 	callerErr error
 }
@@ -107,6 +112,9 @@ func (r *Registry) Preflight(ctx context.Context, req Request) ExecutionPrefligh
 	}
 	req.nativeSandboxMode = mode
 	req.nativeLaunchEnv = executionEnv(req)
+	if err = isolatedSandboxProxy(&req); err != nil {
+		return preflightFailure("windows_sandbox_proxy_config", true)
+	}
 	if !nativeCodexLaunchContract(def, req) {
 		return preflightFailure("windows_sandbox_config", true)
 	}
@@ -114,6 +122,7 @@ func (r *Registry) Preflight(ctx context.Context, req Request) ExecutionPrefligh
 }
 func preflightFailure(code string, stopped bool) ExecutionPreflight {
 	detail := map[string]string{
+		"windows_sandbox_proxy_config":       "沙箱独立代理配置不受支持；请核对无凭据的本机代理设置，不关闭隔离。",
 		"windows_command_denied":             "Windows 原生隔离命令被拒绝，请核对本机审批与隔离配置。",
 		"windows_sandbox_config":             "Windows 原生沙箱配置无效；请由本机管理员核实已安装的 elevated 或 unelevated 实现。",
 		"windows_sandbox_probe_failed":       "Windows 原生沙箱预检未通过；请核实已安装的 Codex 沙箱及当前工作目录，不要关闭沙箱或自动提升权限。",

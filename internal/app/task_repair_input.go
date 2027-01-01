@@ -53,6 +53,9 @@ func implementationRepairCandidate(tx *store.Tx, task domain.Task, project domai
 	if latest != nil {
 		return latest, nil
 	}
+	if candidate, err := handoffRepairCandidate(tx, task, project); candidate != nil || err != nil {
+		return candidate, err
+	}
 	var revision taskAcceptanceRevision
 	if err = tx.Get("task_acceptance_input", task.ID, &revision); errors.Is(err, domain.ErrNotFound) {
 		return nil, nil

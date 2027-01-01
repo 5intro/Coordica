@@ -1851,6 +1851,9 @@
             "null"
           ]
         },
+        "fixed_handoff_version": {
+          "type": "integer"
+        },
         "node_center_merge_version": {
           "type": "integer"
         },
@@ -3316,6 +3319,21 @@
         "code": {
           "type": "string"
         },
+        "isolation_read": {
+          "type": "boolean"
+        },
+        "isolation_read_only": {
+          "type": "boolean"
+        },
+        "isolation_write": {
+          "type": "boolean"
+        },
+        "network_state": {
+          "type": "string"
+        },
+        "proxy_inheritance": {
+          "type": "string"
+        },
         "ready": {
           "type": "boolean"
         },
@@ -3633,6 +3651,183 @@
         "reason",
         "action",
         "tasks"
+      ],
+      "type": "object"
+    },
+    "FixedCandidateHandoff": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "authorization_version": {
+          "type": "integer"
+        },
+        "candidate_id": {
+          "type": "string"
+        },
+        "candidate_version": {
+          "type": "integer"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "confirmed_main": {
+          "type": "string"
+        },
+        "extra_repair": {
+          "type": "boolean"
+        },
+        "from_node_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "main": {
+          "type": "string"
+        },
+        "materialized_digest": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "source_run_id": {
+          "type": "string"
+        },
+        "supersedes_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "to_node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "task_id",
+        "candidate_id",
+        "candidate_version",
+        "commit",
+        "main",
+        "source_run_id",
+        "from_node_id",
+        "to_node_id",
+        "authorization_version",
+        "extra_repair",
+        "reason",
+        "at"
+      ],
+      "type": "object"
+    },
+    "FixedCandidateHandoffRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "type": "string"
+        },
+        "candidate_version": {
+          "type": "integer"
+        },
+        "expected_commit": {
+          "type": "string"
+        },
+        "expected_current_main": {
+          "type": "string"
+        },
+        "expected_main": {
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "extra_repair": {
+          "type": "boolean"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "target_node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "candidate_id",
+        "candidate_version",
+        "expected_commit",
+        "expected_main",
+        "target_node_id",
+        "extra_repair",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "FixedHandoffPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "type": "string"
+        },
+        "candidate_main": {
+          "type": "string"
+        },
+        "candidate_version": {
+          "type": "integer"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "current_main": {
+          "type": "string"
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "task_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "candidate_version",
+        "task_version",
+        "current_main",
+        "candidate_main",
+        "commit",
+        "paths"
+      ],
+      "type": "object"
+    },
+    "FixedHandoffReconfirmRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_current_main": {
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "handoff_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "handoff_id"
       ],
       "type": "object"
     },
@@ -5046,6 +5241,9 @@
             "null"
           ]
         },
+        "fixed_handoff_version": {
+          "type": "integer"
+        },
         "id": {
           "type": "string"
         },
@@ -5227,6 +5425,16 @@
         },
         "project_paused": {
           "type": "boolean"
+        },
+        "repository_network_issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepositoryNetworkIssue"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "requirements": {
           "items": {
@@ -6409,6 +6617,43 @@
       ],
       "type": "object"
     },
+    "RepositoryNetworkIssue": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "failures": {
+          "type": "integer"
+        },
+        "last_attempt": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "retry_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stage",
+        "code",
+        "message",
+        "last_attempt",
+        "retry_at",
+        "failures"
+      ],
+      "type": "object"
+    },
     "Requirement": {
       "additionalProperties": false,
       "properties": {
@@ -7391,6 +7636,9 @@
             }
           ]
         },
+        "fixed_handoff_digest": {
+          "type": "string"
+        },
         "generation": {
           "type": "integer"
         },
@@ -8262,6 +8510,15 @@
             "null"
           ]
         },
+        "fixed_candidate_handoffs": {
+          "items": {
+            "$ref": "#/$defs/FixedCandidateHandoff"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "initialization": {
           "anyOf": [
             {
@@ -8332,6 +8589,16 @@
           "anyOf": [
             {
               "$ref": "#/$defs/Project"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "repository_network_issue": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepositoryNetworkIssue"
             },
             {
               "type": "null"
