@@ -112,14 +112,14 @@ describe('management records', () => {
 
   it('uses dynamic tools and preserves lost work on revoked nodes with combined filters', () => {
     const navigate = vi.fn();
-    render(<Agents snapshot={{ ...snapshot, nodes: [{ ...nodeSnapshot.node, revoked: true, capabilities: [{ ...nodeSnapshot.node.capabilities![0], tool: 'future-tool', available: false }] }, { ...nodeSnapshot.node, id: 'empty', name: '未报告节点', capabilities: [] }], runs: [{ ...localRun, tool: 'future-tool', state: 'lost' }] }} client={client} refresh={refresh} navigate={navigate} />);
+    render(<Agents snapshot={{ ...snapshot, nodes: [{ ...nodeSnapshot.node, revoked: true, capabilities: [{ ...nodeSnapshot.node.capabilities![0], tool: 'future-tool', installed: true, available: false }] }, { ...nodeSnapshot.node, id: 'empty', name: '未报告节点', capabilities: [] }], runs: [{ ...localRun, tool: 'future-tool', state: 'lost' }] }} client={client} refresh={refresh} navigate={navigate} />);
     expect(screen.getByText('未报告工具')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Agent 工具'), { target: { value: 'future-tool' } });
     fireEvent.change(screen.getByLabelText('Agent 可用性'), { target: { value: 'revoked' } });
+    fireEvent.change(screen.getByLabelText('Agent 工具'), { target: { value: 'future-tool' } });
     fireEvent.change(screen.getByLabelText('Agent 节点'), { target: { value: 'node_local' } });
     expect(screen.getByText('已撤销', { selector: 'span' })).toBeTruthy();
     expect(screen.getByText(/Owner 签发新的一次性配对码/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: '撤销节点' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '删除节点' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /失联 · 未确认静止/ }));
     expect(navigate).toHaveBeenCalledWith('runs', localRun.id);
     expect(screen.getByText(/节点活动 1 \/ 容量 1/)).toBeTruthy();
@@ -129,7 +129,7 @@ describe('management records', () => {
     expect(screen.getByText('没有匹配 Agent')).toBeTruthy();
   });
 
-  it('shows each host actual harness inventory and retains configured tools and unfinished work when a tool disappears', () => {
+  it('shows only detected harnesses and preserves offline preferences and unfinished work separately', () => {
     const cap = nodeSnapshot.node.capabilities![0];
     const nodes = [
       { ...nodeSnapshot.node, name: 'Mac', tools: [{ tool: 'configured-only', enabled: true, implement: true, review: true }], capabilities: [{ ...cap, tool: 'codex' }, { ...cap, tool: 'claude', installed: true, available: false }, { ...cap, tool: 'dsh', available: false }] },
@@ -139,12 +139,15 @@ describe('management records', () => {
     const state = { ...centerSnapshot, nodes, tasks: [localTask], runs: [{ ...localRun, tool: 'unreported-inflight', state: 'lost' }, { ...localRun, id: 'finished', tool: 'finished-only', state: 'succeeded', quiescent: true }] };
     const view = render(<Agents snapshot={state} client={client} refresh={refresh} navigate={vi.fn()}/>);
     const table = within(screen.getByRole('table'));
-    for (const name of ['codex', 'claude', 'kimi', 'unreported-inflight', 'configured-only']) expect(table.getByText(name)).toBeTruthy();
-    for (const name of ['dsh', 'finished-only']) expect(table.queryByText(name)).toBeNull();
-    fireEvent.click(table.getByRole('button', { name: /configured-only/ }));
-    expect(screen.getByRole('form', { name: 'configured-only 执行配置' })).toBeTruthy();
-    expect(screen.getByLabelText('允许调度')).toHaveProperty('checked', true);
-    expect(table.getByText('探测异常')).toBeTruthy();
+    for (const name of ['codex', 'claude', 'kimi']) expect(table.getByText(name)).toBeTruthy();
+    for (const name of ['dsh', 'finished-only', 'configured-only', 'unreported-inflight']) expect(table.queryByText(name)).toBeNull();
+    expect(screen.getByRole('button', { name: /unreported-inflight.*工具未再探测到/ })).toBeTruthy();
+    fireEvent.click(table.getByRole('button', { name: /codex/ }));
+    fireEvent.click(screen.getByText('主机设置'));
+    fireEvent.click(screen.getByRole('button', { name: '配置调度权限' }));
+    expect(screen.getByLabelText('configured-only enabled')).toHaveProperty('checked', true);
+    expect(screen.queryByLabelText('dsh enabled')).toBeNull();
+    expect(table.getByText(/探测异常/)).toBeTruthy();
     expect(table.getByText('未发现已安装工具')).toBeTruthy();
     view.rerender(<Agents snapshot={{ ...state, nodes: nodes.map((node) => node.id === 'empty' ? { ...node, capabilities: [{ ...cap, installed: true }] } : node) }} client={client} refresh={refresh} navigate={vi.fn()}/>);
     expect(within(screen.getByRole('table')).getByText('dsh')).toBeTruthy();
@@ -158,7 +161,7 @@ describe('management records', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const view = render(<Agents snapshot={snapshot} client={client} refresh={refresh} navigate={vi.fn()} />);
     fireEvent.click(screen.getByText('主机设置'));
-    fireEvent.click(screen.getByRole('button', { name: '撤销节点' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除节点' }));
     await waitFor(() => expect(write).toHaveBeenCalledWith('/nodes/node_local/revoke', {}));
     view.unmount();
     render(<Runs snapshot={snapshot} client={client} refresh={refresh} />);

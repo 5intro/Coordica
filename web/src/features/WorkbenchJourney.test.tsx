@@ -171,9 +171,9 @@ it.each([false, true])('能力探测与真实活动实例分开呈现（有运�
   await screen.findByRole('heading', { name: 'Agent 管理' });
   const directory = screen.getByRole('region', { name: '主机与 Agent' });
   fireEvent.click(screen.getByText('工具能力与技术详情'));
-  expect(within(directory).getByText('版本探测通过')).toBeTruthy();
+  expect(within(directory).getByText(/版本探测通过/)).toBeTruthy();
   expect(screen.getByText('执行认证未提供')).toBeTruthy();
-  expect(screen.getByText(/最后上报时间不代表在线/)).toBeTruthy();
+  expect(screen.getByText(/在线指 30 秒内收到节点上报/)).toBeTruthy();
   expect(screen.queryByRole('combobox', { name: /模型|思考/ })).toBeNull();
   if (!running) {
     expect(within(directory).getByText('暂无活动任务')).toBeTruthy();

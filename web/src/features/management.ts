@@ -12,10 +12,23 @@ export function protectedCandidate(snapshot: Snapshot, candidate: Candidate) {
     && candidate.protected && !!candidate.commit && candidate.approved_commit !== candidate.commit
     && ['constructing', 'reviewing', 'validating', 'ready_to_land'].includes(candidate.state);
 }
+// Capability is a reported observation, not a tool preference or a Run.
+export const detectedHarness = (capability: Capability) => Boolean(capability.installed || capability.available);
+export type NodePresence = 'online' | 'offline' | 'unknown' | 'revoked';
+// Center records receipt time. Match the 30-second freshness window used by
+// directed dispatch; lack of a current Center snapshot is not an offline claim.
+export function nodePresence(node: Node, snapshotStale: boolean, now: number): NodePresence {
+  if (node.revoked) return 'revoked';
+  if (snapshotStale) return 'unknown';
+  const last = Date.parse(node.last_seen);
+  if (!Number.isFinite(last) || last <= 0 || last - now > 5000) return 'unknown';
+  return now - last > 30000 ? 'offline' : 'online';
+}
 export function agentRows(snapshot: Snapshot): { node: Node; capability: Capability | undefined; toolId: string }[] {
   return (snapshot.nodes ?? []).flatMap((node) => {
-    const tools = [...new Set([...(node.tools ?? []).map((p) => p.tool),...(node.capabilities ?? []).filter((c) => c.installed || c.available).map((c) => c.tool), ...(snapshot.runs ?? []).filter((r) => r.node_id === node.id && currentWork(r)).map((r) => r.tool)])];
-    return tools.length ? tools.map((toolId) => ({ node, toolId, capability: (node.capabilities ?? []).find((c) => c.tool === toolId) })) : [{ node, toolId: '', capability: undefined }];
+    const capabilities = (node.capabilities ?? []).filter(detectedHarness);
+    const tools = [...new Set(capabilities.map((c) => c.tool))];
+    return tools.length ? tools.map((toolId) => ({ node, toolId, capability: capabilities.find((c) => c.tool === toolId) })) : [{ node, toolId: '', capability: undefined }];
   });
 }
 export function sourcePage(kind: string): Page {

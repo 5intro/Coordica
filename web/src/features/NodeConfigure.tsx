@@ -3,6 +3,7 @@ import type { Node, NodeConfigureRequest, ToolScheduling } from '../api.generate
 import { ApiClient } from '../api/client';
 import { Feedback, Field } from '../components/ui';
 import { useAction } from '../hooks/useAction';
+import { detectedHarness } from './management';
 
 export function preferenceStatus(node: Node, tool: ToolScheduling): string {
   const report = node.capabilities?.find((c) => c.tool === tool.tool);
@@ -23,7 +24,7 @@ export function NodeConfigure({ node, client, refresh }: { node: Node; client: A
   const [error, setError] = useState('');
   const action = useAction(refresh);
   function open() {
-    const tools = [...new Set([...(node.capabilities ?? []).map((c) => c.tool), ...(node.tools ?? []).map((t) => t.tool)])].map((tool) => (node.tools ?? []).find((t) => t.tool === tool) ?? { tool, enabled: false, implement: false, review: false });
+    const tools = [...new Set([...(node.capabilities ?? []).filter(detectedHarness).map((c) => c.tool), ...(node.tools ?? []).map((t) => t.tool)])].map((tool) => (node.tools ?? []).find((t) => t.tool === tool) ?? { tool, enabled: false, implement: false, review: false });
     setDraft({ expected_version: node.version, name: node.name, capacity: node.capacity, draining: node.draining, disabled_new_work: node.disabled_new_work, tools });
     setNewTool('');
     setError('');

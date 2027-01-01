@@ -161,8 +161,9 @@ export function Overview({ snapshot, snapshotStale = false, navigate, onNewRequi
   for (const task of pending.filter((task) => task.state === 'draft')) todos.push({ id: `approve:${task.id}`, title: task.title, detail: '核对任务契约后批准执行', status: '待批准', page: 'tasks', target: task.id });
   const activeHosts = new Set(live.map((run) => run.node_id));
   const registered = snapshot.nodes ?? [];
+  const registeredCount = registered.filter((node) => !node.revoked).length;
   const activeNodes = registered.filter((node) => activeHosts.has(node.id));
-  const otherNodes = registered.filter((node) => !activeHosts.has(node.id));
+  const otherNodes = registered.filter((node) => !node.revoked && !activeHosts.has(node.id));
   const otherPreview = otherNodes.slice(0, Math.max(0, 3 - activeNodes.length));
   // Center and unrecognized IDs still have evidence, but are not registered Runners.
   const extras = [...activeHosts].filter((id) => !activeNodes.some((node) => node.id === id));
@@ -231,9 +232,9 @@ export function Overview({ snapshot, snapshotStale = false, navigate, onNewRequi
         </section>}
         <aside className="overview-hosts" aria-label="主机运行动态">
           <header><h2><Icon name="agents" size={18} />{snapshotStale ? '上次执行记录' : '执行概况'}
-            {registered.length > 0 && <span>已登记 {registered.length} 台</span>}
+            {registeredCount > 0 && <span>已登记 {registeredCount} 台</span>}
           </h2>{link('agents', otherNodes.length > otherPreview.length ? '查看全部主机' : '管理主机')}</header>
-          {!registered.length && !snapshotStale && <a className="overview-pair" href="#connection">
+          {!registeredCount && !snapshotStale && <a className="overview-pair" href="#connection">
             <Icon name="link" size={20} />
             <span><strong>接入 Runner</strong><small>为队友的电脑准备一次性配对配置</small></span>
             <Icon name="arrow" size={17} />

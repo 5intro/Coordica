@@ -30,7 +30,10 @@ it('shows Center selected node preflight and hides ready for old or offline evid
  expect(screen.getByText(/当前未核实/)).toBeTruthy();
  view.rerender(<Agents snapshot={{...initial,nodes:[{...reported,revoked:true}]}} client={c} refresh={refresh} navigate={navigate}/>);
  expect(screen.queryByText(/最近一次预检通过/)).toBeNull();
+ expect(screen.queryByText(/当前未核实/)).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'已删除节点（1）'}));
  expect(screen.getByText(/当前未核实/)).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'返回主机列表'}));
  view.rerender(<Agents snapshot={{...initial,nodes:[{...reported,execution_preflights:[],execution_preflight_version:0}]}} client={c} refresh={refresh} navigate={navigate}/>);
  expect(screen.getByText(/版本探测成功不代表可以执行/)).toBeTruthy();
  window.location.hash='';
