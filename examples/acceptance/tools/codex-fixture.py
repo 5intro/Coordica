@@ -180,6 +180,13 @@ def execute(root, cwd, args):
         stage, result = "planning", plan()
     elif sandbox == "workspace-write":
         stage, result = "implement", implement(cwd)
+        # Current Runner negotiates a business-delivery report independently
+        # of process exit. Keep the old fixed-trial fixture schema compatible.
+        properties = json.loads(schema.read_text(encoding="utf-8")).get("properties", {})
+        if "delivery_outcome" in properties:
+            result["delivery_outcome"] = {
+                "outcome": "delivered", "remaining_items": [], "diagnostic_code": "none",
+            }
     else:
         raise ValueError("unexpected execution sandbox")
 
