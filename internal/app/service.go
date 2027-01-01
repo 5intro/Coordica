@@ -498,6 +498,9 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 					}
 				}
 				if c.State == "rejected" {
+					if evidenceOnlyReview(c.Review) {
+						return nil, domain.Fail("conflict", "纯审查证据缺失：请补取原候选证据并复审，不重新派发代码修复")
+					}
 					if t.Repairs >= t.MaxRepairs {
 						return nil, domain.Fail("budget", "需要先批准增加修复次数")
 					}

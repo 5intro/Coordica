@@ -11,6 +11,9 @@ import (
 )
 
 func failureReviewFixture(t *testing.T, hint *domain.RecoveryHint, preflight bool) (*serviceFixture, domain.Candidate, domain.Assignment) {
+	return failureReviewFixtureWithFindings(t, hint, preflight, []string{"missing input"})
+}
+func failureReviewFixtureWithFindings(t *testing.T, hint *domain.RecoveryHint, preflight bool, findings []string) (*serviceFixture, domain.Candidate, domain.Assignment) {
 	t.Helper()
 	f, source := failureFixture(t)
 	c := domain.Candidate{ID: "fixed", Version: 1, TaskID: source.SourceTask.ID, SourceRunID: source.SourceRunID,
@@ -54,7 +57,7 @@ func failureReviewFixture(t *testing.T, hint *domain.RecoveryHint, preflight boo
 	}
 	_, err := f.s.Complete(context.Background(), f.node, "negative-review", a.Run.ID, domain.CompleteRequest{Generation: a.Run.Generation,
 		Status: "succeeded", Quiescent: true, ElapsedSeconds: 2, SessionID: session, Detail: detail,
-		Review: &domain.Review{Candidate: c.Commit, Verdict: "blocked", Summary: summary, Findings: []string{"missing input"}, Recovery: hint}})
+		Review: &domain.Review{Candidate: c.Commit, Verdict: "blocked", Summary: summary, Findings: findings, Recovery: hint}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +116,43 @@ func TestFailureRecoveryCannotUseMaterialRetryForNativeModelVerdict(t *testing.T
 	}
 }
 
+// A goal-bearing task may seek Leader diagnosis, but even a Leader
+// suggestion cannot turn an external receipt gap into another code repair.
+func TestFailureRecoveryGoalEvidenceGapCannotSpendCodeRepair(t *testing.T) {
+	for _, action := range []string{"repair_current", "retry_review_evidence"} {
+		t.Run(action, func(t *testing.T) {
+			f, c, review := failureReviewFixtureWithFindings(t, &domain.RecoveryHint{Category: "evidence_missing", Reason: "No current registered check receipt"}, false, []string{})
+			before := failureCases(t, f.s)[0].SourceTask
+			if before.HoldReason != "failure_assessment" || before.Repairs != 0 || before.Retries != 0 {
+				t.Fatal("evidence hole was not safely held", before)
+			}
+			got := runRecovery(t, f, domain.FailureRecoveryPlan{Category: "evidence_missing", Reason: "Resolve the exact evidence gap", Action: action, Tasks: []domain.TaskProposal{}})
+			if got.State != "needs_owner" {
+				t.Fatal("invalid recovery was accepted", got)
+			}
+			if err := f.s.DB.View(context.Background(), func(tx *store.Tx) error {
+				var after domain.Task
+				var fixed domain.Candidate
+				var historic domain.Review
+				if e := tx.Get("task", before.ID, &after); e != nil {
+					return e
+				}
+				if e := tx.Get("candidate", c.ID, &fixed); e != nil {
+					return e
+				}
+				if e := tx.Get("review_receipt", review.Run.ID, &historic); e != nil {
+					return e
+				}
+				if after.Repairs != before.Repairs || after.Retries != before.Retries || after.CurrentCandidateID != c.ID || fixed.Commit != c.Commit || fixed.Review == nil || historic.RunID != review.Run.ID {
+					t.Fatal("failed evidence recovery altered fixed candidate or accounting", after, fixed)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
 func TestFailureRecoveryLegacyNegativeReviewRetainsBehavior(t *testing.T) {
 	f, _, _ := failureReviewFixture(t, nil, false)
 	cases := failureCases(t, f.s)
@@ -167,8 +207,13 @@ func TestFailureRecoveryUnplannedReviewNeverGetsAnUnserviceableHold(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task := f.snapshot(t).Tasks[0]; task.HoldReason != "human_decision" {
-		t.Fatal("orphan diagnosis hold", task)
+	if task := f.snapshot(t).Tasks[0]; task.HoldReason != "" || task.Repairs != 0 || task.Retries != 1 ||
+		task.CurrentCandidateID != c.ID || f.candidate(t).Review != nil || f.candidate(t).Commit != c.Commit {
+		t.Fatal("unplanned evidence retry did not retain same candidate", task, f.candidate(t))
+	}
+	next := f.claim(t, "review")
+	if next.Run.CandidateID != c.ID || next.Run.Base != c.Commit || next.Run.Generation <= review.Run.Generation || next.ReviewEvidence == nil || next.ReviewEvidence.Validation == nil {
+		t.Fatal("review not independently reissued with evidence", next)
 	}
 	if len(failureCases(t, f.s)) != 0 {
 		t.Fatal("unplanned task acquired goal authority")

@@ -73,3 +73,15 @@ func (g *Client) IsAncestor(ctx context.Context, repo string, from, to OID) (boo
 	}
 	return false, err
 }
+
+// CommitTree returns the tree bound by an exact commit in the managed clone.
+func (g *Client) CommitTree(ctx context.Context, repo string, commit OID) (OID, error) {
+	if err := g.RequireCommit(ctx, repo, commit); err != nil {
+		return "", err
+	}
+	out, err := g.run(ctx, repo, nil, "rev-parse", "--verify", string(commit)+"^{tree}")
+	if err != nil {
+		return "", err
+	}
+	return ParseOID(strings.TrimSpace(string(out)))
+}

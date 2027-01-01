@@ -94,5 +94,8 @@ func assignedTaskContext(tx *store.Tx, task domain.Task, run domain.Run, project
 	if err != nil {
 		return result, err
 	}
+	if err = attachFixedReviewEvidence(tx, &result); err != nil {
+		return result, err
+	}
 	return result, domain.ValidateAssignmentContext(result)
 }

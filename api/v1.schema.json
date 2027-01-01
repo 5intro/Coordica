@@ -448,6 +448,16 @@
             }
           ]
         },
+        "review_evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FixedReviewEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "run": {
           "$ref": "#/$defs/Run"
         },
@@ -1910,6 +1920,15 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "review_command_observations": {
+          "items": {
+            "$ref": "#/$defs/ReviewCommandObservation"
+          },
+          "type": [
+            "array",
+            "null"
           ]
         },
         "scope_preservation": {
@@ -3948,6 +3967,89 @@
       "required": [
         "expected_version",
         "handoff_id"
+      ],
+      "type": "object"
+    },
+    "FixedReviewEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_version": {
+          "type": "integer"
+        },
+        "candidate_id": {
+          "type": "string"
+        },
+        "check_plan_digest": {
+          "type": "string"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/ReviewCheckEvidence"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "commit": {
+          "type": "string"
+        },
+        "expected_checks": {
+          "type": "integer"
+        },
+        "missing": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "omitted_checks": {
+          "type": "integer"
+        },
+        "policy_version": {
+          "type": "integer"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewRunEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_head": {
+          "type": "string"
+        },
+        "test_policy_version": {
+          "type": "integer"
+        },
+        "validation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReviewRunEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "candidate_id",
+        "commit",
+        "source_head",
+        "authorization_version",
+        "policy_version",
+        "test_policy_version",
+        "check_plan_digest",
+        "expected_checks",
+        "omitted_checks",
+        "missing"
       ],
       "type": "object"
     },
@@ -7392,6 +7494,122 @@
       ],
       "type": "object"
     },
+    "ReviewCheckEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "capture_may_be_truncated": {
+          "type": "boolean"
+        },
+        "command": {
+          "type": "string"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "output_preview": {
+          "type": "string"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "preview_incomplete": {
+          "type": "boolean"
+        },
+        "stored_output_bytes": {
+          "type": "integer"
+        },
+        "stored_output_sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "name",
+        "command",
+        "args",
+        "passed",
+        "exit_code",
+        "output_preview",
+        "stored_output_sha256",
+        "stored_output_bytes",
+        "preview_incomplete",
+        "capture_may_be_truncated"
+      ],
+      "type": "object"
+    },
+    "ReviewCommandObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "assertion_evidence": {
+          "type": "string"
+        },
+        "command_sha256": {
+          "type": "string"
+        },
+        "exact_test_args": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "output_sha256": {
+          "type": "string"
+        },
+        "parameters": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "path_category": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string"
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "command_sha256",
+        "subject",
+        "runtime",
+        "parameters",
+        "exit_code",
+        "result",
+        "path_category",
+        "assertion_evidence"
+      ],
+      "type": "object"
+    },
     "ReviewContext": {
       "additionalProperties": false,
       "properties": {
@@ -7432,6 +7650,26 @@
         "previous_main",
         "summary",
         "findings"
+      ],
+      "type": "object"
+    },
+    "ReviewEvidenceFile": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence": {
+          "$ref": "#/$defs/FixedReviewEvidence"
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "review_run_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "review_run_id",
+        "generation",
+        "evidence"
       ],
       "type": "object"
     },
@@ -7746,6 +7984,50 @@
       ],
       "type": "object"
     },
+    "ReviewRunEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "head": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "quiescent": {
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "generation",
+        "state",
+        "quiescent",
+        "base",
+        "head",
+        "finished_at"
+      ],
+      "type": "object"
+    },
     "Run": {
       "additionalProperties": false,
       "properties": {
@@ -7864,6 +8146,15 @@
             "type": "integer"
           },
           "type": "object"
+        },
+        "review_command_observations": {
+          "items": {
+            "$ref": "#/$defs/ReviewCommandObservation"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "review_contract_version": {
           "type": "integer"
