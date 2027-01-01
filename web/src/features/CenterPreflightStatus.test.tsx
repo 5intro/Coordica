@@ -15,7 +15,7 @@ const reported={...nodeSnapshot.node,platform:'windows-amd64',last_seen:new Date
 
 it('shows Center selected node preflight and hides ready for old or offline evidence',()=>{
  window.location.hash='#agents';
- const initial={...centerSnapshot,node_tests_supported:true,nodes:[reported]};
+ const initial={...centerSnapshot,server_time:reported.last_seen,node_tests_supported:true,nodes:[reported]};
  const view=render(<Agents snapshot={initial} client={c} refresh={refresh} navigate={navigate}/>);
  expect(screen.getByText('实际隔离预检')).toBeTruthy();
  expect(screen.getByText(/最近一次预检通过/)).toBeTruthy();
@@ -68,7 +68,7 @@ it('keeps preflight and test permission identities separate when selecting anoth
  const first={...reported,name:'受管主机 A',last_seen:new Date().toISOString()};
  const second={...reported,id:'node_second',name:'受管主机 B',last_seen:new Date(Date.now()-31000).toISOString()};
  const read=vi.spyOn(c,'read').mockResolvedValue({node_id:first.id,version:0,enabled:true});
- render(<Agents snapshot={{...centerSnapshot,node_tests_supported:true,nodes:[first,second]}}
+ render(<Agents snapshot={{...centerSnapshot,server_time:first.last_seen,node_tests_supported:true,nodes:[first,second]}}
    client={c} refresh={refresh} navigate={navigate}/>);
  expect(screen.getByText(/最近一次预检通过/)).toBeTruthy();
  fireEvent.click(screen.getByRole('button',{name:'读取节点测试权限'}));

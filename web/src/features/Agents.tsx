@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { activityState } from './taskState';
 import { useRouteField } from '../hooks/useRouteField';
 import type { Snapshot } from '../api.generated';
@@ -8,7 +8,7 @@ import { Empty, SectionTitle, Status, runStatus, roleLabel, platformLabel, durat
 import { NodeManagement, RevokeNode } from './NodeManagement';
 import { NodeConfigure } from './NodeConfigure';
 import { NodeOwnTestPermission } from './NodeOwnTestPermission';
-import { RunnerPreflightStatus, preflightStale } from './RunnerPreflightStatus';
+import { RunnerPreflightStatus } from './RunnerPreflightStatus';
 import { DSHDiscovery } from './DSHDiscovery';
 import { AgentSettings } from './AgentSettings';
 import { agentRows, currentWork, matches, nodePresence } from './management';
@@ -16,16 +16,23 @@ import type { NodePresence } from './management';
 import { PoolInspection } from '../components/material/PoolInspection';
 
 const presenceLabels: Record<NodePresence, string> = { online: '在线', offline: '断联', unknown: '状态待核对', revoked: '已删除' };
-export function Agents({ snapshot, client, refresh, navigate, snapshotStale = false }: { snapshotStale?: boolean; snapshot: Snapshot; client: ApiClient; refresh: () => void; navigate: (page: Page, id?: string) => void }) {
+export function Agents({ snapshot, client, refresh, navigate, snapshotReceivedAt, snapshotStale = false }: { snapshotReceivedAt?: number; snapshotStale?: boolean; snapshot: Snapshot; client: ApiClient; refresh: () => void; navigate: (page: Page, id?: string) => void }) {
   const [query, setQuery] = useRouteField('agents', 'query', '');
   const [nodeFilter, setNodeFilter] = useRouteField('agents', 'nodeFilter', 'all');
   const [tool, setTool] = useRouteField('agents', 'tool', 'all');
   const [availability, setAvailability] = useRouteField('agents', 'availability', 'all');
   const [selected, setSelected] = useRouteField('agents', 'id');
   const [hostStatus, setHostStatus] = useRouteField('agents', 'hostStatus', 'active');
-  const [now, setNow] = useState(Date.now);
+  const anchor = useMemo(() => snapshotReceivedAt ?? performance.now(), [snapshot, snapshotReceivedAt]);
+  const [clock, setClock] = useState(() => performance.now());
+  const elapsed = Math.max(0, clock - anchor);
+  const serverTime = Date.parse(snapshot.server_time ?? '');
+  const now = serverTime + elapsed;
+  // If the last successful dashboard snapshot has itself aged out, the
+  // Center connection is unverified, not proof that a particular node is down.
+  const centerStale = snapshotStale || elapsed > 15000;
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 3000);
+    const timer = window.setInterval(() => setClock(performance.now()), 3000);
     return () => window.clearInterval(timer);
   }, []);
   const [removed, setRemoved] = useState<Set<string>>(() => new Set());
@@ -35,7 +42,7 @@ export function Agents({ snapshot, client, refresh, navigate, snapshotStale = fa
   const nodes = allNodes.filter((node) => !removed.has(node.id) || node.revoked);
   const historyCount = allNodes.filter((node) => node.revoked || removed.has(node.id)).length;
   const archived = hostStatus === 'revoked' || availability === 'revoked';
-  const presence = (node: typeof nodes[number]) => nodePresence(node, snapshotStale, now);
+  const presence = (node: typeof nodes[number]) => nodePresence(node, centerStale, now);
   const listed = nodes.filter((node) => archived ? node.revoked : !node.revoked && (hostStatus === 'active' || presence(node) === hostStatus));
   const rows = agentRows({ ...snapshot, nodes: listed });
   const tools = [...new Set(rows.map((row) => row.toolId).filter(Boolean))];
@@ -76,8 +83,8 @@ export function Agents({ snapshot, client, refresh, navigate, snapshotStale = fa
       }) : <span className="muted">暂无活动任务</span>}</td>
     </tr>))}</tbody></table></div> : <Empty title={archived ? '没有已删除的匹配节点' : allNodes.some((node) => !node.revoked && !removed.has(node.id)) ? '没有匹配 Agent' : '尚无 Agent 节点'}>配对主机后显示实际已探测工具；已删除节点保留在历史中。</Empty>}</section>
     {selection && <PoolInspection title={`${selection.toolId || selection.node.name} 配置`}><section className="panel agent-editor"><div className="subheading"><h2>{selection.toolId || '主机配置'}</h2><button className="text-button" onClick={() => setSelected('none')}>取消选择</button></div><p className="muted">{selection.node.name}{selection.node.local_center && " · Center 内置开发主机"}</p>{selection.node.local_center && <p className="muted">使用本机已安装的 Agent。首次需在主机设置中启用新工作并授权工具；调度仍核验任务及隔离预检。</p>}{selection.toolId && <AgentSettings key={`${selection.node.id}/${selection.toolId}`} node={selection.node} defaults={snapshot.automation} capability={selection.capability} tool={selection.toolId} client={client} refresh={refresh}/>}
-      {selection.toolId === 'dsh' && <DSHDiscovery node={selection.node} capability={selection.capability} stale={preflightStale(selection.node, snapshotStale)}/>}
-      <RunnerPreflightStatus key={`preflight:${selection.node.id}`} node={selection.node} stale={preflightStale(selection.node, snapshotStale)}/>
+      {selection.toolId === 'dsh' && <DSHDiscovery node={selection.node} capability={selection.capability} stale={presence(selection.node) !== 'online'}/>}
+      <RunnerPreflightStatus key={`preflight:${selection.node.id}`} node={selection.node} stale={presence(selection.node) !== 'online'}/>
       <NodeOwnTestPermission key={`own-tests:${selection.node.id}`} node={selection.node} client={client} refresh={refresh} stale={snapshotStale} supported={(snapshot as typeof snapshot & {node_tests_supported?:boolean}).node_tests_supported}/>
       <details><summary>主机设置</summary><p className="muted">排空、禁用或撤销不表示进程已经停止。</p><NodeConfigure key={selection.node.id} node={selection.node} client={client} refresh={refresh}/><RevokeNode key={selection.node.id} node={selection.node} client={client} refresh={refresh} onRemoved={nodeRemoved}/></details>
       <details><summary>工具能力与技术详情</summary><p><span>执行认证未提供</span>。版本探测通过不代表执行认证；在线指 30 秒内收到节点上报，不代表进程可执行。</p><code>{selection.node.id}</code><p>{selection.capability?.protocol || '协议未报告'} · {selection.capability?.version || '版本未知'}</p>{selection.capability ? <><p>结构化 {selection.capability.structured ? '是' : '否'} · 取消 {selection.capability.cancel ? '是' : '否'} · 评审 {selection.capability.review ? '是' : '否'}</p><p>只读 {selection.capability.read_only ? '是' : '否'} · 恢复 {selection.capability.resume ? '是' : '否'}</p>{selection.toolId !== 'dsh' && <p>{selection.capability.detail}</p>}</> : <p>尚无能力报告</p>}</details>

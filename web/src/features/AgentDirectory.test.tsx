@@ -20,10 +20,10 @@ beforeEach(() => {window.history.replaceState(null,'','/');});
 afterEach(() => {vi.useRealTimers();vi.restoreAllMocks();window.history.replaceState(null,'','/');});
 
 it('shows green fresh receipt, red expired receipt, and unknown for stale Center or missing timestamp', () => {
-  vi.useFakeTimers();vi.setSystemTime(now);
-  const nodes = [{...node,name:'新鲜节点',last_seen:date(0)}, {...node,id:'expired',name:'断联节点',last_seen:date(31000)},
+  vi.useFakeTimers();vi.setSystemTime(now+120000);
+  const nodes = [{...node,name:'新鲜节点',last_seen:date(28000)}, {...node,id:'expired',name:'断联节点',last_seen:date(31000)},
     {...node,id:'missing',name:'尚无上报',last_seen:'0001-01-01T00:00:00Z'}, {...node,id:'future',name:'时钟异常',last_seen:date(-60000)}];
-  const snapshot={...centerSnapshot,nodes};
+  const snapshot={...centerSnapshot,server_time:date(0),nodes};
   const view=render(<Agents {...props} snapshot={snapshot}/>);
   expect(directory().getByText('在线').classList.contains('online')).toBe(true);
   expect(directory().getByText('断联').classList.contains('offline')).toBe(true);
@@ -31,13 +31,24 @@ it('shows green fresh receipt, red expired receipt, and unknown for stale Center
   fireEvent.change(screen.getByLabelText('主机连接状态'),{target:{value:'offline'}});
   expect(directory().getByText('断联节点')).toBeTruthy();expect(directory().queryByText('新鲜节点')).toBeNull();
   fireEvent.change(screen.getByLabelText('主机连接状态'),{target:{value:'active'}});
-  act(()=>vi.advanceTimersByTime(33000));
+  act(()=>vi.advanceTimersByTime(3000));
   expect(directory().getAllByText('断联')).toHaveLength(2);
-  view.rerender(<Agents {...props} snapshot={{...snapshot,nodes:nodes.map(n=>n.id===node.id?{...n,last_seen:new Date(Date.now()).toISOString()}:n)}}/>);
+  view.rerender(<Agents {...props} snapshot={{...snapshot,server_time:date(-3000),nodes:nodes.map(n=>n.id===node.id?{...n,last_seen:date(-3000)}:n)}}/>);
   expect(directory().getByText('在线')).toBeTruthy();
+  // Browser clock changes do not affect the Center receipt clock.
+  vi.setSystemTime(now-120000);
+  act(()=>vi.advanceTimersByTime(3000));
+  expect(directory().getByText('在线')).toBeTruthy();
+  act(()=>vi.advanceTimersByTime(18000));
+  expect(directory().getAllByText('状态待核对')).toHaveLength(4);
   view.rerender(<Agents {...props} snapshot={snapshot} snapshotStale/>);
   expect(directory().getAllByText('状态待核对')).toHaveLength(4);
   expect(directory().queryByText('在线')).toBeNull();
+  view.rerender(<Agents {...props} snapshot={{...snapshot,server_time:undefined}}/>);
+  expect(directory().getAllByText('状态待核对')).toHaveLength(4);
+  // Opening the Agent page later must not restart the snapshot age.
+  view.rerender(<Agents {...props} snapshot={{...snapshot,server_time:date(0)}} snapshotReceivedAt={performance.now()-16000}/>);
+  expect(directory().getAllByText('状态待核对')).toHaveLength(4);
   expect(nodePresence({...node,revoked:true},true,now)).toBe('revoked');
   expect(nodePresence({...node,last_seen:date(30000)},false,now)).toBe('online');
   expect(nodePresence({...node,last_seen:date(30001)},false,now)).toBe('offline');

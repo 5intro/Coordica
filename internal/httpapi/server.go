@@ -233,7 +233,13 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		case path == "initialization":
 			result, err = s.Service.Initialization(ctx, a)
 		case path == "state":
-			result, err = s.Service.Snapshot(ctx, a)
+			var state domain.Snapshot
+			state, err = s.Service.Snapshot(ctx, a)
+			if err == nil {
+				now := s.Service.Now()
+				state.ServerTime = &now
+			}
+			result = state
 		case len(parts) == 2 && parts[0] == "requirements":
 			var before int64
 			if text := r.URL.Query().Get("before"); text != "" {

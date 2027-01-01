@@ -81,7 +81,7 @@ function CenterApp({ updateSupported }: { updateSupported?: boolean }) {
 
 function Workspace({ token, logout, updateSupported }: { token: string; logout: () => void; updateSupported?: boolean }) {
   const client = useMemo(() => new ApiClient(token), [token]);
-  const { snapshot, error, updatedAt, loading, refresh, refreshVersion } = useSnapshot(client);
+  const { snapshot, error, updatedAt, receivedAt, loading, refresh, refreshVersion } = useSnapshot(client);
   const connection = useConnectionInfo(client);
   const { page, focusId, visited, navigate } = useWorkspaceRoute(ownerRoutes,'overview');
   const [composer, setComposer] = useState(false);
@@ -154,7 +154,7 @@ function Workspace({ token, logout, updateSupported }: { token: string; logout: 
                 {visited.has('blocks') && <div hidden={page !== 'blocks'}>
                   <Blocks snapshot={snapshot} client={client} refresh={refresh} navigate={navigate} />
                 </div>}
-                {page === 'agents' && <Agents snapshot={snapshot} snapshotStale={Boolean(error)} client={client} refresh={refresh} navigate={navigate} />}
+                {page === 'agents' && <Agents snapshot={snapshot} snapshotReceivedAt={receivedAt} snapshotStale={Boolean(error)} client={client} refresh={refresh} navigate={navigate} />}
                 {page === 'runs' && <Runs snapshot={snapshot} client={client} refresh={refresh} initialId={focusId} />}
                 {visited.has('candidates') && <div hidden={page !== 'candidates'}><Candidates snapshot={snapshot} client={client} refresh={refresh} /></div>}
                 {visited.has('testing') && <div hidden={page !== 'testing'}>

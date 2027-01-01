@@ -19,7 +19,7 @@ export type NodePresence = 'online' | 'offline' | 'unknown' | 'revoked';
 // directed dispatch; lack of a current Center snapshot is not an offline claim.
 export function nodePresence(node: Node, snapshotStale: boolean, now: number): NodePresence {
   if (node.revoked) return 'revoked';
-  if (snapshotStale) return 'unknown';
+  if (snapshotStale || !Number.isFinite(now)) return 'unknown';
   const last = Date.parse(node.last_seen);
   if (!Number.isFinite(last) || last <= 0 || last - now > 5000) return 'unknown';
   return now - last > 30000 ? 'offline' : 'online';
