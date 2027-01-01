@@ -165,6 +165,8 @@ type Node struct {
 	TokenHash              string           `json:"-"`
 }
 type Run struct {
+	ReviewCommandObservations []ReviewCommandObservation `json:"review_command_observations,omitempty"`
+
 	FixedHandoffDigest        string `json:"fixed_handoff_digest,omitempty"`
 	ScopePreservationRequired bool   `json:"scope_preservation_required,omitempty"`
 
@@ -408,6 +410,8 @@ type ClaimRequest struct {
 	ExecutionIntentVersion    int                         `json:"execution_intent_version,omitempty"`
 }
 type Assignment struct {
+	ReviewEvidence *FixedReviewEvidence `json:"review_evidence,omitempty"`
+
 	ScopeContinuation *ScopeContinuation `json:"scope_continuation,omitempty"`
 
 	ReviewContext          *ReviewContext       `json:"review_context,omitempty"`
@@ -440,6 +444,8 @@ type HeartbeatResponse struct {
 const CompletionTerminalFailure = "terminal_failure"
 
 type CompleteRequest struct {
+	ReviewCommandObservations []ReviewCommandObservation `json:"review_command_observations,omitempty"`
+
 	ScopePreservation *ScopePreservationReceipt `json:"scope_preservation,omitempty"`
 
 	ExecutionFailureCode string `json:"execution_failure_code,omitempty"`

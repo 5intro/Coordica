@@ -161,7 +161,7 @@ func runnerRoute(r *http.Request) bool {
 	if r.Method == http.MethodGet {
 		if len(parts) == 3 {
 			switch parts[2] {
-			case "context", "input.bundle", "dsh-binding-link", "dsh-resume-authorization":
+			case "context", "input.bundle", "dsh-binding-link", "dsh-resume-authorization", "review-evidence":
 				return true
 			}
 		}
@@ -291,6 +291,12 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			result, err = s.runnerState(w, r, a)
 		case path == "runner/local-entry":
 			result = domain.CenterEntry{ConsoleURL: s.ConnectionInfo.ConsoleURL, RunnerURL: s.ConnectionInfo.RunnerURL}
+		case len(parts) == 3 && parts[0] == "runs" && parts[2] == "review-evidence":
+			if r.URL.RawQuery != "" {
+				err = domain.Fail("invalid_input", "证据接口不接受自选路径或对象")
+				break
+			}
+			result, err = s.Service.ReadReviewEvidenceFile(ctx, a, parts[1])
 		case len(parts) == 3 && parts[0] == "runs" && parts[2] == "context":
 			result, err = s.Service.RunContext(ctx, a, parts[1])
 		case len(parts) == 2 && parts[0] == "runs":
@@ -690,6 +696,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.DSHResumeSettlement
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.RecordDSHResumeResult(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "retry-review-evidence":
+		var in domain.ReviewInputRetryRequest
+		if err = decode(r, &in); err == nil {
+			result, err = app.RetryReviewEvidence(ctx, s.Service, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "retry-review-input":
 		var in domain.ReviewInputRetryRequest

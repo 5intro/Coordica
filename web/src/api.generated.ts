@@ -1433,6 +1433,7 @@ export interface RunProgress {
   state: string;
 }
 export interface Run {
+  review_command_observations?: (ReviewCommandObservation)[] | null;
   fixed_handoff_digest?: string;
   scope_preservation_required?: boolean;
   scope_preservation?: ScopePreservationReceipt | null;
@@ -1795,6 +1796,7 @@ export interface ExecutionPreflightReceipt {
   ready: boolean;
 }
 export interface Assignment {
+  review_evidence?: FixedReviewEvidence | null;
   scope_continuation?: ScopeContinuation | null;
   review_context?: ReviewContext | null;
   failure_recovery_version?: number;
@@ -1821,6 +1823,7 @@ export interface HeartbeatResponse {
   lease_until: string;
 }
 export interface CompleteRequest {
+  review_command_observations?: (ReviewCommandObservation)[] | null;
   scope_preservation?: ScopePreservationReceipt | null;
   execution_failure_code?: string;
   generation: number;
@@ -1969,6 +1972,60 @@ export interface TestExecution {
   result: string;
   detail?: string;
   checks: (CheckResult)[] | null;
+}
+export interface FixedReviewEvidence {
+  candidate_id: string;
+  commit: string;
+  source_head: string;
+  authorization_version: number;
+  policy_version: number;
+  test_policy_version: number;
+  check_plan_digest: string;
+  source?: ReviewRunEvidence | null;
+  validation?: ReviewRunEvidence | null;
+  checks?: (ReviewCheckEvidence)[] | null;
+  expected_checks: number;
+  omitted_checks: number;
+  missing: (string)[] | null;
+}
+export interface ReviewEvidenceFile {
+  review_run_id: string;
+  generation: number;
+  evidence: FixedReviewEvidence;
+}
+export interface ReviewRunEvidence {
+  id: string;
+  generation: number;
+  state: string;
+  quiescent: boolean;
+  base: string;
+  head: string;
+  finished_at: string | null;
+}
+export interface ReviewCheckEvidence {
+  index: number;
+  name: string;
+  command: string;
+  args: (string)[] | null;
+  passed: boolean;
+  exit_code: number;
+  output_preview: string;
+  stored_output_sha256: string;
+  stored_output_bytes: number;
+  preview_incomplete: boolean;
+  capture_may_be_truncated: boolean;
+}
+export interface ReviewCommandObservation {
+  command_sha256: string;
+  output_sha256?: string;
+  subject: string;
+  runtime: string;
+  exact_test_args?: (string)[] | null;
+  parameters: (string)[] | null;
+  exit_code: number;
+  result: string;
+  path_category: string;
+  assertion_evidence: string;
 }
 export interface DecisionBrief {
   question: string;

@@ -210,7 +210,7 @@ func planningBusiness(tx *store.Tx, head domain.LeaderExecution, b businessFacts
 		switch p.Action {
 		case "repair_current":
 			b.add("recovery_proposal", "建议修复当前任务（以中心授权为准）", 0, "")
-		case "retry_review_input", "retry_validation":
+		case "retry_review_input", "retry_review_evidence", "retry_validation":
 			b.add("recovery_proposal", "建议重新核对（以中心授权为准）", 0, "")
 		case "follow_up":
 			b.add("recovery_proposal", "建议后续任务（以中心授权为准）", 0, "")

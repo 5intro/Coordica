@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"strings"
 
 	"coordica/internal/domain"
@@ -56,6 +57,25 @@ func applyCandidateReview(tx *store.Tx, s *Service, t *domain.Task, r domain.Run
 	settings, err := automation(tx)
 	if err != nil {
 		return err
+	}
+	// Missing external receipts are not code defects. A successful completion
+	// can schedule a bounded independent review of exactly the same C.
+	if evidenceOnlyReview(&review) {
+		if err = retryEvidenceCandidate(tx, s, Actor{ID: "center"}, t, c, r, "", review.Recovery.Reason); err == nil {
+			return nil
+		}
+		var problem *domain.Error
+		if !errors.As(err, &problem) {
+			return err
+		}
+		c.Detail = "证据复审未安排：" + err.Error() + "；原候选及审查记录保留"
+	}
+	// A mixed review explicitly requesting code changes has real issues;
+	// preserve the evidence hint for the next fixed-C review instead of
+	// letting it replace the authorized code-repair cycle.
+	if review.Recovery != nil && review.Recovery.Category == "evidence_missing" && review.Verdict == "changes_requested" && len(review.Issues) > 0 {
+		queueRepair(t, c, true)
+		return nil
 	}
 	if review.Recovery != nil && t.GoalVersion != 0 && settings.Enabled {
 		t.HoldReason, t.CurrentRunID = "failure_assessment", ""

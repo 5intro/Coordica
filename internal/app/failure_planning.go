@@ -109,7 +109,7 @@ const failureInstruction = "COORDICA_FAILURE_RECOVERY_V1\nAct as the selected re
 	"undeclared generated directory or missing executable. check_inputs and check_source_changed require " +
 	"diagnosis against task scope and the unchanged contract before any code repair. retry_review_input is " +
 	"only for a proven pre-Agent material " +
-	"failure, uses the same fixed candidate and remaining platform retries, never code repairs. " +
+	"failure, uses the same fixed candidate and remaining platform retries, never code repairs. retry_review_evidence is only for a completed isolated blocked review with zero code findings and typed evidence_missing; uses the same fixed candidate, verified current plan and remaining retry allowance, never code repair or follow-up. " +
 	"follow_up is for test-script errors, product defects or missing evidence within the " +
 	"existing goal, with the source requirements; ordinary source tasks require disjoint write scopes. " +
 	"Only one automatic follow-up per source task is allowed; follow-up tasks cannot recursively create " +
@@ -197,7 +197,7 @@ func decodeFailurePlan(raw string) (domain.FailureRecoveryPlan, error) {
 		return result, domain.Fail("invalid_result", "bounded failure category and reason required")
 	}
 	switch result.Action {
-	case "repair_current", "retry_review_input", "retry_validation", "needs_owner":
+	case "repair_current", "retry_review_input", "retry_review_evidence", "retry_validation", "needs_owner":
 		if result.Tasks != nil && len(result.Tasks) == 0 {
 			return result, nil
 		}

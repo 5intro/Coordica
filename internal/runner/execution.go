@@ -22,8 +22,17 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	assignment := record.Assignment
 	completion := domain.CompleteRequest{Generation: assignment.Run.Generation, Status: "failed", Quiescent: true}
 	var evidenceLog *evidence
+	var reviewSidecar *reviewEvidenceSidecar
 	var outputText string
 	finish := func(err error) {
+		if reviewSidecar != nil {
+			if completion.Quiescent && !errors.Is(err, process.ErrTreeNotStopped) {
+				err = errors.Join(err, reviewSidecar.remove())
+			} else {
+				reviewSidecar.root.Close()
+			}
+			reviewSidecar = nil
+		}
 		if errors.Is(err, process.ErrTreeNotStopped) {
 			completion.Quiescent = false
 			if errors.Is(err, gitops.ErrGit) || errors.Is(err, gitops.ErrOutputLimit) {
@@ -207,6 +216,31 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			finish(nil)
 			return
 		}
+		if assignment.ReviewEvidence != nil {
+			tree, treeErr := r.git.CommitTree(ctx, record.WorkDir, base)
+			if treeErr != nil {
+				finish(treeErr)
+				return
+			}
+			prompt += fmt.Sprintf("\nLocally verified fixed commit %s has Git tree %s. The commit cryptographically binds this tree; compare with the Center candidate identity above.\n", base, tree)
+		}
+		if reviewFileWanted(assignment, prompt) {
+			if err = r.git.VerifyClean(ctx, record.WorkDir, base); err != nil {
+				finish(err)
+				return
+			}
+			reviewSidecar, err = r.prepareReviewEvidenceFile(ctx, assignment, record.WorkDir)
+			if err != nil {
+				var remote *apiError
+				if ctx.Err() != nil || errors.As(err, &remote) && (remote.Status == 401 || remote.Status == 403) {
+					finish(err)
+					return
+				}
+				prompt += "\nExpanded review evidence unavailable; retain the exact inline receipt and mark any unresolved evidence gap, never fabricate it.\n"
+			} else {
+				prompt += reviewSidecar.prompt()
+			}
+		}
 		prompt += reviewInput
 	}
 	request := agent.Request{Tool: assignment.Run.Tool, Executable: r.config.Executables[assignment.Run.Tool], WorkDir: record.WorkDir, Prompt: prompt, Role: assignment.Run.Kind, AllowedTools: []string{"Read", "Edit", "Write", "Glob", "Grep", "Bash"}, Model: assignment.Run.Model, ReasoningEffort: assignment.Run.ReasoningEffort}
@@ -252,6 +286,11 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	}
 	result, err := execute(ctx, request, func(event agent.Event) {
 		progress.record(event)
+		if assignment.Run.Kind == "review" && assignment.ReviewEvidence != nil && len(completion.ReviewCommandObservations) < 16 {
+			if v, ok := observeReviewCommand(agent.SanitizeEvent(event, r.config.Token), record.WorkDir); ok {
+				completion.ReviewCommandObservations = append(completion.ReviewCommandObservations, v)
+			}
+		}
 		evidenceLog.append(event, false)
 		if evidenceLog.err != nil {
 			persistErr = evidenceLog.err
@@ -285,6 +324,16 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	}{result.SessionID, loggedOutput, outputTruncated, result.ExitCode, result.TreeStopped}, true)
 	completion.SessionID = result.SessionID
 	completion.Quiescent = result.TreeStopped || !started && !errors.Is(err, process.ErrTreeNotStopped)
+	// A sidecar does not establish that a review process was launched. Keep
+	// the same stopped-before-launch and explicit uncertain-tree distinction.
+	if reviewSidecar != nil && completion.Quiescent {
+		cleanupErr := reviewSidecar.remove()
+		reviewSidecar = nil
+		if cleanupErr != nil {
+			finish(cleanupErr)
+			return
+		}
+	}
 	if nativeIntent && err == nil {
 		// A successful native outcome needs an affirmative tree-stop receipt;
 		// an absent process-start event alone cannot prove it.
@@ -397,7 +446,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		} else if err == nil && (review.RulesDigest != "" || len(review.Issues) > 0 || len(review.Resolutions) > 0) {
 			err = errors.New("structured review was not negotiated")
 		}
-		if err == nil && assignment.FailureRecoveryVersion != 1 && review.Recovery != nil {
+		if err == nil && assignedReviewRecoveryVersion(assignment) != 1 && review.Recovery != nil {
 			err = errors.New("center has not enabled review recovery hints")
 		}
 		if err != nil {

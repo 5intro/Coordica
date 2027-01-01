@@ -6,10 +6,10 @@ import "coordica/internal/domain"
 
 func assignedReviewSchema(a domain.Assignment) []byte {
 	if a.Run.ReviewContractVersion != domain.ReviewContractVersion {
-		return reviewOutputSchema(a.Run.Base, a.FailureRecoveryVersion)
+		return reviewOutputSchema(a.Run.Base, assignedReviewRecoveryVersion(a))
 	}
 	var schema map[string]any
-	_ = json.Unmarshal(reviewOutputSchema(a.Run.Base, a.FailureRecoveryVersion), &schema)
+	_ = json.Unmarshal(reviewOutputSchema(a.Run.Base, assignedReviewRecoveryVersion(a)), &schema)
 	props := schema["properties"].(map[string]any)
 	props["findings"].(map[string]any)["maxItems"] = 0
 	props["rules_digest"] = map[string]any{"type": "string", "enum": []string{a.Run.ReviewRulesDigest}}
@@ -55,4 +55,12 @@ func reviewOutputSchema(candidate string, version int) []byte {
 	}
 	b, _ := json.Marshal(schema)
 	return b
+}
+
+// The evidence retry capability is distinct from Leader availability.
+func assignedReviewRecoveryVersion(a domain.Assignment) int {
+	if a.ReviewEvidence != nil {
+		return 1
+	}
+	return a.FailureRecoveryVersion
 }

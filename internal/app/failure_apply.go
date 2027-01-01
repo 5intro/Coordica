@@ -24,6 +24,17 @@ func (c FailureRecoveries) apply(tx *store.Tx, run *domain.PlanningRun, goal *do
 	if checkConfigurationFailure(source.FailureKind) && f.Result.Action != "needs_owner" {
 		return domain.Fail("conflict", "trusted check configuration requires Owner correction, not code repair")
 	}
+	var evidenceCandidate domain.Candidate
+	pureEvidence := false
+	if source.Kind == "review" && f.SourceCandidateID != "" {
+		if err := tx.Get("candidate", f.SourceCandidateID, &evidenceCandidate); err != nil {
+			return err
+		}
+		pureEvidence = evidenceOnlyReview(evidenceCandidate.Review)
+	}
+	if pureEvidence && f.Result.Action != "retry_review_evidence" && f.Result.Action != "needs_owner" {
+		return domain.Fail("conflict", "纯审查证据缺失不得消耗代码修复额度或创建后续开发任务")
+	}
 	switch f.Result.Action {
 	case "repair_current":
 		if err := c.repairCurrent(tx, f); err != nil {
@@ -32,6 +43,26 @@ func (c FailureRecoveries) apply(tx *store.Tx, run *domain.PlanningRun, goal *do
 		f.State = "applied"
 	case "retry_validation":
 		if err := c.retryValidation(tx, f); err != nil {
+			return err
+		}
+		f.State = "applied"
+	case "retry_review_evidence":
+		if !pureEvidence || f.Result.Category != "evidence_missing" || !finishedReviewEvidence(source) || source.ID != evidenceCandidate.Review.RunID {
+			return domain.Fail("conflict", "需要当前已完成的纯证据缺失审查")
+		}
+		task := f.SourceTask
+		if err := retryEvidenceCandidate(tx, c.Service, Actor{ID: "center"}, &task, &evidenceCandidate, source, "", f.Result.Reason); err != nil {
+			return err
+		}
+		task.Version++
+		evidenceCandidate.Version++
+		if err := tx.Put("candidate", evidenceCandidate.ID, evidenceCandidate); err != nil {
+			return err
+		}
+		if err := tx.Put("task", task.ID, task); err != nil {
+			return err
+		}
+		if err := retireFailureTaskDecision(tx, c.Service, f); err != nil {
 			return err
 		}
 		f.State = "applied"

@@ -503,6 +503,9 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 	if a.Role != "node" {
 		return nil, domain.Fail("forbidden", "只有Runner可交接")
 	}
+	if err := domain.ValidateReviewCommandObservations(req.ReviewCommandObservations); err != nil {
+		return nil, err
+	}
 	if !validExecutionFailureCode(req.ExecutionFailureCode) || (req.ExecutionFailureCode != "" && req.Status != domain.CompletionTerminalFailure && req.Status != "failed" && req.Status != "transient_failure") {
 		return nil, domain.Fail("invalid_input", "执行失败分类不合法")
 	}
@@ -536,6 +539,14 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 			return r, nil
 		}
 		owns := t.CurrentRunID == r.ID && t.Generation == r.Generation
+		if len(req.ReviewCommandObservations) > 0 {
+			if r.Kind != "review" {
+				return nil, domain.Fail("invalid_input", "仅独立审查可附加沙箱命令观察")
+			}
+			if owns && r.AuthorizationVersion == t.AuthorizationVersion && r.PolicyVersion == p.PolicyVersion && req.Quiescent {
+				r.ReviewCommandObservations = append([]domain.ReviewCommandObservation{}, req.ReviewCommandObservations...)
+			}
+		}
 		if req.ScopePreservation != nil {
 			if !req.Quiescent || r.Kind != "implement" {
 				return nil, domain.Fail("invalid_result", "保全回执要求原实现进程确已停止")
@@ -909,6 +920,20 @@ func (s *Service) RunContext(ctx context.Context, a Actor, id string) (domain.As
 		out.FailureContext, e = assignmentFailureContext(tx, out.Task)
 		if e != nil {
 			return e
+		}
+		// Historical contexts may be read, but only the live, current grant
+		// may retrieve review evidence after reconnect.
+		if r.Kind == "review" && r.State == "running" && out.Task.CurrentRunID == r.ID &&
+			out.Task.Generation == r.Generation && r.AuthorizationVersion == out.Task.AuthorizationVersion &&
+			r.PolicyVersion == out.Project.PolicyVersion && !out.Project.Paused && out.Task.HoldReason == "" &&
+			s.Now().Before(r.LeaseUntil) && s.Now().Before(r.Deadline) && out.Task.State == "awaiting_integration" && out.Task.ApprovedVersion > 0 &&
+			out.Candidate != nil && out.Candidate.Commit == r.Base && out.Candidate.State == "reviewing" && out.Candidate.Review == nil &&
+			candidateAuthority(tx, out.Task, out.Project, *out.Candidate) {
+			if e = attachFixedReviewEvidence(tx, &out); e != nil {
+				return e
+			}
+		} else if r.Kind == "review" && out.Candidate != nil {
+			sanitizeReviewAssignment(&out)
 		}
 		return domain.ValidateAssignmentContext(out)
 	})

@@ -3,9 +3,11 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"coordica/internal/domain"
+	"coordica/internal/selfupdate"
 )
 
 // P2 and P2.1 strictly reject the first new field before updating LastSeen.
@@ -17,7 +19,7 @@ func (r *Runner) legacyPresence(ctx context.Context, capabilities []domain.Capab
 		remote.Problem.Code != "invalid_input" || !legacyPresenceField(remote.Problem.Message) {
 		return failure
 	}
-	const detail = "中心版本不支持执行预检与范围续作，仅上报在线状态。请先升级中心，保留原配对。"
+	detail := legacyPresenceDiagnostic(remote.Problem.Message, selfupdate.CurrentBuild())
 	legacy := domain.ClaimRequest{Capabilities: make([]domain.Capability, 0, len(capabilities))}
 	for _, c := range legacyDSHCapabilities(capabilities) {
 		legacy.Capabilities = append(legacy.Capabilities, domain.Capability{Tool: c.Tool, Installed: c.Installed, Version: c.Version, Detail: detail})
@@ -42,4 +44,33 @@ func legacyPresenceField(message string) bool {
 		return true
 	}
 	return false
+}
+
+// The old peer rejects unknown fields before reporting a release identity.
+// Do not infer its version from the first rejected field: some installations
+// are custom builds. These release tags were verified against their wire types.
+func legacyPresenceDiagnostic(message string, build selfupdate.Build) string {
+	type capability struct{ field, label, verifiedRelease string }
+	fields := []capability{
+		{"fixed_handoff_version", "固定候选跨节点交接协议", "v0.2.6-p3.2"},
+		{"scope_continuation_version", "范围补授续作协议", "v0.2.6-p3"},
+		{"execution_preflight_version", "原生执行预检协议", "v0.2.6-p3"},
+		{"execution_preflights", "执行预检回执", "v0.2.6-p3"},
+		{"executable_source", "Harness 发现来源", "v0.2.6-p3"},
+		{"discovery_code", "Harness 发现诊断", "v0.2.6-p3"},
+		{"node_center_merge_version", "中心合并责任协议", "v0.2.6-p3"},
+	}
+	runner := build.Tag
+	if runner == "" {
+		runner = "源码构建（发布版本未知）"
+		if build.Clean && len(build.Commit) == 40 {
+			runner += " " + build.Commit[:12]
+		}
+	}
+	for _, c := range fields {
+		if message == fmt.Sprintf("无效JSON: json: unknown field %q", c.field) {
+			return fmt.Sprintf("仅在线（不允许领取）：Center 拒绝 %s（%s）；Runner %s。Center 实际版本未核实；已核实 %s 支持此字段（其他字段仍须完整握手）。请先更新 Center，再更新 Runner 至兼容版本，保留原身份与配对，无需重新配对。", c.label, c.field, runner, c.verifiedRelease)
+		}
+	}
+	return "仅在线（不允许领取）：Center 拒绝完整能力握手。请先更新 Center，再更新 Runner；无需重新配对。"
 }
