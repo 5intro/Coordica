@@ -114,6 +114,33 @@ func verifiedSupervisorHandlePath(h windows.Handle, image string) bool {
 	return strings.EqualFold(filepath.Clean(resolved), image) && ensureCanonicalExisting(image, false) == nil
 }
 
+// Resolve and compare the path with two handles that both retain read-only
+// sharing. os.Stat/os.SameFile may lazily reopen a Windows file with no
+// sharing, which conflicts with our held handle. Handle IDs avoid that
+// implicit reopen and still prevent writes/deletes through the entire proof.
+func matchingSupervisorHandle(h windows.Handle, image string) bool {
+	if !verifiedSupervisorHandlePath(h, image) {
+		return false
+	}
+	ptr, e := windows.UTF16PtrFromString(image)
+	if e != nil {
+		return false
+	}
+	second, e := windows.CreateFile(ptr, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if e != nil {
+		return false
+	}
+	defer windows.CloseHandle(second)
+	if !verifiedSupervisorHandlePath(second, image) {
+		return false
+	}
+	var a, b windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &a) != nil || windows.GetFileInformationByHandle(second, &b) != nil {
+		return false
+	}
+	return a.VolumeSerialNumber == b.VolumeSerialNumber && a.FileIndexHigh == b.FileIndexHigh && a.FileIndexLow == b.FileIndexLow
+}
+
 func verifyLiveProcesses(target, data string, args []string, receipt childReceipt) (p *liveProcessProof, err error) {
 	p = &liveProcessProof{childPID: uint32(receipt.PID)}
 	defer func() {
@@ -165,9 +192,7 @@ func verifyLiveProcesses(target, data string, args []string, receipt childReceip
 		windows.CloseHandle(h)
 		return p, launchError("legacy_supervisor_path_unverified")
 	}
-	fileInfo, e := p.parentImage.Stat()
-	currentInfo, pathErr := os.Stat(image)
-	if e != nil || pathErr != nil || !fileInfo.Mode().IsRegular() || !os.SameFile(fileInfo, currentInfo) || !verifiedSupervisorHandlePath(h, image) {
+	if !matchingSupervisorHandle(h, image) {
 		return p, launchError("legacy_supervisor_path_unverified")
 	}
 	layout := "separate_directory"

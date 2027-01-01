@@ -63,8 +63,17 @@ func TestMaintenanceSupervisorHandleCanonicalIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer windows.CloseHandle(h)
-	if !verifiedSupervisorHandlePath(h, canonical) || verifiedSupervisorHandlePath(h, filepath.Join(filepath.Dir(canonical), "other.exe")) {
+	if !matchingSupervisorHandle(h, canonical) || matchingSupervisorHandle(h, filepath.Join(filepath.Dir(canonical), "other.exe")) {
 		t.Fatal("handle path identity not bound")
+	}
+	// The original handle is still held; a second read is permitted, but a
+	// write or delete open must remain blocked.
+	for _, access := range []uint32{windows.GENERIC_WRITE, windows.DELETE} {
+		x, e := windows.CreateFile(path, access, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+		if e == nil {
+			windows.CloseHandle(x)
+			t.Fatalf("write/delete open allowed while proof held: %d", access)
+		}
 	}
 	alias := filepath.Join(dir, "alias.exe")
 	if err = os.Symlink(canonical, alias); err != nil {
