@@ -63,9 +63,10 @@ export function blockRecords(snapshot: Snapshot): BlockRecord[] {
 // The legacy attention projection remains available for Runs and diagnostic
 // navigation. The decision inbox is deliberately narrower.
 const operationalDecisionKinds = new Set(['unknown_live','scope_wait_stop','planning_expired','planning_failure','invalid_result','invalid_plan']);
+export const isOperationalDecision = (decision: Decision) => operationalDecisionKinds.has(decision.kind);
 export function decisionRecords(snapshot: Snapshot): BlockRecord[] {
   const filtered = blockRecords(snapshot).filter(row => {
-    if (row.decision) return !operationalDecisionKinds.has(row.decision.kind);
+    if (row.decision) return !isOperationalDecision(row.decision);
     if (row.page === 'tasks' && ['human_decision','budget','check_configuration','scope'].includes(row.reason)) return true;
     return row.id.startsWith('candidate:') && (snapshot.candidates ?? []).some(c=>c.id===row.target && c.state==='ready_to_land' && protectedCandidate(snapshot,c));
   });

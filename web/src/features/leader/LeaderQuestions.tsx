@@ -4,12 +4,12 @@ import { reasonLabel } from '../../components/ui';
 import { useAction } from '../../hooks/useAction';
 import { InitializationInterview } from '../initialization/InitializationInterview';
 import { PlanningQuestions } from './PlanningQuestions';
-import { blockRecords, decisionRecords } from '../management';
+import { blockRecords, decisionRecords, isOperationalDecision } from '../management';
 
 export function LeaderQuestions({ snapshot, client, refresh }: { snapshot: Snapshot; client: ApiClient; refresh: () => void }) {
   const action = useAction(refresh);
   const blocks = decisionRecords(snapshot);
-  const operational = blockRecords(snapshot).filter(b=>b.decision?.kind==="scope_wait_stop"||b.decision?.kind==="unknown_live");
+  const operational = blockRecords(snapshot).filter(b=>b.decision&&isOperationalDecision(b.decision));
   const initialization = snapshot.initialization;
   const needsInterview = initialization && ['interview', 'awaiting_owner'].includes(initialization.status);
   const pendingAnswer = client.initializationAnswers.read(snapshot.project?.id ?? '')?.pending;
@@ -31,7 +31,7 @@ export function LeaderQuestions({ snapshot, client, refresh }: { snapshot: Snaps
         )) : <p className="muted">暂无待处理的决策。</p>}
         {blocks.length > 20 && <a className="text-button" href="#blocks">查看其余事项</a>}
       </section>
-      {!!operational.length && <section className="panel"><h2>执行核对（非决策）</h2>{operational.map(b=><p key={b.id}><a href={`#blocks?id=${encodeURIComponent(b.id)}`}>核对原执行 →</a></p>)}</section>}
+      {!!operational.length && <section className="panel"><h2>执行核对（非决策）</h2>{operational.map(b=><p key={b.id}><a href={b.decision?.source_kind === "planning_run" ? `#planning?id=${encodeURIComponent(b.target)}` : `#blocks?id=${encodeURIComponent(b.id)}`}>核对原执行 →</a></p>)}</section>}
     </div>
   );
 }
