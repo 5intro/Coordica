@@ -10,10 +10,19 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 BATCHES = {
+    # Linux/macOS retain the original partition. Windows runs complementary
+    # smaller batches in parallel on independent runners, not reduced coverage.
     "af": ("-run", "^Test[A-F]"),
     "gm": ("-run", "^Test[G-M]"),
     "ns": ("-run", "^Test[N-S]"),
     "other": ("-skip", "^Test[A-S]"),
+    "ac": ("-run", "^Test[A-C]"),
+    "de": ("-run", "^Test[D-E]"),
+    "f": ("-run", "^TestF"),
+    "gi": ("-run", "^Test[G-I]"),
+    "jm": ("-run", "^Test[J-M]"),
+    "np": ("-run", "^Test[N-P]"),
+    "qs": ("-run", "^Test[Q-S]"),
 }
 PACKAGE = re.compile(r"^\./(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+$")
 FALLBACK = {"mode": "full", "reason": "impact planner failed or requested full",

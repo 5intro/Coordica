@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import sys
+import re
+import string
 import unittest
 from unittest.mock import patch
 
@@ -27,6 +29,28 @@ class CIRunImpactTests(unittest.TestCase):
                 sys.executable, str(runner.ROOT / "scripts/test-go.py"), "--", "-race", "-timeout=15m", "-count=1",
                 "-skip", "^Test[A-S]", "./internal/agent", "./internal/runner"])
             self.assertEqual(run.call_args.kwargs, {})
+
+    def test_windows_partition_retains_every_original_test(self):
+        original = ("af", "gm", "ns", "other")
+        shards = ("ac", "de", "f", "gi", "jm", "np", "qs", "other")
+        def count(name, batches):
+            return sum(
+                bool(re.search(runner.BATCHES[b][1], name)) == (runner.BATCHES[b][0] == "-run")
+                for b in batches
+            )
+        names = (["Test" + c + "Fixture" for c in string.ascii_letters + string.digits + "_"]
+                 + ["Test", "ExampleDemo", "FuzzFixture", "BenchmarkFixture"])
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual(count(name, original), 1)
+                self.assertEqual(count(name, shards), 1)
+        workflow = (runner.ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("batch: [" + ", ".join(shards) + "]", workflow)
+        self.assertIn("push:\n    branches: [main]\n  pull_request:", workflow)
+        self.assertIn("name: verify (windows-latest)", workflow)
+        self.assertIn("needs: [windows_build, windows_go]", workflow)
+        self.assertIn('test "$BUILD_RESULT" = success', workflow)
+        self.assertIn('test "$GO_RESULT" = success', workflow)
 
     def test_planner_import_failure_is_full(self):
         with patch.dict(runner.os.environ, {"CI_FULL": "false"}), \

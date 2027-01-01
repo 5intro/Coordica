@@ -1,5 +1,11 @@
 name: checks
-on: [push, pull_request, workflow_dispatch]
+# Pull request updates already attest the exact merge candidate. Do not
+# start a second identical expensive feature-branch push run concurrently.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -11,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -53,9 +59,7 @@ jobs:
           EXPECTED_COMMIT: ${{ github.sha }}
           EXPECTED_PLATFORM: ${{ runner.os == 'Windows' && 'windows-amd64' || runner.os == 'macOS' && 'darwin-arm64' || 'linux-amd64' }}
         run: python scripts/verify_ci_build.py --commit "${{ env.EXPECTED_COMMIT }}" --platform "${{ env.EXPECTED_PLATFORM }}"
-      # Real Git/process boundaries make a single package slow on Windows.
-      # Complementary filters retain all tests, examples and fuzz seeds, with
-      # independent bounded deadlines and supervised cleanup for each batch.
+      # Keep the existing Unix regression filters and supervised cleanup.
       - name: Go race tests (A-F)
         run: python scripts/ci-run-impact.py af
       - name: Go race tests (G-M)
@@ -64,3 +68,105 @@ jobs:
         run: python scripts/ci-run-impact.py ns
       - name: Go race tests (remaining tests, examples and fuzz seeds)
         run: python scripts/ci-run-impact.py other
+
+
+  # The full app suite repeatedly hit the per-package 15 minute limit in
+  # the A-F group. Preserve every original check and run bounded, disjoint
+  # Go shards on independent Windows hosts. The existing required Windows
+  # check below remains red unless the build AND every shard succeeded.
+  windows_build:
+    name: Windows build, frontend and contract checks
+    env:
+      CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      CI_HEAD: ${{ github.sha }}
+      CI_FULL: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.2'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Maintainability risk report
+        run: python -I scripts/check-quality.py
+        env:
+          QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - run: python -m unittest discover -s scripts -p "test_*.py"
+      - run: npm ci
+        working-directory: web
+      - name: Determine regression scope
+        id: impact
+        run: python scripts/ci-run-impact.py plan
+      - run: npm test
+        if: steps.impact.outputs.frontend != 'false'
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - name: Confirm shards use identical tracked frontend
+        run: git diff --exit-code -- web/dist
+      - run: node --test examples/acceptance/test/greeting.test.mjs
+      - run: go run ./cmd/contractgen
+      - run: git diff --exit-code -- api/v1.schema.json web/src/api.generated.ts
+      - run: go vet ./...
+      - run: go build -buildvcs=true -trimpath -o bin/ ./cmd/coordica
+      - name: Verify build provenance and CLI
+        env:
+          EXPECTED_COMMIT: ${{ github.sha }}
+          EXPECTED_PLATFORM: windows-amd64
+        run: python scripts/verify_ci_build.py --commit "${{ env.EXPECTED_COMMIT }}" --platform "${{ env.EXPECTED_PLATFORM }}"
+
+  windows_go:
+    name: Windows Go regression (${{ matrix.batch }})
+    env:
+      CI_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      CI_HEAD: ${{ github.sha }}
+      CI_FULL: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        batch: [ac, de, f, gi, jm, np, qs, other]
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.2'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # Exact checked-out source includes the tracked, embedded frontend;
+      # the separate mandatory Windows build job independently rebuilds it.
+      - name: Go race regression
+        env:
+          CI_BATCH: ${{ matrix.batch }}
+        run: python scripts/ci-run-impact.py $env:CI_BATCH
+        shell: pwsh
+
+  verify_windows:
+    name: verify (windows-latest)
+    runs-on: ubuntu-latest
+    needs: [windows_build, windows_go]
+    if: ${{ always() }}
+    steps:
+      - name: Require Windows build and every regression shard
+        env:
+          BUILD_RESULT: ${{ needs.windows_build.result }}
+          GO_RESULT: ${{ needs.windows_go.result }}
+        run: |
+          set -e
+          test "$BUILD_RESULT" = success
+          test "$GO_RESULT" = success

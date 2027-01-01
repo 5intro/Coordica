@@ -3,7 +3,9 @@ package selfupdate
 import (
 	"context"
 	"coordica/internal/domain"
+	"crypto/sha256"
 	"debug/buildinfo"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -11,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -103,19 +106,121 @@ func liveOwnerProbe(ctx context.Context, pid uint32, addr, token string, source 
 	return nil
 }
 
-// Historical manifests sign the installed app, not necessarily the separate
-// updater. This check corroborates the original supervisor build provenance;
-// authority still requires its actual parent PID, exact launch args, original
-// signed child, positive stop and exclusive original installation lease.
-func verifyOriginalSupervisorBuild(path string, source Build) bool {
-	info, e := buildinfo.ReadFile(path)
-	if e != nil || info.Path != "coordica/cmd/coordica-updater" || info.Main.Path != "coordica" {
-		return false
+// LegacySupervisor describes only non-sensitive trust and layout facts.
+type LegacySupervisor struct {
+	Commit string `json:"commit,omitempty"`
+	Trust  string `json:"trust"`
+	Layout string `json:"layout"`
+}
+
+type supervisorRecipe struct {
+	commit, commitTime, sha string
+	size                    int64
+}
+
+// Maintenance accepts only reviewed reproducible Windows amd64 binaries.
+// Historical release manifests authenticate the app, not the independent
+// supervisor. Go metadata is corroboration, never the trust anchor.
+// Built twice from independent clean checkout directories with Go 1.27.2,
+// GOOS=windows GOARCH=amd64 GOAMD64=v1 CGO_ENABLED=0,
+// go build -buildvcs=true -trimpath ./cmd/coordica-updater.
+var legacySupervisorRecipes = []supervisorRecipe{
+	{"2a74b21514047580b017beaeebfd056a0844846c", "2026-12-31T04:42:04Z", "4585e523f69f3c8bd869cb699eb2f0d12838fd40d12621664928292126305cb2", 8473600},
+	{"76144688cb462044c5f3c3b410e4734a048faf69", "2027-01-01T05:05:07Z", "a28d8363f0efe071f8f3a402ef512aa2a4e4c8778e0fd9b7fd21c2ad0f74dfc5", 8529408},
+	{"7afa754c3b20220d26e979e44f0b4b269477d544", "2027-01-01T09:37:12Z", "c4903fae772583d20cb228ac9cf74c0abaed2814f86b24e61ddbe39770a75c2c", 8530432},
+}
+
+type maintenanceLaunchError struct{ code string }
+
+func (e maintenanceLaunchError) Error() string { return e.code }
+func launchError(code string) error            { return maintenanceLaunchError{code} }
+func legacyLaunchIssue(err error) (string, string, string) {
+	var v maintenanceLaunchError
+	if !errors.As(err, &v) {
+		return "legacy_launch_binding_unavailable", "无法核对旧版实际运行进程。", "保留原进程；核对原监督启动及本机所有权。"
+	}
+	switch v.code {
+	case "legacy_child_identity_unverified":
+		return v.code, "旧应用的实际进程身份或启动顺序无法核对。", "保持旧应用与监督器运行；核对原正式应用。"
+	case "legacy_parent_identity_unverified":
+		return v.code, "实际父进程不属于可核对的原专用监督器。", "保持原进程运行；核对原 coordica-updater.exe 父子关系，不使用其他启动器替代。"
+	case "legacy_supervisor_path_unverified":
+		return v.code, "原监督器的安装位置无法安全核对。", "允许原监督器与应用分目录；须为独立绝对路径的普通文件，不能在原数据目录或链接路径中。"
+	case "legacy_supervisor_build_unknown":
+		return v.code, "原监督器构建不在本次受信兼容清单内。", "保持旧进程和数据不变；等待正式签名兼容路径，不依据构建标签放行。"
+	case "legacy_supervisor_digest_mismatch":
+		return v.code, "原监督器声明的构建已知，但二进制未匹配维护者复现的受信制品。", "保持原进程运行；不提交私有路径、环境或凭据，不强行覆盖。"
+	case "legacy_supervisor_arguments_mismatch":
+		return v.code, "原监督器或应用的实际启动参数与维护参数不一致。", "保持原进程运行；在本机按原参数及顺序核对目标、数据、角色和其余参数。"
+	case "legacy_process_not_live":
+		return v.code, "原父子进程已退出或存活状态无法确认。", "仅在原父子进程实际仍运行时重新预检。"
+	default:
+		return "legacy_launch_binding_unavailable", "无法核对旧版实际运行进程。", "使用原监督方式；不修改原数据。"
+	}
+}
+
+// Verify metadata and the whole executable on the same open file. An
+// independent SHA-256 pin must match a specifically allowed source pair.
+type supervisorImage interface {
+	io.Reader
+	io.ReaderAt
+}
+
+func verifyOriginalSupervisorBuild(image supervisorImage, source Build) (supervisorRecipe, error) {
+	info, e := buildinfo.Read(image)
+	if e != nil {
+		return supervisorRecipe{}, launchError("legacy_supervisor_build_unknown")
+	}
+	recipe, e := selectSupervisorRecipe(info, source)
+	if e != nil {
+		return supervisorRecipe{}, e
+	}
+	if e = verifyPinnedSupervisorBytes(image, recipe); e != nil {
+		return supervisorRecipe{}, e
+	}
+	return recipe, nil
+}
+func selectSupervisorRecipe(info *debug.BuildInfo, source Build) (supervisorRecipe, error) {
+	if info == nil || info.Path != "coordica/cmd/coordica-updater" || info.Main.Path != "coordica" {
+		return supervisorRecipe{}, launchError("legacy_supervisor_build_unknown")
 	}
 	values := map[string]string{}
 	for _, v := range info.Settings {
 		values[v.Key] = v.Value
 	}
-	t, e := time.Parse(time.RFC3339, values["vcs.time"])
-	return e == nil && t.Equal(source.Time) && values["vcs.revision"] == source.Commit && values["vcs.modified"] == "false" && values["GOOS"]+"-"+values["GOARCH"] == source.Platform
+	var recipe supervisorRecipe
+	for _, v := range legacySupervisorRecipes {
+		if v.commit == values["vcs.revision"] {
+			recipe = v
+			break
+		}
+	}
+	// This historical updater was documented and verified with P3.2;
+	// same-build dedicated updaters remain supported for P3.2/P3.4.
+	if recipe.commit == "" || (recipe.commit != source.Commit && !(recipe.commit == legacySupervisorRecipes[0].commit && source.Commit == legacySupervisorRecipes[1].commit)) {
+		return supervisorRecipe{}, launchError("legacy_supervisor_build_unknown")
+	}
+	if info.GoVersion != "go1.27.2" || values["vcs.time"] != recipe.commitTime || values["vcs.modified"] != "false" || values["GOOS"]+"-"+values["GOARCH"] != "windows-amd64" || source.Platform != "windows-amd64" || values["GOAMD64"] != "v1" || values["CGO_ENABLED"] != "0" || values["-trimpath"] != "true" {
+		return supervisorRecipe{}, launchError("legacy_supervisor_digest_mismatch")
+	}
+	return recipe, nil
+}
+func verifyPinnedSupervisorBytes(image io.Reader, recipe supervisorRecipe) error {
+	h := sha256.New()
+	n, e := io.Copy(h, io.LimitReader(image, recipe.size+1))
+	if e != nil || n != recipe.size || hex.EncodeToString(h.Sum(nil)) != recipe.sha {
+		return launchError("legacy_supervisor_digest_mismatch")
+	}
+	return nil
+}
+
+func supervisorConfirmationBinding(path, digest string, pid uint32, parentTime, childTime int64, argv []string) string {
+	raw, _ := json.Marshal(struct {
+		Path, Digest          string
+		PID                   uint32
+		ParentTime, ChildTime int64
+		Args                  []string
+	}{path, digest, pid, parentTime, childTime, argv})
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
