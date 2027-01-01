@@ -32,6 +32,8 @@ export type DeliveryStatus = {
   can_resume: boolean;
   reason: string;
   needs_owner_verification: boolean;
+  continuation_state?: string;
+  resume_authorized?: boolean;
 };
 export type ArtifactType='implementation'|'document';
 export type DeliveryOutcomeSnapshot={delivery_outcome_supported?:boolean};
@@ -62,8 +64,14 @@ export function deliveryReport(run: Run): DeliveryReport | undefined {
 export const technicalDeliveryHold = (task: Task) => ['delivery_blocked', 'delivery_partial', 'delivery_verification'].includes(task.hold_reason);
 // An unresolved delivery may be fenced by a stronger pause. Never use the
 // legacy generic resume to skip the exact-source continuation.
-export const deliveryHold = (task: Task) => technicalDeliveryHold(task) || Boolean(task.hold_reason && deliveryStatus(task) && deliveryStatus(task)?.outcome !== 'delivered');
-export function deliveryLabel(task: Task) { const s=deliveryStatus(task); return s && outcomeLabels[s.outcome]; }
+export const deliveryHold = (task: Task) => technicalDeliveryHold(task) || deliveryStatus(task)?.holding === true;
+function continuationLabel(state:DeliveryStatus):string|undefined {
+  if(state.continuation_state==='claimed')return '原机已领取续作 · 核对新执行';
+  if(state.continuation_state==='waiting_stop_evidence')return '原机续作 · 等待停止和范围回执';
+  if(state.resume_authorized===true&&state.continuation_state==='ready')return '原机续作已授权 · 等待原主机领取';
+  return undefined;
+}
+export function deliveryLabel(task: Task) { const s=deliveryStatus(task); return s && (continuationLabel(s) || outcomeLabels[s.outcome]); }
 export function runDeliveryLabel(run: Run) { const r=deliveryReport(run); return r && outcomeLabels[r.outcome]; }
 export function RunDeliveryOutcome({ run, stale=false }: {run:Run;stale?:boolean}) {
   const report=deliveryReport(run);
@@ -101,7 +109,8 @@ export function DeliveryFacts({task,state,run,host,stale,artifactAccepted=false}
       {state.head && <><dt>原工作成果</dt><dd><code>{short(state.head)}</code></dd></>}
     </dl>
     <ReportFacts report={state.report}/>
-    {state.reason && <p className="hold">当前接续条件：{state.reason}</p>}
+    {continuationLabel(state) && <p role="status">{continuationLabel(state)}</p>}
+    {state.reason && <p className={state.holding?'hold':'muted'}>{state.holding?'当前接续条件：':'当前核验状态：'}{state.reason}</p>}
     <p className="muted">{state.needs_owner_verification ? '需要 Owner 核验材料；核验不等于自动补充授权或批准合并。' : '技术交付状态在原任务查看。仅在确需人决定时进入决策池。'}</p>
   </section>;
 }
@@ -117,10 +126,10 @@ export function TaskDeliveryOutcome({task,snapshot,client,refresh,stale=false,re
   const candidate=snapshot.candidates?.find(c=>c.id===state.artifact_id&&c.task_id===task.id&&c.source_run_id===state.source_run_id&&c.commit===state.head);
   const host=node?.name || state.original_node_id;
   const key=JSON.stringify([task.id,task.version,state.source_run_id,state.head]);
-  const canResume=state.can_resume===true && !stale && !remoteUnknown && snapshot.project?.paused===false && !task.current_run_id && Boolean(run?.quiescent && state.source_run_id && state.original_node_id && state.head) && !node?.revoked && submitted!==key && !['integrated','verified','cancelled'].includes(task.state);
+  const canResume=state.holding===true && !state.resume_authorized && !['claimed','waiting_stop_evidence'].includes(state.continuation_state??'') && state.can_resume===true && !stale && !remoteUnknown && snapshot.project?.paused===false && !task.current_run_id && Boolean(run?.quiescent && state.source_run_id && state.original_node_id && state.head) && !node?.revoked && submitted!==key && !['integrated','verified','cancelled'].includes(task.state);
   return <>
     <DeliveryFacts task={task} state={state} run={run} host={host} stale={stale} artifactAccepted={Boolean(candidate)}/>
-    {(state.outcome==='blocked'||state.outcome==='partial'||state.outcome==='needs_verification') && <div className="detail-section">
+    {state.holding===true && !state.resume_authorized && !['claimed','waiting_stop_evidence'].includes(state.continuation_state??'') && <div className="detail-section">
       <h3>原机续作</h3>
       <p>保留原主机与成果，不重新分派，不增加修复额度，也不自动解除项目暂停。继续前中心核验来源、当前版本与授权。</p>
       {snapshot.project?.paused && <p className="hold">项目已暂停；续作不能自动恢复调度。</p>}

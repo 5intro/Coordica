@@ -25,7 +25,7 @@ func repairDecisionOption(action, label, impact string) domain.RepairOption {
 // admission. It never trusts narrative review summaries to infer a successful
 // check, a stop or a new permission. Unknown evidence stays unknown.
 func repairDecision(tx *store.Tx, t domain.Task, p domain.Project, now time.Time) (*domain.RepairDecision, error) {
-	if t.CurrentCandidateID == "" || domain.TaskFinished(t) {
+	if t.CurrentCandidateID == "" || domain.TaskFinished(t) || deliveryHolding(t) {
 		return nil, nil
 	}
 	switch t.HoldReason {

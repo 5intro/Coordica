@@ -51,7 +51,7 @@ func (s *Service) retryCandidateChecks(tx *store.Tx, a Actor, t *domain.Task) er
 		return err
 	}
 	if source.TaskID != t.ID || source.Kind != "implement" || source.State != "succeeded" || !source.Quiescent || source.FinishedAt == nil ||
-		source.Head != c.Head || source.Base != c.Base || source.PolicyVersion != c.PolicyVersion || source.AuthorizationVersion != c.AuthorizationVersion ||
+		source.Head != c.Head || !candidateSourceBaseMatches(tx, source, c) || source.PolicyVersion != c.PolicyVersion || source.AuthorizationVersion != c.AuthorizationVersion ||
 		source.BaselineVersion != c.BaselineVersion || source.BaselineDigest != c.BaselineDigest || source.GoalVersion != t.GoalVersion ||
 		source.GoalAuthorizationVersion != t.GoalAuthorizationVersion || !maps.Equal(source.RequirementRevisions, t.RequirementRevisions) {
 		return domain.Fail("conflict", "original successful stopped implementation required")

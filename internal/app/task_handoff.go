@@ -189,6 +189,9 @@ func validateFixedHandoff(tx *store.Tx, id string, in domain.FixedCandidateHando
 	if err := version(t.Version, in.ExpectedVersion); err != nil {
 		return fail(err)
 	}
+	if deliveryHolding(t) {
+		return fail(domain.Fail("conflict", "原业务交付快照待核实；不能使用旧候选交接或增加修复次数"))
+	}
 	if domain.TaskFinished(t) || t.CurrentRunID != "" || t.ReservedSeconds != 0 || t.Verification != nil || t.ScopeContinuation != nil || t.ApprovedVersion == 0 || (t.HoldReason != "" && t.HoldReason != "paused" && t.HoldReason != "human_decision") {
 		return fail(domain.Fail("conflict", "旧执行必须停止并保留原候选"))
 	}

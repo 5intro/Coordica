@@ -280,7 +280,7 @@ func continuousTaskWait(t domain.Task) string {
 		return "paused"
 	case "execution_preflight_failed":
 		return "environment"
-	case "human_decision", "failure_assessment", "budget", "scope_requested", "scope_denied", "check_configuration", "offline", "tests_failed":
+	case "human_decision", "failure_assessment", "budget", "scope_requested", "scope_denied", "check_configuration", "offline", "tests_failed", "delivery_blocked", "delivery_partial", "delivery_verification":
 		return "repair_or_evidence"
 	}
 	if t.CurrentCandidateID != "" || t.State == "awaiting_integration" {

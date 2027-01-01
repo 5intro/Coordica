@@ -153,3 +153,66 @@ it.each([{...ready,phase:'activation'},{...ready,blockers:blocked.blockers},null
  expect(await screen.findByText(/无法核对当前阶段/)).toBeTruthy();
  expect((screen.getByRole('button',{name:'更新并重启'}) as HTMLButtonElement).disabled).toBe(true);
 });
+
+it('shows the actual known release-check schedule and correct record state/route without invented timing', async () => {
+ const client = new ApiClient('');
+ const issue = {...blocked.blockers[0],kind:'planning_run',state:'unknown_live'};
+ vi.spyOn(client,'read').mockResolvedValue({build,state:'available',offer,can_activate:true,readiness:{...blocked,blockers:[issue]},message:'发现已验证的新版本。',checked_at:'2027-01-01T09:30:00Z',next_check_at:'2027-01-01T10:00:00Z',next_manual_check_at:'2099-01-01T00:00:00Z'});
+ render(<UpdateControl client={client}/>);
+ fireEvent.click(await screen.findByText('发现更新'));
+ expect(screen.getByText(/最近检查发布渠道：/)).toBeTruthy();
+ expect(screen.getByText(/下次自动检查：/)).toBeTruthy();
+ expect(screen.getByText(/手动检查可再次请求：/)).toBeTruthy();
+ expect(screen.getByText(/^Leader 规划：原执行尚未确认停止/)).toBeTruthy();
+ expect(screen.getByText(/当前记录状态：执行存活未知/)).toBeTruthy();
+ expect(screen.getByRole('link',{name:/查看原任务/}).getAttribute('href')).toBe('#tasks?id=task_'+'4'.repeat(32));
+});
+it('does not invent a release check schedule for older clients', async () => {
+ const client=new ApiClient('');
+ vi.spyOn(client,'read').mockResolvedValue({build,state:'available',offer,can_activate:true,message:'旧版发现更新'});
+ render(<UpdateControl client={client}/>);
+ fireEvent.click(await screen.findByText('发现更新'));
+ expect(screen.queryByText(/下次自动检查/)).toBeNull();
+ expect(screen.queryByText(/手动检查可再次请求/)).toBeNull();
+ expect(screen.getByRole('link',{name:/安全更新、备份与回退说明/})).toBeTruthy();
+});
+it('prevents duplicate install after a confirmed restart reconnects to the old build even if a fresh offer is ready', async () => {
+ vi.useFakeTimers();
+ try {
+   const client = new ApiClient('');
+   const read = vi.spyOn(client,'read').mockResolvedValue({build,state:'available',offer,can_activate:true,readiness:ready,message:'可更新'});
+   const write = vi.spyOn(client,'write').mockResolvedValue({build,state:'activating',offer,can_activate:true,restart_confirmed:true,message:'已确认重启交接'});
+   await act(async()=>{render(<UpdateControl client={client}/>)});
+   fireEvent.click(screen.getByText('发现更新'));
+   read.mockRejectedValue(new Error('network disconnected'));
+   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'更新并重启'}))});
+   await act(async()=>{await vi.advanceTimersByTimeAsync(1600)});
+   read.mockResolvedValue({build,state:'available',offer,can_activate:true,readiness:ready,message:'旧版仍在运行'});
+   await act(async()=>{await vi.advanceTimersByTimeAsync(1600)});
+   expect(screen.getByText(/上一轮重启结果尚待确认，暂停再次安装/)).toBeTruthy();
+   const update=screen.getByRole('button',{name:'更新并重启'}) as HTMLButtonElement;
+   expect(update.disabled).toBe(true);
+   fireEvent.click(update); expect(write).toHaveBeenCalledTimes(1);
+   expect(screen.getByRole('button',{name:'重新核对运行版本'})).toBeTruthy();
+ } finally {vi.useRealTimers()}
+});
+
+it('ignores a stale poll arriving after a manual blocked readiness recheck', async()=>{
+ vi.useFakeTimers();
+ try {
+   let finishPoll: (value: unknown) => void = () => {};
+   const client = new ApiClient('');
+   const available = {build,state:'available',offer,can_activate:true,readiness:ready,message:'可更新'};
+   const read = vi.spyOn(client,'read').mockResolvedValue(available);
+   await act(async()=>{render(<UpdateControl client={client}/>)});
+   fireEvent.click(screen.getByText('发现更新'));
+   read.mockImplementationOnce(()=>new Promise(resolve=>{finishPoll=resolve;}));
+   await act(async()=>{await vi.advanceTimersByTimeAsync(60_100)});
+   read.mockResolvedValue({...available,readiness:blocked});
+   await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'重新核对停机准备'}))});
+   expect(screen.getByText(/下载前停机准备：尚不满足/)).toBeTruthy();
+   await act(async()=>{finishPoll(available)});
+   expect(screen.getByText(/下载前停机准备：尚不满足/)).toBeTruthy();
+   expect((screen.getByRole('button',{name:'更新并重启'}) as HTMLButtonElement).disabled).toBe(true);
+ } finally {vi.useRealTimers()}
+});

@@ -20,6 +20,14 @@ func (t *Tx) PreservationDigest() (string, error) {
 		{"SELECT CAST(sequence AS TEXT),data FROM audit ORDER BY sequence", 2},
 		{"SELECT actor,key,digest,response FROM idempotency ORDER BY actor,key", 4},
 		{"SELECT CAST(id AS TEXT),kind,object_id,CAST(delivered AS TEXT) FROM outbox ORDER BY id", 4},
+		{"SELECT CAST(version AS TEXT) FROM schema_version ORDER BY version", 1},
+		{"SELECT CAST(sequence AS TEXT),application_id,stream_id,event_id,CAST(source_sequence AS TEXT),digest,data FROM runtime_events ORDER BY application_id,stream_id,sequence", 7},
+		{"SELECT CAST(sequence AS TEXT),kind,execution_id,CAST(generation AS TEXT),CAST(input_version AS TEXT),event_key,data FROM leader_activity ORDER BY sequence", 7},
+		{"SELECT project_id,requirement_id,filename,CAST(content_revision AS TEXT),sha256,content,CAST(size_bytes AS TEXT) FROM requirement_original ORDER BY project_id,requirement_id", 7},
+		{"SELECT CAST(id AS TEXT),epoch FROM coordination_instance ORDER BY id", 2},
+		{"SELECT CAST(sequence AS TEXT),id,project_id,author_id,anchor_kind,anchor_id,data FROM coordination_entry ORDER BY sequence", 7},
+		{"SELECT CAST(entry_sequence AS TEXT),kind,object_id FROM coordination_reference ORDER BY entry_sequence,kind,object_id", 3},
+		{"SELECT name,CAST(seq AS TEXT) FROM sqlite_sequence ORDER BY name", 2},
 	} {
 		preserveBytes(h, []byte(table.query))
 		rows, e := t.tx.QueryContext(t.ctx, table.query)

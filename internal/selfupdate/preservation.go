@@ -13,7 +13,7 @@ import (
 	"coordica/internal/process"
 )
 
-const preservationProtocol = "coordica-stationary-candidate-v1"
+const preservationProtocol = "coordica-stationary-candidate-v2"
 const preservationCapabilityFile = "supervisor-preservation-v1.json"
 const PreservationProbeMarker = "preservation-probe-pending.json"
 

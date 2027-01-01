@@ -86,6 +86,9 @@ func (s *Service) BindTaskRouting(ctx context.Context, a Actor, key, id string, 
 		if err := version(t.Version, in.ExpectedVersion); err != nil {
 			return nil, err
 		}
+		if deliveryHolding(t) {
+			return nil, domain.Fail("conflict", "原交付快照待核对；禁止仅修改主责主机")
+		}
 		if !reasonValid(in.Reason) {
 			return nil, domain.Fail("invalid_input", "必须记录主机确认或换机原因")
 		}

@@ -179,6 +179,10 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	if e = route.configure(f, *relayFile, absolute, []string{*authFile, *githubTokenFile}); e != nil {
 		return e
 	}
+	identityPaths := []string{route.cert, route.key, *relayFile, *authFile, *githubTokenFile, *leaderTools}
+	if route.via != nil {
+		identityPaths = append(identityPaths, route.via.PrivatePaths()...)
+	}
 	if e = os.MkdirAll(absolute, 0700); e != nil {
 		return e
 	}
@@ -200,7 +204,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	}
 	defer db.Close()
 	s := app.New(db, absolute)
-	if e = s.VerifyUpdateWitness(ctx, selfupdate.CurrentBuild().Commit, false); e != nil {
+	if e = s.VerifyUpdateWitness(ctx, selfupdate.CurrentBuild().Commit, false, identityPaths...); e != nil {
 		return e
 	}
 	s.CodexPilotRouting = *pilotRouting
@@ -349,7 +353,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 						}
 					}
 					if needsWitness {
-						if e := s.WriteUpdateWitness(ctx, selfupdate.CurrentBuild().Commit, targetCommit); e != nil {
+						if e := s.WriteUpdateWitness(ctx, selfupdate.CurrentBuild().Commit, targetCommit, identityPaths...); e != nil {
 							return e
 						}
 					}
@@ -429,7 +433,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		_, priorErr := os.Lstat(filepath.Join(absolute, "local-agent"))
 		embeddedInitUncertain = !errors.Is(priorErr, os.ErrNotExist)
 	}
-	if e = s.VerifyUpdateWitness(ctx, selfupdate.CurrentBuild().Commit, true); e != nil {
+	if e = s.VerifyUpdateWitness(ctx, selfupdate.CurrentBuild().Commit, true, identityPaths...); e != nil {
 		return e
 	}
 	if e = child.Ready(ctx); e != nil {

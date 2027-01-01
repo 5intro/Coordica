@@ -99,7 +99,7 @@ func effectiveCandidatePublication(tx *store.Tx, p domain.Project, c domain.Cand
 	if err = tx.Get("run", r.SourceRunID, &source); err != nil {
 		return effective, err
 	}
-	if source.NodeID != r.NodeID || source.TaskID != t.ID || source.Kind != "implement" || source.State != "succeeded" || !source.Quiescent || source.FinishedAt == nil || source.Base != c.Base || source.Head != c.Head || source.AuthorizationVersion != c.AuthorizationVersion || source.PolicyVersion != c.PolicyVersion || source.GoalVersion != t.GoalVersion || source.GoalAuthorizationVersion != t.GoalAuthorizationVersion || source.BaselineVersion != t.BaselineVersion || source.BaselineDigest != t.BaselineDigest || !maps.Equal(source.RequirementRevisions, t.RequirementRevisions) {
+	if source.NodeID != r.NodeID || source.TaskID != t.ID || source.Kind != "implement" || source.State != "succeeded" || !source.Quiescent || source.FinishedAt == nil || !candidateSourceBaseMatches(tx, source, c) || source.Head != c.Head || source.AuthorizationVersion != c.AuthorizationVersion || source.PolicyVersion != c.PolicyVersion || source.GoalVersion != t.GoalVersion || source.GoalAuthorizationVersion != t.GoalAuthorizationVersion || source.BaselineVersion != t.BaselineVersion || source.BaselineDigest != t.BaselineDigest || !maps.Equal(source.RequirementRevisions, t.RequirementRevisions) {
 		return effective, nil
 	}
 	effective.Publication = &r.Policy
@@ -189,6 +189,9 @@ func candidateMigrationView(tx *store.Tx, id string, policy domain.PublicationPo
 	}
 	out.NodeID = source.NodeID
 	why := func() error {
+		if deliveryHolding(t) {
+			return domain.Fail("conflict", "原业务交付快照待核实；不能迁移旧候选交付方式")
+		}
 		if policy.Mode != "github" || policy.DeliveryMode != "node_center_merge" {
 			return domain.Fail("invalid_input", "仅支持原节点 PR、Center 不自动合并的 GitHub 策略")
 		}

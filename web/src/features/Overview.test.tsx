@@ -336,3 +336,23 @@ describe('Overview factual work lists', () => {
     expect(screen.getByRole('heading', { name: '尚无项目' })).toBeTruthy();
   });
 });
+
+
+it('shows the current lifecycle or work-share developer in task preview and never claims a different node took directed work',()=>{
+  const intended={...nodeSnapshot.node,id:'intended',name:'同名主机'};
+  const other={...nodeSnapshot.node,id:'other',name:'同名主机'};
+  const task={...localTask,tool:'dsh',development_node_id:intended.id,assigned_node_id:other.id};
+  const snapshot={...centerSnapshot,nodes:[intended,other],tasks:[task],runs:[{...localRun,node_id:other.id}]};
+  const props={navigate:vi.fn()};
+  const view=render(<Overview snapshot={snapshot} {...props}/>);
+  fireEvent.click(within(screen.getByRole('region',{name:'任务池'})).getByRole('button',{name:new RegExp(task.title)}));
+  const panel=within(screen.getByRole('dialog',{name:task.title}));
+  expect(panel.getByText('指定执行节点').nextElementSibling?.textContent).toBe('同名主机（intended）');
+  expect(panel.getByText('领取状态待核对')).toBeTruthy();
+  view.rerender(<Overview snapshot={{...snapshot,runs:[{...localRun,node_id:intended.id}]}} {...props}/>);
+  expect(panel.getByText('已领取 · 同名主机（intended）')).toBeTruthy();
+  const shared={...task,development_node_id:undefined,assigned_node_id:other.id};
+  view.rerender(<Overview snapshot={{...snapshot,tasks:[shared]}} {...props}/>);
+  expect(panel.getByText('指定执行节点').nextElementSibling?.textContent).toBe('同名主机（other）');
+  expect(panel.getByText('已领取 · 同名主机（other）')).toBeTruthy();
+});

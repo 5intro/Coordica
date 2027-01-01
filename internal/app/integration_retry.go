@@ -46,7 +46,7 @@ func (s *Service) retryCandidatePreparation(tx *store.Tx, a Actor, t *domain.Tas
 	if err = tx.Get("candidate_artifact", c.ID, &artifact); err != nil {
 		return err
 	}
-	if source.TaskID != t.ID || source.Kind != "implement" || source.State != "succeeded" || !source.Quiescent || source.Head != c.Head || source.Base != c.Base || artifact.RunID != source.ID || source.AuthorizationVersion != t.AuthorizationVersion || source.PolicyVersion != p.PolicyVersion || source.GoalVersion != t.GoalVersion || source.GoalAuthorizationVersion != t.GoalAuthorizationVersion {
+	if source.TaskID != t.ID || source.Kind != "implement" || source.State != "succeeded" || !source.Quiescent || source.Head != c.Head || !candidateSourceBaseMatches(tx, source, c) || artifact.RunID != source.ID || source.AuthorizationVersion != t.AuthorizationVersion || source.PolicyVersion != p.PolicyVersion || source.GoalVersion != t.GoalVersion || source.GoalAuthorizationVersion != t.GoalAuthorizationVersion {
 		return domain.Fail("conflict", "original stopped handoff required")
 	}
 	c.State = "accepted"

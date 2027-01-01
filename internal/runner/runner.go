@@ -342,6 +342,12 @@ func (r *Runner) Run(ctx context.Context) error {
 		pendingOnly := reportPending
 		reportPending = presenceErr != nil && (reportPending || r.preflightRunning)
 		if presenceErr != nil {
+			// Once the local caller has requested shutdown, a racing remote
+			// error (including a late auth response) must not turn that stop
+			// into an execution failure. Live revocation still terminates.
+			if ctx.Err() != nil {
+				return nil
+			}
 			r.report("presence.failed", "", shortDetail(presenceErr))
 			var remote *apiError
 			if errors.As(presenceErr, &remote) && (remote.Status == 401 || remote.Status == 403) {
@@ -364,6 +370,11 @@ func (r *Runner) Run(ctx context.Context) error {
 			}
 			assignment, clock, err := r.claim(ctx, capabilities)
 			if err != nil {
+				// Preserve any uncertain durable claim request on shutdown.
+				// A successful assignment still follows the normal spool path.
+				if ctx.Err() != nil {
+					return nil
+				}
 				r.report("claim.failed", "", shortDetail(err))
 				var remote *apiError
 				if errors.As(err, &remote) && (remote.Status == 401 || remote.Status == 403) {

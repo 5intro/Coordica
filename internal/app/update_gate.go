@@ -270,7 +270,7 @@ func (s *Service) stationaryUpdateCandidate(ctx context.Context, tx *store.Tx, p
 		}
 		return "", e
 	}
-	if source.Kind != "implement" || source.ID != c.SourceRunID || source.Base != c.Base || source.Head != c.Head || !receiptMatchesTask(source, t, p) || !finishedReviewEvidence(source) {
+	if source.Kind != "implement" || source.ID != c.SourceRunID || !candidateSourceBaseMatches(tx, source, c) || source.Head != c.Head || !receiptMatchesTask(source, t, p) || !finishedReviewEvidence(source) {
 		return "candidate_evidence_mismatch", nil
 	}
 	var artifact domain.Artifact
@@ -353,7 +353,7 @@ func (s *Service) stationaryUpdateOutcome(ctx context.Context, tx *store.Tx, p d
 	if o == nil || !o.Holding {
 		return "delivery_outcome_evidence_mismatch", nil
 	}
-	if t.CurrentRunID != "" || t.ReservedSeconds != 0 || o.ResumeAuthorized || o.ContinuationState != "waiting" || t.ScopeContinuation != nil {
+	if t.CurrentRunID != "" || t.ReservedSeconds != 0 || o.ResumeAuthorized || (o.ContinuationState != "waiting" && o.ContinuationState != "waiting_no_diff_evidence") || t.ScopeContinuation != nil {
 		return "delivery_outcome_unsettled", nil
 	}
 	var source domain.Run
@@ -374,7 +374,20 @@ func (s *Service) stationaryUpdateOutcome(ctx context.Context, tx *store.Tx, p d
 		}
 		return "", e
 	}
-	if !history.Holding || history.Outcome != o.Outcome || history.SourceRunID != o.SourceRunID || history.OriginalNodeID != o.OriginalNodeID || history.ArtifactID != o.ArtifactID || history.ArtifactState != o.ArtifactState || history.Head != o.Head || history.Base != o.Base || history.OriginalBase != o.OriginalBase || !reflect.DeepEqual(history.Report, o.Report) {
+	derivedNoDiff := o.ContinuationState == "waiting_no_diff_evidence"
+	if derivedNoDiff {
+		var observation emptyDeliveryReceipt
+		var candidate domain.Candidate
+		if history.Holding || t.CurrentCandidateID == "" || o.Outcome != "needs_verification" || o.ArtifactState != "accepted" ||
+			tx.Get("delivery_no_diff_hold", source.ID, &observation) != nil ||
+			tx.Get("candidate", t.CurrentCandidateID, &candidate) != nil ||
+			candidate.State != "accepted" || candidate.Commit != "" || candidate.Main != "" || candidate.Review != nil || candidate.CheckRunID != "" ||
+			observation != (emptyDeliveryReceipt{CandidateID: candidate.ID, SourceRunID: source.ID, Base: o.OriginalBase, Head: o.Head, ArtifactID: o.ArtifactID, AuthorizationVersion: t.AuthorizationVersion, PolicyVersion: p.PolicyVersion}) ||
+			candidate.SourceRunID != source.ID || candidate.Base != observation.Base || candidate.Head != observation.Head {
+			return "delivery_outcome_evidence_mismatch", nil
+		}
+	}
+	if (!history.Holding && !derivedNoDiff) || history.Outcome != o.Outcome || history.SourceRunID != o.SourceRunID || history.OriginalNodeID != o.OriginalNodeID || history.ArtifactID != o.ArtifactID || history.ArtifactState != o.ArtifactState || history.Head != o.Head || history.Base != o.Base || history.OriginalBase != o.OriginalBase || !reflect.DeepEqual(history.Report, o.Report) {
 		return "delivery_outcome_evidence_mismatch", nil
 	}
 	switch o.ArtifactState {

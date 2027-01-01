@@ -46,6 +46,9 @@ func (s *Service) CreateWorkShare(ctx context.Context, a Actor, key string, in d
 }
 
 func shareTaskMutable(tx *store.Tx, t domain.Task) error {
+	if deliveryHolding(t) {
+		return domain.Fail("conflict", "原交付快照待核对；禁止仅修改工作份额或主责主机")
+	}
 	if domain.TaskFinished(t) || t.CurrentRunID != "" || t.CurrentCandidateID != "" || t.CodexPilotNodeID != "" || t.ScopeContinuation != nil || t.HoldReason == "scope_requested" || t.HoldReason == "scope_denied" {
 		return domain.Fail("conflict", "任务必须无当前执行或候选，且未结束")
 	}

@@ -24,7 +24,7 @@ func boundedFailureText(v string, limit int) (string, bool) {
 func failureCurrent(tx *store.Tx, f domain.FailureAssessment, waiting bool) bool {
 	var task domain.Task
 	if tx.Get("task", f.SourceTask.ID, &task) != nil || task.CurrentRunID != "" ||
-		domain.TaskFinished(task) || requireQuiescence(tx, task.ID) != nil || goalAuthority(tx, &task, false) != nil {
+		deliveryHolding(task) || domain.TaskFinished(task) || requireQuiescence(tx, task.ID) != nil || goalAuthority(tx, &task, false) != nil {
 		return false
 	}
 	project, err := getProject(tx)

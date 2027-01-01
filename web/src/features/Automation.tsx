@@ -72,7 +72,7 @@ export function Automation({ settings, nodes = [], client, refresh, snapshotStal
       </details>
       <Field label="进度检查间隔（分钟）">
         <input type="number" min={1 / 60} max={1440} step="any"
-          value={(draft.progress_check_seconds ?? 1800) / 60}
+          value={Number.isNaN(draft.progress_check_seconds) ? '' : (draft.progress_check_seconds ?? 1800) / 60}
           onChange={(event) => setDraft({ ...draft, progress_check_seconds: Math.round(event.target.valueAsNumber * 60) })} />
       </Field>
       <p className="muted">检查已有活动；没有回复或暂无活动时待确认，不直接判为失败。</p>
@@ -87,7 +87,7 @@ export function Automation({ settings, nodes = [], client, refresh, snapshotStal
           <input type="number" min={key === 'planning_timeout_seconds' ? 1 : 0}
             max={key === 'planning_timeout_seconds' ? MAX_RUN_DURATION_SECONDS :
               key === 'planning_budget_seconds' ? MAX_TASK_BUDGET_SECONDS : 2}
-            step="1" value={draft[key]} onChange={(event) => setDraft({ ...draft, [key]: event.target.valueAsNumber })} />
+            step="1" value={Number.isNaN(draft[key]) ? '' : draft[key]} onChange={(event) => setDraft({ ...draft, [key]: event.target.valueAsNumber })} />
         </Field>)}
       <button className="primary" disabled={action.busy || snapshotStale}>保存系统自动化</button>
     </form>

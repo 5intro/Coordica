@@ -159,6 +159,21 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		finish(err)
 		return
 	}
+	// A typed continuation's issued input may be the already-authored
+	// snapshot H. Its original baseline B remains the cumulative scope and
+	// delivery comparison, even if the resumed work only runs checks.
+	deliveryBase := base
+	if assignment.Run.DeliveryBase != "" {
+		if !outcomeEnabled || assignment.Run.FixedHandoffDigest == "" {
+			finish(errors.New("delivery continuation lacks an exact fixed material grant"))
+			return
+		}
+		deliveryBase, err = gitops.ParseOID(assignment.Run.DeliveryBase)
+		if err != nil {
+			finish(err)
+			return
+		}
+	}
 	dir := filepath.Dir(record.WorkDir)
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		finish(err)
@@ -197,6 +212,21 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			return
 		}
 		r.report("handoff.material_verified", assignment.Run.ID, "已核对固定候选的实际文件内容")
+	}
+	if deliveryBase != base {
+		scope, scopeErr := gitops.NewScope(assignment.Task.AllowedPaths, assignment.Project.ProtectedPaths)
+		if scopeErr != nil {
+			finish(scopeErr)
+			return
+		}
+		if ancestor, ancestorErr := r.git.IsAncestor(ctx, record.WorkDir, deliveryBase, base); ancestorErr != nil || !ancestor {
+			finish(errors.Join(gitops.ErrNotAncestor, ancestorErr))
+			return
+		}
+		if _, err = r.git.CheckScope(ctx, record.WorkDir, deliveryBase, base, scope); err != nil {
+			finish(err)
+			return
+		}
 	}
 	if assignment.ScopeContinuation != nil {
 		if err = r.restoreScopePreservation(ctx, assignment, assignment.ScopeContinuation, record.WorkDir); err != nil {
@@ -519,6 +549,15 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	} else {
 		head, err = r.git.Head(ctx, record.WorkDir)
 	}
+	if errors.Is(err, gitops.ErrNoChanges) && deliveryBase != base && assignment.Run.Kind == "implement" {
+		// The exact restored snapshot is not an empty task result: retain H
+		// without manufacturing a commit. VerifyClean and cumulative scope
+		// below still reject dirty/ignored/unauthorized workspace changes.
+		head, err = r.git.Head(ctx, record.WorkDir)
+		if err == nil && head != base {
+			err = gitops.ErrCAS
+		}
+	}
 	if err != nil {
 		if errors.Is(err, gitops.ErrNoChanges) {
 			observation.count(0)
@@ -566,7 +605,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			completion.Review.Resolutions[i].Reason = r.safeText(completion.Review.Resolutions[i].Reason)
 		}
 	} else {
-		if head == base {
+		if head == deliveryBase {
 			observation.count(0)
 			finish(gitops.ErrNoChanges)
 			return
@@ -577,7 +616,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 				finish(scopeErr)
 				return
 			}
-			diff, diffErr := r.git.CheckScope(ctx, record.WorkDir, base, head, scope)
+			diff, diffErr := r.git.CheckScope(ctx, record.WorkDir, deliveryBase, head, scope)
 			if diffErr != nil {
 				finish(diffErr)
 				return
@@ -596,7 +635,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 			observation.step = "已核验工作区差异"
 		}
 		bundlePath := filepath.Join(dir, "result.bundle")
-		if _, err = r.git.CreateBundle(ctx, record.WorkDir, base, head, bundlePath); err != nil {
+		if _, err = r.git.CreateBundle(ctx, record.WorkDir, deliveryBase, head, bundlePath); err != nil {
 			finish(err)
 			return
 		}

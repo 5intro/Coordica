@@ -49,7 +49,11 @@ func deliveryFixtureArtifact(t *testing.T, f *itFixture, source domain.Assignmen
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "artifact.bundle")
-	if _, err = f.g.CreateBundle(ctx, work, gitops.OID(source.Run.Base), head, path); err != nil {
+	base := source.Run.Base
+	if source.Run.DeliveryBase != "" {
+		base = source.Run.DeliveryBase
+	}
+	if _, err = f.g.CreateBundle(ctx, work, gitops.OID(base), head, path); err != nil {
 		t.Fatal(err)
 	}
 	file, err := os.Open(path)
@@ -112,6 +116,18 @@ func TestDeliveryBlockedSnapshotOriginalHostContinuation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err = f.s.BindTaskRouting(ctx, f.owner, "held-routing-must-not-rebind", resumed.ID, domain.TaskRoutingRequest{ExpectedVersion: resumed.Version, DevelopmentNodeID: other.NodeID, Reason: "fixture attempts wrong node route"}); err == nil {
+		t.Fatal("held authorized delivery allowed wrong-node route")
+	}
+	shareRaw, err := f.s.CreateWorkShare(ctx, f.owner, "other-held-share", domain.WorkShareCreateRequest{Title: "other share", NodeID: other.NodeID})
+	share := itDecode[domain.WorkShare](t, shareRaw, err)
+	if _, err = f.s.BindTaskWorkShare(ctx, f.owner, "held-share-must-not-rebind", resumed.ID, domain.TaskWorkShareRequest{ExpectedVersion: resumed.Version, WorkShareID: share.ID, Reason: "fixture attempts wrong share"}); err == nil {
+		t.Fatal("held authorized delivery allowed wrong work share")
+	}
+	unchanged := f.snapshot(t).Tasks[0]
+	if unchanged.Version != resumed.Version || unchanged.AuthorizationVersion != resumed.AuthorizationVersion || unchanged.DevelopmentNodeID != resumed.DevelopmentNodeID || unchanged.Repairs != resumed.Repairs || unchanged.Retries != resumed.Retries || unchanged.DeliveryOutcome.ResumeDigest != resumed.DeliveryOutcome.ResumeDigest {
+		t.Fatal("rejected routing mutated original continuation", unchanged)
+	}
 	claim := domain.ClaimRequest{AssignmentContextVersion: domain.AssignmentContextVersion, FixedHandoffVersion: domain.FixedHandoffVersion, DeliveryOutcomeVersion: domain.DeliveryOutcomeContractVersion, Capabilities: recoveryCapabilities("codex")}
 	main, err := f.w.Base(ctx)
 	if err != nil {
@@ -139,6 +155,48 @@ func TestDeliveryBlockedSnapshotOriginalHostContinuation(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(work, "src", "blocked.txt")); err != nil || string(got) != "synthetic partial work\n" {
 		t.Fatal(string(got), err)
+	}
+
+	nextHead, nextArtifact := deliveryFixtureArtifact(t, f, next, "feature.txt")
+	finalRaw, err := f.s.Complete(ctx, f.node, "resumed-delivered", next.Run.ID, domain.CompleteRequest{Generation: next.Run.Generation, Status: "succeeded", Quiescent: true, Head: string(nextHead), ArtifactID: nextArtifact.ID, DeliveryOutcome: &domain.DeliveryOutcomeReport{Outcome: "delivered", DiagnosticCode: "agent_reported_delivered", RemainingItems: []string{}, ProcessState: "stopped", ProcessExitCode: &zero, ChangedFiles: &change, ArtifactState: "uploaded"}})
+	finalRun := itDecode[domain.Run](t, finalRaw, err)
+	fixed := f.candidate(t)
+	if fixed.Base != source.Run.Base || finalRun.Base == fixed.Base || finalRun.DeliveryBase != fixed.Base {
+		t.Fatal("cumulative base/source lost", fixed, finalRun)
+	}
+	if err = f.w.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.candidate(t).State == "prechecking" {
+		if err = f.w.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.reviewAndValidate(t)
+	fixed = f.candidate(t)
+	if err = f.s.DB.View(ctx, func(tx *store.Tx) error {
+		if !candidateSourceBaseMatches(tx, finalRun, fixed) {
+			t.Fatal("true resumed candidate source was rejected")
+		}
+		bad := finalRun
+		bad.DeliveryBase = string(head)
+		if candidateSourceBaseMatches(tx, bad, fixed) {
+			t.Fatal("arbitrary mismatched cumulative base accepted")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	project, err := f.s.Project(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.s.ProjectAction(ctx, f.owner, "pause-resumed-candidate", "pause", domain.VersionRequest{ExpectedVersion: project.Version}); err != nil {
+		t.Fatal(err)
+	}
+	ready := f.s.UpdateReadiness(ctx, "activation", true, true)
+	if !ready.Ready {
+		t.Fatalf("valid stationary resumed candidate misclassified: %+v", ready)
 	}
 }
 

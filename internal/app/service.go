@@ -124,14 +124,25 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Actor, error)
 	err := s.DB.View(ctx, func(tx *store.Tx) error {
 		var c domain.Credential
 		if err := tx.Get("credential", Hash(token), &c); err != nil {
-			return domain.Fail("unauthorized", "访问令牌无效")
+			if errors.Is(err, domain.ErrNotFound) {
+				return domain.Fail("unauthorized", "访问令牌无效")
+			}
+			// A failed/cancelled database read is not evidence of revoked
+			// authority. Fail closed, but leave the existing identity intact.
+			return err
 		}
 		if c.Revoked {
 			return domain.Fail("unauthorized", "credential revoked")
 		}
 		if c.Role == "node" || c.Role == "chat" && c.ChatScope == domain.ChatScopeNode {
 			var n domain.Node
-			if err := tx.Get("node", c.NodeID, &n); err != nil || n.Revoked {
+			if err := tx.Get("node", c.NodeID, &n); err != nil {
+				if errors.Is(err, domain.ErrNotFound) {
+					return domain.Fail("unauthorized", "节点已撤销")
+				}
+				return err
+			}
+			if n.Revoked {
 				return domain.Fail("unauthorized", "节点已撤销")
 			}
 		}
@@ -426,10 +437,16 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 		}
 		switch action {
 		case "retry-checks":
+			if deliveryHolding(t) {
+				return nil, domain.Fail("conflict", "原交付快照待核对，不能重新验证旧候选")
+			}
 			if err := s.retryCandidateChecks(tx, a, &t); err != nil {
 				return nil, err
 			}
 		case "retry-integration":
+			if deliveryHolding(t) {
+				return nil, domain.Fail("conflict", "原交付快照待核对，不能重新准备旧候选")
+			}
 			if err := s.retryCandidatePreparation(tx, a, &t); err != nil {
 				return nil, err
 			}
@@ -709,6 +726,9 @@ func (s *Service) Scope(ctx context.Context, a Actor, key, id string, req domain
 		}
 		if e := version(t.Version, req.ExpectedVersion); e != nil {
 			return nil, e
+		}
+		if deliveryHolding(t) {
+			return nil, domain.Fail("conflict", "原交付快照待核对；不能绕过原机续作重新设置范围")
 		}
 		if t.State == "cancelled" || t.State == "integrated" || t.CurrentRunID != "" {
 			return nil, domain.Fail("conflict", "请先停止当前执行再修改授权")

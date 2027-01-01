@@ -127,7 +127,7 @@ func publicationTransitionCandidateGate(tx *store.Tx, current, next domain.Proje
 		return err
 	}
 	if source.TaskID != t.ID || source.Kind != "implement" || source.State != "succeeded" || !source.Quiescent ||
-		source.FinishedAt == nil || source.Base != c.Base || source.Head != c.Head ||
+		source.FinishedAt == nil || !candidateSourceBaseMatches(tx, source, c) || source.Head != c.Head ||
 		source.AuthorizationVersion != c.AuthorizationVersion || source.PolicyVersion != c.PolicyVersion {
 		return domain.Fail("conflict", "原机固定材料缺少已停止的成功生产回执")
 	}

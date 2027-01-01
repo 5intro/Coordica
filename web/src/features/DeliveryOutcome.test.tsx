@@ -4,7 +4,7 @@ import type { Snapshot } from '../api.generated';
 import { ApiClient } from '../api/client';
 import { centerSnapshot, centerProject } from '../test/connectionInfo';
 import { localRun, localTask, nodeSnapshot } from '../test/nodeSnapshot';
-import { artifactTypeLabel, DeliveryFacts, RunDeliveryOutcome, TaskDeliveryOutcome, type DeliveryReport, type OutcomeTask, type OutcomeRun } from './DeliveryOutcome';
+import { artifactTypeLabel, deliveryHold, deliveryLabel, DeliveryFacts, RunDeliveryOutcome, TaskDeliveryOutcome, type DeliveryReport, type OutcomeTask, type OutcomeRun } from './DeliveryOutcome';
 import { decisionRecords } from './management';
 import { runnerHumanDecision } from './runnerState';
 
@@ -72,4 +72,24 @@ it('shows explicit pure documents distinctly from default and unknown types, wit
   expect(artifactTypeLabel({...task,artifact_type:'document'} as OutcomeTask)).toBe('纯文档交付');
   expect(artifactTypeLabel({...localTask,title:'写文档.md'})).toBe('实现（旧任务默认）');
   expect(artifactTypeLabel({...task,artifact_type:'future'} as OutcomeTask)).toMatch(/未识别/);
+});
+
+
+it('keeps normal fixed-candidate review waiting separate from a true delivery hold and permits normal task pause recovery',()=>{
+  const normal:OutcomeTask={...task,state:'awaiting_integration',hold_reason:'paused',current_candidate_id:'fixed-candidate',delivery_outcome:{...task.delivery_outcome!,holding:false,outcome:'needs_verification',artifact_state:'accepted',can_resume:false}};
+  expect(deliveryHold(normal)).toBe(false);
+  expect(deliveryHold({...normal,delivery_outcome:{...normal.delivery_outcome!,holding:true}} as OutcomeTask)).toBe(true);
+  const client=new ApiClient('fixture');
+  render(<TaskDeliveryOutcome task={normal} snapshot={{...snapshot,tasks:[normal]}} client={client} refresh={vi.fn()}/>);
+  expect(screen.getByText('证据待核验')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'原机接续交付'})).toBeNull();
+});
+
+it.each([['ready',true,'原机续作已授权 · 等待原主机领取'],['claimed',false,'原机已领取续作 · 核对新执行'],['waiting_stop_evidence',false,'原机续作 · 等待停止和范围回执']] as const)('reports the active original-host continuation state %s without suggesting a duplicate restart', (continuation_state,resume_authorized,label)=>{
+  const next:OutcomeTask={...task,hold_reason:'',delivery_outcome:{...task.delivery_outcome!,continuation_state,resume_authorized}};
+  expect(deliveryHold(next)).toBe(true);
+  expect(deliveryLabel(next)).toBe(label);
+  render(<TaskDeliveryOutcome task={next} snapshot={{...snapshot,tasks:[next]}} client={new ApiClient('fixture')} refresh={vi.fn()}/>);
+  expect(screen.getByRole('status').textContent).toBe(label);
+  expect(screen.queryByRole('button',{name:'原机接续交付'})).toBeNull();
 });

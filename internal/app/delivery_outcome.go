@@ -165,6 +165,30 @@ func recordDeliveryOutcome(tx *store.Tx, t *domain.Task, r *domain.Run, req doma
 	if out.ArtifactState != "accepted" && req.Quiescent {
 		out.ArtifactState = "not_accepted"
 	}
+	// An acknowledged unknown-stop receipt may already have bound a
+	// material. A later bare stop observation proves only quiescence, not
+	// that no more work occurred after the earlier snapshot. Preserve its
+	// provenance and keep it blocked rather than overwriting the receipt or
+	// silently authorizing an older worktree as the final stopped result.
+	priorUnverifiedMaterial := false
+	if r.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion && req.Status == "stopped" && req.Quiescent && req.ArtifactID == "" && out.ArtifactState != "accepted" {
+		var prior domain.DeliveryOutcomeStatus
+		if err := tx.Get("delivery_outcome_history", r.ID, &prior); err == nil {
+			if prior.Holding && prior.SourceRunID == r.ID && prior.OriginalNodeID == r.NodeID && prior.Base == r.Base && prior.OriginalBase == out.OriginalBase &&
+				prior.ArtifactState == "accepted" && prior.ArtifactID != "" && prior.Head != "" && prior.Head == r.Head && (prior.Report == nil || prior.Report.ProcessState == "unknown") {
+				var artifact domain.Artifact
+				if err = tx.Get("artifact", prior.ArtifactID, &artifact); err != nil && !errors.Is(err, domain.ErrNotFound) {
+					return false, err
+				}
+				if err == nil && artifact.RunID == r.ID {
+					out.ArtifactID, out.ArtifactState, out.Head = prior.ArtifactID, prior.ArtifactState, prior.Head
+					priorUnverifiedMaterial = true
+				}
+			}
+		} else if !errors.Is(err, domain.ErrNotFound) {
+			return false, err
+		}
+	}
 	if v != nil && (v.Outcome == "blocked" || v.Outcome == "partial") {
 		out.Outcome = v.Outcome
 	}
@@ -178,6 +202,10 @@ func recordDeliveryOutcome(tx *store.Tx, t *domain.Task, r *domain.Run, req doma
 		out.Holding = true
 		out.ContinuationState = "waiting"
 		out.Reason = "原业务成果未完成或未核实；固定材料保留，不自动恢复、换机或消耗返修额度"
+		if priorUnverifiedMaterial {
+			out.ContinuationState = "waiting_stop_evidence"
+			out.Reason = "此前已保存原快照；本次仅确认停止，尚未核对停止后的最终工作区，不能自动接续"
+		}
 		// A positive pre-launch or clean scope stop can prove the original issued
 		// base is all that exists. Lack of data/timeouts alone cannot prove clean.
 		if out.Head == "" && r.Quiescent && ((v != nil && v.ProcessState == "not_started") || (r.ScopePreservation != nil && r.ScopePreservation.State == "clean" && r.ScopePreservation.Base == r.Base)) {
@@ -219,7 +247,10 @@ func deliveryResumeGate(tx *store.Tx, p domain.Project, t domain.Task, now time.
 	var r domain.Run
 	o := t.DeliveryOutcome
 	deny := func(msg string) (domain.Run, error) { return r, domain.Fail("conflict", msg) }
-	if o == nil || !o.Holding || o.ResumeAuthorized || (o.ContinuationState == "claimed" || o.ContinuationState == "waiting_stop_evidence") || o.Head == "" {
+	if o != nil && o.ContinuationState == "waiting_stop_evidence" {
+		return deny("保留原快照，但未核对停止后的最终工作区；不能使用旧材料自动接续")
+	}
+	if o == nil || !o.Holding || o.ResumeAuthorized || o.ContinuationState == "claimed" || o.Head == "" {
 		return deny("尚无可核对的原固定快照或接续已授权")
 	}
 	if p.Paused || domain.TaskFinished(t) || t.ApprovedVersion == 0 || t.CurrentRunID != "" || t.ReservedSeconds != 0 || t.CurrentCandidateID != "" || t.ScopeContinuation != nil || t.CodexPilotNodeID != "" {
@@ -529,6 +560,19 @@ func refreshDeliveryVerification(tx *store.Tx, p domain.Project, t *domain.Task,
 	return nil
 }
 
+// A derived no-diff observation is separate from the original immutable
+// execution receipt. It binds the material inspected by Center, allowing
+// maintenance to preserve a stationary result without claiming it is delivered.
+type emptyDeliveryReceipt struct {
+	CandidateID          string
+	SourceRunID          string
+	Base                 string
+	Head                 string
+	ArtifactID           string
+	AuthorizationVersion int64
+	PolicyVersion        int64
+}
+
 // A report claiming changes does not create validation or review work when
 // the actual scope-checked bundle has no changed path. Retain the material.
 func (w *Integrator) holdEmptyDelivery(ctx context.Context, c domain.Candidate) error {
@@ -554,7 +598,14 @@ func (w *Integrator) holdEmptyDelivery(ctx context.Context, c domain.Candidate) 
 		t.DeliveryOutcome.Outcome = "needs_verification"
 		t.DeliveryOutcome.NeedsOwnerVerification = true
 		t.DeliveryOutcome.Holding = true
+		t.DeliveryOutcome.ContinuationState = "waiting_no_diff_evidence"
 		t.DeliveryOutcome.Reason = "实际授权范围内未核验到真实差异；保留原材料，不发起验证或审查"
+		if err = tx.Put("delivery_no_diff_hold", c.SourceRunID, emptyDeliveryReceipt{
+			CandidateID: c.ID, SourceRunID: c.SourceRunID, Base: c.Base, Head: c.Head,
+			ArtifactID: t.DeliveryOutcome.ArtifactID, AuthorizationVersion: c.AuthorizationVersion, PolicyVersion: c.PolicyVersion,
+		}); err != nil {
+			return err
+		}
 		t.HoldReason = "delivery_verification"
 		t.Version++
 		if err = tx.Put("task", t.ID, t); err != nil {
