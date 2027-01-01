@@ -40,15 +40,17 @@ type OfflineStateProof struct {
 	ProjectVersion int64
 }
 type OfflineMaintenancePreview struct {
-	Source             Build                  `json:"source"`
-	TargetCommit       string                 `json:"target_commit"`
-	TargetTag          string                 `json:"target_tag"`
-	TargetPath         string                 `json:"target_path"`
-	DataPath           string                 `json:"data_path"`
-	TrustFingerprint   string                 `json:"trust_fingerprint"`
-	Readiness          domain.UpdateReadiness `json:"readiness"`
-	Supervisor         *LegacySupervisor      `json:"supervisor,omitempty"`
-	ConfirmationDigest string                 `json:"confirmation_digest,omitempty"`
+	Source               Build                      `json:"source"`
+	TargetCommit         string                     `json:"target_commit"`
+	TargetTag            string                     `json:"target_tag"`
+	TargetPath           string                     `json:"target_path"`
+	DataPath             string                     `json:"data_path"`
+	TrustFingerprint     string                     `json:"trust_fingerprint"`
+	Readiness            domain.UpdateReadiness     `json:"readiness"`
+	Supervisor           *LegacySupervisor          `json:"supervisor,omitempty"`
+	ConfirmationDigest   string                     `json:"confirmation_digest,omitempty"`
+	ProcessConflicts     []MaintenanceProcessStatus `json:"process_conflicts,omitempty"`
+	IndependentProcesses []MaintenanceProcessStatus `json:"independent_processes,omitempty"`
 }
 type offlineInspection struct {
 	preview     OfflineMaintenancePreview
@@ -143,7 +145,7 @@ func offlineConfirmation(c OfflineMaintenanceConfig, o offlineInspection) string
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
-func inspectOffline(ctx context.Context, c OfflineMaintenanceConfig, self string, live bool) (offlineInspection, error) {
+func inspectOffline(ctx context.Context, c OfflineMaintenanceConfig, self string, live bool, original *liveProcessProof) (offlineInspection, error) {
 	var o offlineInspection
 	o.preview = OfflineMaintenancePreview{TargetPath: c.Target, DataPath: c.Data, TrustFingerprint: keyFingerprint(c.Key), Readiness: domain.UpdateReadiness{Phase: "offline_maintenance", CheckedAt: time.Now(), Blockers: []domain.UpdateIssue{}, Notices: []domain.UpdateIssue{}}}
 	deny := func(code, msg, action string, err error) (offlineInspection, error) {
@@ -155,6 +157,8 @@ func inspectOffline(ctx context.Context, c OfflineMaintenanceConfig, self string
 			o.releaseData()
 			o.releaseData = nil
 		}
+		o.preview.Readiness.Ready = false
+		o.preview.ConfirmationDigest = ""
 		o.preview.Readiness.Blockers = append(o.preview.Readiness.Blockers, maintenanceIssue(code, msg, action))
 		return o, err
 	}
@@ -190,6 +194,22 @@ func inspectOffline(ctx context.Context, c OfflineMaintenanceConfig, self string
 	if e != nil {
 		return deny("supervisor_receipt_unverified", "无法核对原旧监督器最近一次完整启动收据。", "用原监督方式安全启动并退出，保留原收据；不要强制终止。", e)
 	}
+	inventoryCode := "maintenance_process_conflict"
+	if !live {
+		inventoryCode = "old_process_unconfirmed"
+	}
+	inventoryMessage := "存在关联进程或无法确认其归属；请查看 process_conflicts 中的 PID、角色及原因。"
+	inventoryAction := "无需关闭已核实独立 MCP；请核对冲突进程的本机角色，正常退出关联实例后重新预检。不要自动结束同名进程。"
+	checkInventory := func() error {
+		proof := original
+		if live {
+			proof = o.live
+		}
+		inventory, err := inspectMaintenanceInventory(c.Target, c.Data, proof, live, []string{o.prepared.incumbentSHA, o.prepared.offer.Artifact.SHA256})
+		o.preview.ProcessConflicts = inventory.Conflicts
+		o.preview.IndependentProcesses = inventory.Independent
+		return err
+	}
 	if live {
 		o.live, e = verifyLiveProcesses(c.Target, c.Data, c.Args, o.receipt)
 		if o.live != nil && o.live.supervisor.Layout != "" {
@@ -201,12 +221,20 @@ func inspectOffline(ctx context.Context, c OfflineMaintenanceConfig, self string
 		}
 
 	} else {
-		if e = stoppedProcessInventory(c.Target, []int{o.receipt.PID}); e != nil {
-			return deny("old_process_unconfirmed", "旧程序、旧进程身份或后代仍存在或不能确认。", "等待原程序和监督器正常退出，再重新预检。", e)
+		if original == nil || original.childPID != uint32(o.receipt.PID) {
+			return deny("old_process_unconfirmed", "原进程身份无法与确认记录对应。", "保留原安装，重新预检。", errors.New("original receipt changed"))
+		}
+		if err := checkInventory(); err != nil {
+			return deny(inventoryCode, inventoryMessage, inventoryAction, err)
 		}
 		o.held, o.releaseData, e = lockOfflineData(c.Data)
 		if e != nil {
 			return deny("data_owner_unconfirmed", "Center 或内置 Runner 原数据锁未释放。", "按原正常退出方式停止所有旧进程，保留回执。", e)
+		}
+	}
+	if live {
+		if err := checkInventory(); err != nil {
+			return deny(inventoryCode, inventoryMessage, inventoryAction, err)
 		}
 	}
 	if _, e = os.Lstat(filepath.Join(c.Data, "update-preservation-witness.json")); !errors.Is(e, os.ErrNotExist) {
@@ -244,6 +272,9 @@ func inspectOffline(ctx context.Context, c OfflineMaintenanceConfig, self string
 		if e = liveOwnerProbe(ctx, o.live.childPID, c.LiveConsole, token, o.source, o.proof.ProjectID, o.proof.ProjectVersion, c.Data); e != nil {
 			return deny("legacy_live_owner_unverified", "无法核对原进程上实际 Owner 接口与暂停项目。", "检查原本机控制台及原身份；不得改用其他服务。", e)
 		}
+	}
+	if err := checkInventory(); err != nil {
+		return deny(inventoryCode, inventoryMessage, inventoryAction, err)
 	}
 	o.preview.ConfirmationDigest = offlineConfirmation(c, o)
 	return o, nil
@@ -294,7 +325,7 @@ func OfflineMaintenance(ctx context.Context, c OfflineMaintenanceConfig, out io.
 	// A fresh attestation is obtained only while the original child and its
 	// specific supervisor are both running. Process handles remain held; no
 	// persisted or replayable token can authorize a different installation.
-	live, e := inspectOffline(ctx, c, self, true)
+	live, e := inspectOffline(ctx, c, self, true, nil)
 	if live.live != nil {
 		defer live.live.close()
 	}
@@ -325,7 +356,7 @@ func OfflineMaintenance(ctx context.Context, c OfflineMaintenanceConfig, out io.
 		return errors.New("original supervisor still owns installation or cannot confirm stop")
 	}
 	defer unlock()
-	o, e := inspectOffline(ctx, c, self, false)
+	o, e := inspectOffline(ctx, c, self, false, live.live)
 	if o.releaseData != nil {
 		defer o.releaseData()
 	}
@@ -338,15 +369,27 @@ func OfflineMaintenance(ctx context.Context, c OfflineMaintenanceConfig, out io.
 	if o.receipt != live.receipt || o.sourceSHA != live.sourceSHA || o.prepared.offer.ID != live.prepared.offer.ID || o.proof.IdentityDigest != live.proof.IdentityDigest || o.proof.LiveDigest != live.proof.LiveDigest || o.proof.ProjectID != live.proof.ProjectID || o.proof.ProjectVersion != live.proof.ProjectVersion {
 		return errors.New("original launch, authority or persisted ledger changed since live attestation; no program replaced")
 	}
-	if e = stoppedProcessInventory(c.Target, []int{o.receipt.PID, int(live.live.parentPID)}); e != nil {
-		return errors.New("old child or supervisor PID reused or descendant ambiguous")
+	// A process that appeared after confirmation must not be silently ignored.
+	recheck := func() error {
+		inventory, err := inspectMaintenanceInventory(c.Target, c.Data, live.live, false, []string{o.prepared.incumbentSHA, o.prepared.offer.Artifact.SHA256})
+		if err != nil {
+			o.preview.Readiness.Ready = false
+			o.preview.ConfirmationDigest = ""
+			o.preview.ProcessConflicts = inventory.Conflicts
+			o.preview.IndependentProcesses = inventory.Independent
+			o.preview.Readiness.Blockers = append(o.preview.Readiness.Blockers, maintenanceIssue("old_process_unconfirmed", "停机后发现新的关联进程或无法确认归属。", "保留原安装及数据，核对后按原入口恢复，重新预检。"))
+			if writeErr := json.NewEncoder(out).Encode(o.preview); writeErr != nil {
+				return writeErr
+			}
+			return errors.New("maintenance process ownership changed; no program replaced")
+		}
+		return nil
 	}
 	if e = ctx.Err(); e != nil {
 		return e
 	}
-	// Validate exact source again with the same exclusive locks before backup.
-	if e = stoppedProcessInventory(c.Target, []int{o.receipt.PID}); e != nil {
-		return errors.New("old process appeared during maintenance")
+	if e = recheck(); e != nil {
+		return e
 	}
 	expected, e := readInstalledBuild(self)
 	if e != nil {
@@ -359,6 +402,9 @@ func OfflineMaintenance(ctx context.Context, c OfflineMaintenanceConfig, out io.
 	currentProof, e := c.Inspect(ctx)
 	if e != nil || !currentProof.Readiness.Ready || currentProof.StateDigest != o.proof.StateDigest || currentProof.IdentityDigest != o.proof.IdentityDigest {
 		return errors.New("original state or identity changed after backup; no program replaced")
+	}
+	if e = recheck(); e != nil {
+		return e
 	}
 	pendingPath := c.Target + ".update.pending"
 	root, e := os.MkdirTemp(filepath.Dir(c.Target), ".coordica-supervision-")

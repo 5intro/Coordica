@@ -27,15 +27,31 @@ func TestMaintenanceParentArgumentsBindExactOldConfiguration(t *testing.T) {
 		}
 	}
 }
-func TestMaintenanceStopProofRejectsPIDReuseAndOtherMatchingImage(t *testing.T) {
-	tests := [][]maintenanceProcess{{{pid: 10, name: "different.exe"}}, {{pid: 12, parent: 10, name: "child.exe"}}, {{pid: 12, name: "Coordica.exe"}}}
-	for _, p := range tests {
-		if verifyMaintenanceProcesses(p, "coordica.exe", 99, []int{10}) == nil {
-			t.Fatal("ambiguous process accepted")
+func TestMaintenanceStopProofRetainsOriginalPIDAndDescendants(t *testing.T) {
+	all := []maintenanceProcess{{pid: 10, name: "different.exe"}, {pid: 13, parent: 12, name: "grandchild.exe"}, {pid: 12, parent: 10, name: "child.exe"}, {pid: 80, name: "different.exe"}}
+	tree, e := oldProcessTree(all, []int{10, 11})
+	if e != nil || !tree[10] || !tree[11] || !tree[12] || !tree[13] || tree[80] {
+		t.Fatalf("bad tree: %v %v", tree, e)
+	}
+	if !potentialMaintenanceName("Coordica.exe", "coordica.exe") || !potentialMaintenanceName("COORDICA-UPDATER.EXE", "coordica.exe") || potentialMaintenanceName("different.exe", "coordica.exe") {
+		t.Fatal("bad image classification")
+	}
+	if _, e = oldProcessTree(all, []int{-1}); e == nil {
+		t.Fatal("invalid PID accepted")
+	}
+}
+
+func TestMaintenanceStandaloneChatGrammar(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "profile.json")
+	for _, args := range [][]string{{"coordica.exe", "mcp", "--chat-profile", path}, {"coordica.exe", "mcp", "--chat-profile=" + path}} {
+		if got, ok := standaloneChatProfile(args); !ok || got != path {
+			t.Fatal("pure chat profile rejected")
 		}
 	}
-	if e := verifyMaintenanceProcesses([]maintenanceProcess{{pid: 99, name: "coordica.exe"}, {pid: 80, name: "different.exe"}}, "coordica.exe", 99, []int{10}); e != nil {
-		t.Fatal(e)
+	for _, args := range [][]string{{"coordica.exe", "mcp", "--chat-profile", "relative"}, {"coordica.exe", "mcp", "--chat-profile", path, "--interaction"}, {"coordica.exe", "serve"}, {"coordica.exe", "mcp", "--chat-profile", path, "--runner-data", path}} {
+		if _, ok := standaloneChatProfile(args); ok {
+			t.Fatal("ambiguous mode accepted")
+		}
 	}
 }
 
@@ -114,5 +130,46 @@ func TestMaintenanceLegacyLaunchDiagnosticsSpecific(t *testing.T) {
 		if code != name || message == "" || action == "" {
 			t.Fatalf("missing diagnostic %s", name)
 		}
+	}
+}
+
+func TestMaintenanceInventorySharedLiveAndStoppedRules(t *testing.T) {
+	classify := func(p maintenanceProcess) (MaintenanceProcessStatus, bool) {
+		switch p.pid {
+		case 70, 71:
+			return MaintenanceProcessStatus{p.pid, "mcp", "separate", "independent_chat_profile"}, true // idle or connected
+		case 72:
+			return MaintenanceProcessStatus{p.pid, "mcp", "same", "original_data_or_installation"}, true
+		case 73:
+			return MaintenanceProcessStatus{p.pid, "unknown", "unknown", "process_identity_unverified"}, true
+		case 74:
+			return MaintenanceProcessStatus{p.pid, "serve", "unknown", "non_chat_or_ambiguous_role"}, true
+		}
+		return MaintenanceProcessStatus{}, false
+	}
+	independent := []maintenanceProcess{{pid: 70, parent: 50, name: "coordica.exe"}, {pid: 71, parent: 50, name: "coordica.exe"}}
+	old := []maintenanceProcess{{pid: 10, parent: 11, name: "coordica.exe"}, {pid: 11, parent: 1, name: "coordica-updater.exe"}}
+	for _, tc := range []struct {
+		name  string
+		live  bool
+		extra []maintenanceProcess
+		block bool
+	}{
+		{"live independent", true, old, false},
+		{"stopped independent", false, nil, false},
+		{"same data before stopping", true, append(append([]maintenanceProcess{}, old...), maintenanceProcess{pid: 72}), true},
+		{"unknown before stopping", true, append(append([]maintenanceProcess{}, old...), maintenanceProcess{pid: 73}), true},
+		{"new conflicting instance", false, []maintenanceProcess{{pid: 74}}, true},
+		{"old PID reused", false, []maintenanceProcess{{pid: 11, name: "unrelated.exe"}}, true},
+		{"residual descendant", false, []maintenanceProcess{{pid: 65, parent: 11}, {pid: 66, parent: 65}}, true},
+		{"live wrong parent", true, []maintenanceProcess{{pid: 10, parent: 12}, {pid: 11, parent: 1}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			all := append(append([]maintenanceProcess{}, independent...), tc.extra...)
+			v, e := classifyMaintenanceProcesses(all, 10, 11, 99, tc.live, classify)
+			if (e != nil) != tc.block || len(v.Independent) != 2 {
+				t.Fatalf("unexpected inventory: %+v %v", v, e)
+			}
+		})
 	}
 }

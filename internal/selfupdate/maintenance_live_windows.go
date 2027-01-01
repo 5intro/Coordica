@@ -21,6 +21,7 @@ type liveProcessProof struct {
 	child, parent       windows.Handle
 	childPID, parentPID uint32
 	parentImage         *os.File
+	parentPath          string
 	supervisor          LegacySupervisor
 	supervisorBinding   string
 }
@@ -187,6 +188,7 @@ func verifyLiveProcesses(target, data string, args []string, receipt childReceip
 	if e != nil {
 		return p, launchError("legacy_supervisor_path_unverified")
 	}
+	p.parentPath = image
 	p.parentImage = os.NewFile(uintptr(h), "original supervisor")
 	if p.parentImage == nil {
 		windows.CloseHandle(h)
