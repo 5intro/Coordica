@@ -147,6 +147,9 @@ func reviewArgs(source []string) []string {
 	return args
 }
 func redactReviewChecks(checks []domain.Check) []domain.Check {
+	if checks == nil {
+		return nil
+	}
 	out := append([]domain.Check{}, checks...)
 	for i := range out {
 		out[i].Command = reviewText(out[i].Command, 1024)
@@ -155,6 +158,9 @@ func redactReviewChecks(checks []domain.Check) []domain.Check {
 	return out
 }
 func withoutRawReviewOutputs(checks []domain.CheckResult) []domain.CheckResult {
+	if checks == nil {
+		return nil
+	}
 	out := append([]domain.CheckResult{}, checks...)
 	for i := range out {
 		out[i].Output = ""
