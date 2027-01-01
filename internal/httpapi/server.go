@@ -17,6 +17,7 @@ import (
 	"coordica/internal/domain"
 	"coordica/internal/jsoninput"
 	"coordica/internal/localhttp"
+	"coordica/internal/networkconfig"
 	"coordica/internal/nodedelivery"
 	"coordica/internal/selfupdate"
 )
@@ -32,6 +33,7 @@ type Server struct {
 	UI             fs.FS
 	ConnectionInfo domain.ConnectionInfo
 	Updates        *selfupdate.Manager
+	Network        *networkconfig.Manager
 }
 
 // Handler combines console and runner operations for a loopback listener.
@@ -59,6 +61,11 @@ func (s *Server) handler(runners, admin bool) http.Handler {
 	}
 	if runners {
 		mux.HandleFunc("POST /api/v1/runner/register", s.register)
+	}
+	if admin && s.Network != nil {
+		mux.HandleFunc("GET /api/v1/local/network", s.auth("owner", s.Network.HTTP))
+		mux.HandleFunc("POST /api/v1/local/network", s.auth("owner", s.Network.HTTP))
+		mux.HandleFunc("POST /api/v1/local/network/probe", s.auth("owner", s.Network.ProbeHTTP))
 	}
 	if admin && s.Updates != nil {
 		for _, route := range []string{"GET /api/v1/local/update", "POST /api/v1/local/update/check", "POST /api/v1/local/update/stage", "POST /api/v1/local/update/install"} {
@@ -505,6 +512,8 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.BindWorkShare(ctx, a, key, parts[1], in)
 		}
+	case path == "repository-network/retry":
+		result, err = s.Integration.RetryRepositoryNetwork(ctx, a)
 	case path == "task-scope/preview":
 		var in domain.TaskScopePreviewRequest
 		if err = decode(r, &in); err == nil {
@@ -514,6 +523,26 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.ScopeResolutionRequest
 		if err = decode(r, &in); err == nil {
 			result, err = s.Integration.ResolveScopeRequest(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "fixed-handoff-reconfirm-preview":
+		var in domain.FixedHandoffReconfirmRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Integration.PreviewFixedHandoffReconfirm(ctx, a, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "fixed-handoff-reconfirm":
+		var in domain.FixedHandoffReconfirmRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Integration.ReconfirmFixedHandoff(ctx, a, key, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "fixed-handoff-preview":
+		var in domain.FixedCandidateHandoffRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Integration.PreviewFixedHandoff(ctx, a, parts[1], in)
+		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "fixed-handoff":
+		var in domain.FixedCandidateHandoffRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Integration.HandoffFixedCandidate(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "routing":
 		var in domain.TaskRoutingRequest

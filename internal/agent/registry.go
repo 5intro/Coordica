@@ -270,6 +270,7 @@ func launchArgs(def Definition, req Request) []string {
 				mode = windowsLeaderSandbox()
 			}
 			args = append(args, "--config", "windows.sandbox="+codexEffortValue(req.Executable, mode))
+			args = append(args, req.nativeShellProxyArgs...)
 		}
 		if req.ReasoningEffort != "" {
 			args = append(args, "--config", "model_reasoning_effort="+codexEffortValue(req.Executable, req.ReasoningEffort))

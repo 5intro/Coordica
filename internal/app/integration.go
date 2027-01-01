@@ -22,16 +22,20 @@ import (
 // Integrator is the single protected-branch executor. Git operations remain
 // separate from transactions; every resulting fact is revalidated on commit.
 type Integrator struct {
-	Service      *Service
-	Git          *gitops.Client
-	PullRequests PullRequestHost
-	mu           sync.Mutex
+	Service       *Service
+	Git           *gitops.Client
+	PullRequests  PullRequestHost
+	mu            sync.Mutex
+	publicationMu sync.Mutex
 }
 
 func (w *Integrator) repo() string { return filepath.Join(w.Service.Dir, "repository") }
 func (w *Integrator) Base(ctx context.Context) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	return w.baseLocked(ctx)
+}
+func (w *Integrator) baseLocked(ctx context.Context) (string, error) {
 	p, e := w.Service.Project(ctx)
 	if e != nil {
 		return "", e
@@ -58,6 +62,8 @@ func (w *Integrator) InputBundle(ctx context.Context, r domain.Run) (string, err
 	return path, e
 }
 func (w *Integrator) Tick(ctx context.Context) error {
+	w.publicationMu.Lock()
+	defer w.publicationMu.Unlock()
 	s := w.Service
 	// Revoking a stale remote approval is a safety action, including while
 	// paused or draining. It precedes all new publication operations.
@@ -182,8 +188,13 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 	if e != nil {
 		return e
 	}
-	main, e := w.Base(ctx)
+	main, e := w.repositoryBase(ctx, "candidate_prepare", false)
 	if e != nil {
+		// Preserve accepted code and fixed artifact while Git transport is
+		// unavailable. The worker retries after the shared backoff.
+		if repositoryUnavailableError(e) {
+			return nil
+		}
 		return w.reject(ctx, c, e, false)
 	}
 	scope, e := gitops.NewScope(t.AllowedPaths, p.ProtectedPaths)

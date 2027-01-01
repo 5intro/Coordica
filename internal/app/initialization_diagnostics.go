@@ -49,7 +49,7 @@ func initializationEnvironmentCode(code string) string {
 	switch code {
 	case "windows_sandbox_unverified", "windows_sandbox_probe_failed":
 		return "sandbox"
-	case "windows_sandbox_config":
+	case "windows_sandbox_config", "windows_sandbox_proxy_config":
 		return "sandbox_configuration"
 	case "windows_sandbox_read_failed", "windows_sandbox_write_failed":
 		return "sandbox_access"

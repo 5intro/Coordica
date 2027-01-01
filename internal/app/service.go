@@ -166,6 +166,16 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 		if v.Requirements, err = store.List[domain.Requirement](tx, "requirement"); err != nil {
 			return err
 		}
+		handoffs, err := store.List[fixedHandoffInput](tx, "task_fixed_handoff")
+		if err != nil {
+			return err
+		}
+		for _, h := range handoffs {
+			v.FixedCandidateHandoffs = append(v.FixedCandidateHandoffs, h.Receipt)
+		}
+		if v.RepositoryNetworkIssue, err = repositoryIssue(tx); err != nil {
+			return err
+		}
 		if v.Tasks, err = store.List[domain.Task](tx, "task"); err != nil {
 			return err
 		}
@@ -175,6 +185,10 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 		for i := range v.Tasks {
 			if err = sharePresentation(tx, &v.Tasks[i], v.WorkShares, s.Now()); err != nil {
 				return err
+			}
+			t := &v.Tasks[i]
+			if v.RepositoryNetworkIssue != nil && t.State == "ready" && t.HoldReason == "" && t.DispatchWaitReason == "" {
+				t.DispatchWaitReason = "repository_unavailable"
 			}
 		}
 		if v.Runs, err = store.List[domain.Run](tx, "run"); err != nil {

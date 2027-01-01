@@ -83,6 +83,7 @@ def common_entries():
         "examples/tools/custom-acp.json", "examples/acceptance/README.md",
         "examples/acceptance/P1-2026-12-31.md", "examples/acceptance/UPDATE-CHANNEL.md",
         "examples/acceptance/NODE-DELIVERY.md", "examples/acceptance/WINDOWS-TEAM-UPDATE.md",
+        "examples/acceptance/NETWORK-AND-HANDOFF.md",
         "examples/acceptance/.gitignore", "examples/acceptance/src/greeting.mjs",
         "examples/acceptance/test/greeting.test.mjs", "examples/acceptance/tools/verify-acceptance.mjs",
         "examples/acceptance/task.json",

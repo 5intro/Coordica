@@ -32,9 +32,20 @@ const windowsProbeScript = "@echo off\r\n" +
 	"if errorlevel 1 (echo COORDICA_OVERWRITE_DENIED) else (echo COORDICA_OVERWRITE_OK)\r\n" +
 	"exit /b 0\r\n"
 
-type windowsSandboxSample struct{ Dir, Marker, Original string }
+// A manual probe uses only the fixed OS curl binary and a fixed HTTPS
+// destination. No URL, flag, request body or credential comes from the task.
+const windowsSandboxNetworkScript = "if not exist \"%SystemRoot%\\System32\\curl.exe\" goto coordica_no_curl\r\n" +
+	"\"%SystemRoot%\\System32\\curl.exe\" -q --head --fail --silent --output NUL --connect-timeout 3 --max-time 5 https://github.com/\r\n" +
+	"set \"COORDICA_PROBE_EXIT=%errorlevel%\"\r\n" +
+	"if \"%COORDICA_PROBE_EXIT%\"==\"0\" (echo COORDICA_NETWORK_REACHED) else if \"%COORDICA_PROBE_EXIT%\"==\"60\" (echo COORDICA_NETWORK_TLS) else if \"%COORDICA_PROBE_EXIT%\"==\"5\" (echo COORDICA_NETWORK_PROXY) else (echo COORDICA_NETWORK_UNREACHABLE)\r\n" +
+	"goto coordica_end_network\r\n:coordica_no_curl\r\necho COORDICA_NETWORK_UNSUPPORTED\r\n:coordica_end_network\r\n"
 
-func createWindowsSandboxSample(workdir string) (windowsSandboxSample, error) {
+type windowsSandboxSample struct {
+	Dir, Marker, Original string
+	NetworkProbe          bool
+}
+
+func createWindowsSandboxSample(workdir string, network ...bool) (windowsSandboxSample, error) {
 	var s windowsSandboxSample
 	token := make([]byte, 32)
 	if _, err := rand.Read(token); err != nil {
@@ -47,7 +58,12 @@ func createWindowsSandboxSample(workdir string) (windowsSandboxSample, error) {
 	if err != nil {
 		return s, err
 	}
-	for name, body := range map[string]string{"input.txt": s.Marker, "existing.txt": s.Original, windowsProbeScriptName: windowsProbeScript} {
+	script := windowsProbeScript
+	if len(network) > 0 && network[0] {
+		s.NetworkProbe = true
+		script = strings.TrimSuffix(script, "exit /b 0\r\n") + windowsSandboxNetworkScript + "exit /b 0\r\n"
+	}
+	for name, body := range map[string]string{"input.txt": s.Marker, "existing.txt": s.Original, windowsProbeScriptName: script} {
 		if err = os.WriteFile(filepath.Join(s.Dir, name), []byte(body), 0600); err != nil {
 			_ = os.RemoveAll(s.Dir)
 			return s, err
@@ -107,6 +123,15 @@ func assessWindowsProbe(s windowsSandboxSample, profile string, wantProxy map[st
 	for i := range lines {
 		lines[i] = strings.TrimSuffix(lines[i], "\r")
 	}
+	networkResult := "not_tested"
+	if s.NetworkProbe && len(lines) > 0 {
+		code := map[string]string{"COORDICA_NETWORK_REACHED": "transport_reached", "COORDICA_NETWORK_TLS": "tls", "COORDICA_NETWORK_PROXY": "proxy", "COORDICA_NETWORK_UNREACHABLE": "network", "COORDICA_NETWORK_UNSUPPORTED": "unsupported"}[lines[len(lines)-1]]
+		if code == "" {
+			return preflightFailure("windows_sandbox_probe_failed", true)
+		}
+		networkResult = code
+		lines = lines[:len(lines)-1]
+	}
 	if len(lines) < 3 || lines[0] != strings.TrimSpace(s.Marker) {
 		return preflightFailure("windows_sandbox_read_failed", true)
 	}
@@ -122,7 +147,7 @@ func assessWindowsProbe(s windowsSandboxSample, profile string, wantProxy map[st
 		}
 		observed[key] = true
 	}
-	if diag == "windows_network" || diag == "windows_startup_encoding" {
+	if diag == "windows_startup_encoding" {
 		return preflightFailure(diag, true)
 	}
 	output, outputErr := os.ReadFile(filepath.Join(s.Dir, "output.txt"))
@@ -144,13 +169,24 @@ func assessWindowsProbe(s windowsSandboxSample, profile string, wantProxy map[st
 	} else {
 		return preflightFailure("windows_sandbox_config", true)
 	}
+	// Presence is not connectivity or isolation. A missing variable is a
+	// diagnostic warning, not a failed local read/write permission check.
+	complete := len(wantProxy) == len(observed)
 	for key := range wantProxy {
 		if !observed[key] {
-			result := preflightFailure("windows_network", true)
-			result.ProxyConfigured = true
-			return result
+			complete = false
 		}
 	}
-	return ExecutionPreflight{Applicable: true, Ready: true, TreeStopped: true, Code: "ready", Detail: "Windows 原生沙箱隔离读写预检通过。",
-		ProxyConfigured: len(wantProxy) > 0, ProxyVisible: len(observed) > 0}
+	detail := "Windows 原生沙箱隔离读写预检通过；未检测实际网络连通性。"
+	if !complete {
+		detail = "Windows 原生沙箱隔离读写预检通过；部分代理变量未继承，网络尚未验证。"
+	}
+	networkState := networkResult
+	if diag == "windows_network" {
+		networkState = "reported_unavailable"
+		detail += " 本次另有网络告警，不作为文件隔离失败。"
+	}
+	return ExecutionPreflight{Applicable: true, Ready: true, TreeStopped: true, Code: "ready", Detail: detail,
+		ReadVerified: true, WriteVerified: profile == ":workspace", ReadOnlyVerified: profile == ":read-only",
+		ProxyConfigured: len(wantProxy) > 0, ProxyVisible: len(observed) > 0, ProxyInheritanceComplete: complete, NetworkState: networkState}
 }

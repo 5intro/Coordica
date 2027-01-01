@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { NetworkSettings } from './NetworkSettings';
 import type { FormEvent } from 'react';
 import type { ConnectionInfo, Project } from '../api.generated';
 import { ApiClient, messageOf } from '../api/client';
@@ -89,6 +90,7 @@ export function ConnectionSettings({ client, info, error, loading, reload, proje
 
   return <>
     <SectionTitle title="中心配置与接入" actions={<button className="secondary" onClick={reload} disabled={loading}>刷新部署信息</button>} />
+    <NetworkSettings client={client} />
     <p>接入权限：Owner 在中心管理；节点凭据仅管理所属节点；有限对话凭据不获得任务执行、项目授权或 Owner 权限。远端 TLS 接入不等于 Owner 登录。</p><Feedback error={error} />
     {!info ? <section className="panel"><Empty title={loading ? '正在读取中心部署' : '尚未取得中心部署信息'}>中心部署信息需要当前 owner 凭据。</Empty></section> : <>
       <div className="settings-grid connection-settings">

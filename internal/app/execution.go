@@ -74,6 +74,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			copyPreflightReceipt(&n, req)
 			n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
 			n.NodeCenterMergeVersion = validNodeCenterMergeVersion(req.NodeCenterMergeVersion)
+			n.FixedHandoffVersion = req.FixedHandoffVersion
 			if e = tx.Put("node", n.ID, n); e != nil {
 				return nil, e
 			}
@@ -149,6 +150,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				continue
 			}
 			runBase := base
+			fixedHandoffDigest := ""
 			var candidate *domain.Candidate
 			if t.State == "awaiting_integration" {
 				var c domain.Candidate
@@ -226,6 +228,34 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 					continue
 				}
 				if candidate != nil && candidate.Commit != "" {
+					// A fixed cross-node handoff never silently follows a changed
+					// main after confirmation; the Owner must reconcile the base.
+					var handoff fixedHandoffInput
+					if readErr := tx.Get("task_fixed_handoff_input", t.ID, &handoff); readErr == nil && handoff.Receipt.AuthorizationVersion == t.AuthorizationVersion && handoff.Receipt.CandidateID == candidate.ID {
+						if req.FixedHandoffVersion != domain.FixedHandoffVersion || handoff.Receipt.MaterializedDigest == "" {
+							continue
+						}
+						fixedHandoffDigest = handoff.Receipt.MaterializedDigest
+						expected := handoff.Receipt.ConfirmedMain
+						if expected == "" {
+							expected = candidate.Main
+						}
+						if runBase != expected {
+							if e = s.blockTaskContext(tx, a, &t, domain.Fail("candidate_changed", "交接确认后的主干已变化，保留原候选并等待核对")); e != nil {
+								return nil, e
+							}
+							continue
+						}
+						pending, err := fixedHandoffReviewPending(tx, t.ID)
+						if err != nil {
+							return nil, err
+						}
+						if pending {
+							continue
+						}
+					} else if readErr != nil && !errors.Is(readErr, domain.ErrNotFound) {
+						return nil, readErr
+					}
 					runBase = candidate.Commit
 				}
 			}
@@ -323,6 +353,7 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			}
 			t.Generation++
 			r := domain.Run{BaselineVersion: t.BaselineVersion, BaselineDigest: t.BaselineDigest, ID: ID("run_"), Version: 1, TaskID: t.ID, NodeID: n.ID, Kind: kind, Tool: tool, State: "running", Generation: t.Generation, AuthorizationVersion: t.AuthorizationVersion, PolicyVersion: p.PolicyVersion, LeaseUntil: now.Add(s.Lease), Deadline: now.Add(time.Duration(grant) * time.Second), GrantSeconds: grant, Base: runBase, StartedAt: now}
+			r.FixedHandoffDigest = fixedHandoffDigest
 			r.RequirementRevisions = copyRequirementBindings(t)
 			r.Model, r.ReasoningEffort = model, effort
 			if progressManaged {

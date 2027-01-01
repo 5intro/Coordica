@@ -5,6 +5,7 @@ package selfupdate
 import (
 	"bytes"
 	"context"
+	"coordica/internal/networkconfig"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/base64"
@@ -192,7 +193,19 @@ func releaseURL(u *url.URL) bool {
 	return false
 }
 func Client() *http.Client {
-	return &http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	transport := http.DefaultTransport
+	if original, ok := transport.(*http.Transport); ok {
+		copy := original.Clone()
+		copy.Proxy = func(r *http.Request) (*url.URL, error) {
+			profile, err := networkconfig.ResolveLocal(networkconfig.Update)
+			if err != nil {
+				return nil, err
+			}
+			return networkconfig.HTTPProxy(profile)(r)
+		}
+		transport = copy
+	}
+	return &http.Client{Transport: transport, Timeout: 2 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || !releaseURL(req.URL) {
 			return errors.New("untrusted release redirect")
 		}

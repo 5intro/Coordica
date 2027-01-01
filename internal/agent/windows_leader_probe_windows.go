@@ -30,7 +30,7 @@ func probeWindowsExecutionSandbox(ctx context.Context, req Request, mode string)
 	}
 	// Probe actual cwd with an owned, uniquely named subdirectory. An execution
 	// with an unknown process tree retains its evidence rather than deleting it.
-	probe, err := createWindowsSandboxSample(req.WorkDir)
+	probe, err := createWindowsSandboxSample(req.WorkDir, req.nativeNetworkProbe)
 	if err != nil {
 		return preflightFailure("windows_execution_unready", true)
 	}
@@ -39,11 +39,15 @@ func probeWindowsExecutionSandbox(ctx context.Context, req Request, mode string)
 		profile = ":read-only"
 	}
 	env := executionEnv(req)
-	wantProxy := configuredProxyKeys(env)
+	wantProxy := req.nativeShellProxyKeys
+	if wantProxy == nil {
+		wantProxy = configuredProxyKeys(env)
+	}
 	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	args := []string{"--config", "windows.sandbox=" + codexEffortValue(req.Executable, mode), "sandbox", "-P", profile,
-		"--include-managed-config", "--", filepath.Join(system, "cmd.exe"), "/d", "/c", filepath.Join(filepath.Base(probe.Dir), windowsProbeScriptName)}
+	args := append([]string{"--config", "windows.sandbox=" + codexEffortValue(req.Executable, mode)}, req.nativeShellProxyArgs...)
+	args = append(args, "sandbox", "-P", profile,
+		"--include-managed-config", "--", filepath.Join(system, "cmd.exe"), "/d", "/c", filepath.Join(filepath.Base(probe.Dir), windowsProbeScriptName))
 	out, stderr, result, runErr := process.CollectRaw(probeCtx, process.Spec{Executable: req.Executable, Args: args, Dir: req.WorkDir, Env: env}, 16<<10, 16<<10)
 	// Start failures have no live tree unless process supervision explicitly
 	// returned ErrTreeNotStopped. Stop evidence is otherwise required on success.

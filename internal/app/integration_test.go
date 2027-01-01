@@ -155,6 +155,10 @@ func (f *itFixture) claim(t *testing.T, kind string) domain.Assignment {
 
 func (f *itFixture) implement(t *testing.T, path string) domain.Assignment {
 	t.Helper()
+	return f.implementUntilHandoff(t, path, true)
+}
+func (f *itFixture) implementUntilHandoff(t *testing.T, path string, prepare bool) domain.Assignment {
+	t.Helper()
 	ctx := context.Background()
 	assignment := f.claim(t, "implement")
 	bundle, err := f.w.InputBundle(ctx, assignment.Run)
@@ -194,6 +198,9 @@ func (f *itFixture) implement(t *testing.T, path string) domain.Assignment {
 	}
 	if candidate := f.candidate(t); candidate.State != "accepted" || candidate.Base != assignment.Run.Base || candidate.Head != string(head) {
 		t.Fatalf("handoff did not bind B/H: %+v", candidate)
+	}
+	if !prepare {
+		return assignment
 	}
 	if err = f.w.Tick(ctx); err != nil {
 		t.Fatal(err)

@@ -155,7 +155,15 @@ func reserveNodeDelivery(tx *store.Tx, a Actor, candidateID string) (nodeDeliver
 	} else {
 		var center pullRequestBinding
 		if err = tx.Get("pull_request", g.TaskID, &center); err == nil {
-			return b, domain.Fail("conflict", "现有中心发布绑定尚未移交")
+			allowed, e := fixedHandoffDeliveryLease(tx, g, center)
+			if e != nil {
+				return b, e
+			}
+			if !allowed {
+				return b, domain.Fail("conflict", "现有中心发布绑定尚未移交")
+			}
+			g.PreviousHead = center.Head
+			g.Spec.Number = center.Number
 		} else if !errors.Is(err, domain.ErrNotFound) {
 			return b, err
 		}

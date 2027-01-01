@@ -31,6 +31,7 @@ import (
 	"coordica/internal/gitops"
 	"coordica/internal/httpapi"
 	"coordica/internal/mcp"
+	"coordica/internal/networkconfig"
 	"coordica/internal/relay"
 	"coordica/internal/runner"
 	"coordica/internal/selfupdate"
@@ -179,6 +180,10 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		return fmt.Errorf("center directory already in use: %w", e)
 	}
 	defer release()
+	network, e := networkconfig.LoadSettings(absolute)
+	if e != nil {
+		return e
+	}
 	if e = route.loadTLS(absolute); e != nil {
 		return e
 	}
@@ -257,7 +262,10 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	if githubAdapter != nil {
 		integration.PullRequests = githubAdapter
 	}
-	api := &httpapi.Server{Service: s, Integration: integration, UI: web.FS(), Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(absolute, "updates"))}
+	network.SandboxProbe = func(ctx context.Context) networkconfig.ProbeResult {
+		return agent.ProbeNativeSandboxTransport(ctx, strings.TrimSpace(*leaderExecutable), absolute)
+	}
+	api := &httpapi.Server{Network: network, Service: s, Integration: integration, UI: web.FS(), Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(absolute, "updates"))}
 	var embedded *embeddedCenterRunner
 	var embeddedInitUncertain bool
 	if child != nil {

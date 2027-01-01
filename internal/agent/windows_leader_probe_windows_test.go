@@ -187,3 +187,31 @@ func TestWindowsCodexPreflightDevelopmentReviewAndProxyPresence(t *testing.T) {
 		t.Fatal(invalid)
 	}
 }
+
+// Runs the real Windows native process transport with a synthetic Codex CLI,
+// not actual model inference or an assertion of real OS sandbox confinement.
+func TestWindowsIndependentUpdaterModelAndSandboxProxy(t *testing.T) {
+	t.Setenv(windowsLeaderSandboxEnv, "elevated")
+	t.Setenv("COORDICA_UPDATE_PROXY_MODE", "custom")
+	t.Setenv("COORDICA_UPDATE_HTTPS_PROXY", "http://update-only.invalid:81")
+	t.Setenv("COORDICA_MODEL_PROXY_MODE", "custom")
+	t.Setenv("COORDICA_MODEL_HTTPS_PROXY", "http://model-only.invalid:82")
+	t.Setenv("COORDICA_SANDBOX_PROXY_MODE", "direct")
+	req := fixtureRequest(t, "codex", "args")
+	req.WorkDir = filepath.Join(t.TempDir(), "中文 independent proxy")
+	if err := os.Mkdir(req.WorkDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	reg := DefaultRegistry()
+	for _, role := range []string{"implement", "review"} {
+		req.Role = role
+		report := reg.Preflight(context.Background(), req)
+		if !report.Ready || report.ProxyConfigured || report.ProxyVisible || !report.ProxyInheritanceComplete {
+			t.Fatal(report)
+		}
+		result, err := reg.Execute(context.Background(), req, nil)
+		if err != nil || !result.TreeStopped || !strings.Contains(result.OutputText, "shell_environment_policy.filters.HTTPS_PROXY") || strings.Contains(result.OutputText, "update-only") || strings.Contains(result.OutputText, "model-only") {
+			t.Fatal(result, err)
+		}
+	}
+}

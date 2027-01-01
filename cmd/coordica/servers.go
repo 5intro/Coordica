@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"coordica/internal/agent"
+	"coordica/internal/networkconfig"
 	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
@@ -195,10 +197,10 @@ func runRunner(ctx context.Context, args []string) error {
 	if err = runner.ValidateHTTPSProxy(cfg.HTTPSProxy); err != nil {
 		return err
 	}
-	if cfg.HTTPSProxy != "" {
-		if err = os.Setenv("HTTPS_PROXY", cfg.HTTPSProxy); err != nil {
-			return err
-		}
+	networkconfig.SetLegacySharedProxy(cfg.HTTPSProxy)
+	network, err := networkconfig.LoadSettings(cfg.DataDir)
+	if err != nil {
+		return err
 	}
 	// Restore only the initialization-time PATH, not arbitrary model credentials.
 	if cfg.RuntimePath != "" {
@@ -249,7 +251,10 @@ func runRunner(ctx context.Context, args []string) error {
 			return err
 		}
 		defer api.CloseIdleConnections()
-		view := &nodeconsole.Server{API: api, ExpectedNodeID: r.Config().NodeID, DSHCLI: r, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
+		network.SandboxProbe = func(ctx context.Context) networkconfig.ProbeResult {
+			return agent.ProbeNativeSandboxTransport(ctx, cfg.Executables["codex"], cfg.DataDir)
+		}
+		view := &nodeconsole.Server{Network: network, API: api, ExpectedNodeID: r.Config().NodeID, DSHCLI: r, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
 		if child != nil {
 			view.Updates.SetSupervisedChild(child)
 			view.Updates.EnableActivation(func(id string, signed []byte, staged string) error {

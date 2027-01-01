@@ -143,6 +143,7 @@ type Capability struct {
 	Detail     string `json:"detail"`
 }
 type Node struct {
+	FixedHandoffVersion       int                         `json:"fixed_handoff_version,omitempty"`
 	LocalCenter               bool                        `json:"local_center,omitempty"`
 	ExecutionPreflightVersion int                         `json:"execution_preflight_version,omitempty"`
 	ExecutionPreflights       []ExecutionPreflightReceipt `json:"execution_preflights,omitempty"`
@@ -164,7 +165,8 @@ type Node struct {
 	TokenHash              string           `json:"-"`
 }
 type Run struct {
-	ScopePreservationRequired bool `json:"scope_preservation_required,omitempty"`
+	FixedHandoffDigest        string `json:"fixed_handoff_digest,omitempty"`
+	ScopePreservationRequired bool   `json:"scope_preservation_required,omitempty"`
 
 	ScopePreservation *ScopePreservationReceipt `json:"scope_preservation,omitempty"`
 
@@ -272,6 +274,8 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
+	FixedCandidateHandoffs []FixedCandidateHandoff `json:"fixed_candidate_handoffs,omitempty"`
+	RepositoryNetworkIssue *RepositoryNetworkIssue `json:"repository_network_issue,omitempty"`
 	// Center receipt clock at the end of this dashboard snapshot (not the browser clock).
 	ServerTime                      *time.Time       `json:"server_time,omitempty"`
 	NodeTestsSupported              bool             `json:"node_tests_supported,omitempty"`
@@ -310,20 +314,21 @@ type Snapshot struct {
 	InitializationSourceVerified *bool `json:"initialization_source_verified,omitempty"`
 }
 type NodeSnapshot struct {
-	ClaimedPoolsScoped bool                     `json:"claimed_pools_scoped,omitempty"`
-	DeliveryMode       string                   `json:"delivery_mode,omitempty"`
-	NodeTestsSupported bool                     `json:"node_tests_supported,omitempty"`
-	WorkspaceAccess    *WorkspaceAccess         `json:"workspace_access,omitempty"`
-	HistoricalTaskIDs  []string                 `json:"historical_task_ids,omitempty"`
-	AssignedTaskIDs    []string                 `json:"assigned_task_ids,omitempty"`
-	Workbench          *RunnerWorkbenchReceipts `json:"workbench,omitempty"`
-	APIVersion         string                   `json:"api_version"`
-	Node               Node                     `json:"node"`
-	ProjectName        string                   `json:"project_name"`
-	ProjectPaused      bool                     `json:"project_paused"`
-	Tasks              []Task                   `json:"tasks"`
-	Runs               []Run                    `json:"runs"`
-	Requirements       []Requirement            `json:"requirements"`
+	RepositoryNetworkIssue *RepositoryNetworkIssue  `json:"repository_network_issue,omitempty"`
+	ClaimedPoolsScoped     bool                     `json:"claimed_pools_scoped,omitempty"`
+	DeliveryMode           string                   `json:"delivery_mode,omitempty"`
+	NodeTestsSupported     bool                     `json:"node_tests_supported,omitempty"`
+	WorkspaceAccess        *WorkspaceAccess         `json:"workspace_access,omitempty"`
+	HistoricalTaskIDs      []string                 `json:"historical_task_ids,omitempty"`
+	AssignedTaskIDs        []string                 `json:"assigned_task_ids,omitempty"`
+	Workbench              *RunnerWorkbenchReceipts `json:"workbench,omitempty"`
+	APIVersion             string                   `json:"api_version"`
+	Node                   Node                     `json:"node"`
+	ProjectName            string                   `json:"project_name"`
+	ProjectPaused          bool                     `json:"project_paused"`
+	Tasks                  []Task                   `json:"tasks"`
+	Runs                   []Run                    `json:"runs"`
+	Requirements           []Requirement            `json:"requirements"`
 }
 type Pairing struct {
 	ID        string    `json:"id"`
@@ -389,6 +394,7 @@ type RegisterResponse struct {
 const AssignmentContextVersion = 1
 
 type ClaimRequest struct {
+	FixedHandoffVersion      int `json:"fixed_handoff_version,omitempty"`
 	ScopeContinuationVersion int `json:"scope_continuation_version,omitempty"`
 
 	ExecutionPreflightVersion int                         `json:"execution_preflight_version,omitempty"`

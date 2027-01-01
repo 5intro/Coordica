@@ -32,7 +32,8 @@ func (r *Runner) legacyPresence(ctx context.Context, capabilities []domain.Capab
 // Exact version mismatch messages only; generic 400s remain failures.
 func legacyPresenceField(message string) bool {
 	switch message {
-	case `无效JSON: json: unknown field "scope_continuation_version"`,
+	case `无效JSON: json: unknown field "fixed_handoff_version"`,
+		`无效JSON: json: unknown field "scope_continuation_version"`,
 		`无效JSON: json: unknown field "execution_preflight_version"`,
 		`无效JSON: json: unknown field "execution_preflights"`,
 		`无效JSON: json: unknown field "executable_source"`,

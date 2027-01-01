@@ -574,3 +574,21 @@ func TestNativeScopePreservesAuthorizedPartialEdits(t *testing.T) {
 		t.Fatal("original authorized work was lost")
 	}
 }
+
+func TestFixedHandoffDigestMismatchNeverStartsAgent(t *testing.T) {
+	f := newIntentFixture(t)
+	f.record.Assignment.Run.FixedHandoffDigest = strings.Repeat("0", 64)
+	called := false
+	f.r.execute = func(context.Context, agent.Request, func(agent.Event)) (agent.Result, error) {
+		called = true
+		return agent.Result{}, errors.New("never execute")
+	}
+	f.perform(context.Background())
+	if called || f.artifactCalls != 0 || f.completeCalls != 1 {
+		t.Fatal("corrupt material reached Agent", called, f.artifactCalls, f.completeCalls)
+	}
+	snap := f.snapshot(t)
+	if len(snap.Runs) != 1 || !snap.Runs[0].Quiescent || snap.Tasks[0].HoldReason == "" {
+		t.Fatal("mismatch did not persist stopped failure", snap)
+	}
+}
