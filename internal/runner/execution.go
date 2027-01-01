@@ -324,9 +324,8 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	}{result.SessionID, loggedOutput, outputTruncated, result.ExitCode, result.TreeStopped}, true)
 	completion.SessionID = result.SessionID
 	completion.Quiescent = result.TreeStopped || !started && !errors.Is(err, process.ErrTreeNotStopped)
-	if reviewSidecar != nil && !result.TreeStopped {
-		completion.Quiescent = false
-	}
+	// A sidecar does not establish that a review process was launched. Keep
+	// the same stopped-before-launch and explicit uncertain-tree distinction.
 	if reviewSidecar != nil && completion.Quiescent {
 		cleanupErr := reviewSidecar.remove()
 		reviewSidecar = nil

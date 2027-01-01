@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,9 +15,22 @@ import (
 
 	"coordica/internal/agent"
 	"coordica/internal/domain"
+	"coordica/internal/process"
 )
 
 func TestExpandedReviewEvidenceActuallyReadableInPrivateReviewClone(t *testing.T) {
+	exerciseExpandedReviewSidecar(t, "success")
+}
+
+func TestExpandedReviewEvidencePrelaunchFailureSettlesStopped(t *testing.T) {
+	exerciseExpandedReviewSidecar(t, "prelaunch")
+}
+
+func TestExpandedReviewEvidenceUnknownPreflightRetainsEvidence(t *testing.T) {
+	exerciseExpandedReviewSidecar(t, "unknown")
+}
+
+func exerciseExpandedReviewSidecar(t *testing.T, mode string) {
 	base, bundle := reviewFailureSource(t)
 	now := time.Now()
 	var result domain.CompleteRequest
@@ -73,13 +87,34 @@ func TestExpandedReviewEvidenceActuallyReadableInPrivateReviewClone(t *testing.T
 		if err != nil || !strings.Contains(string(data), "EXPANDED_FIXTURE_SENTINEL") {
 			t.Fatal("expanded evidence inaccessible", err)
 		}
+		if mode == "prelaunch" {
+			// The registry can fail resolving the local executable before it
+			// emits a process-start event. No reviewer has access to the file.
+			return agent.Result{ExitCode: -1}, errors.New("fixture executable unavailable before process launch")
+		}
+		if mode == "unknown" {
+			return agent.Result{ExitCode: -1}, process.ErrTreeNotStopped
+		}
 		raw, _ := json.Marshal(domain.Review{Candidate: base.String(), Verdict: "approve", Summary: "Review fixture", Findings: []string{}})
 		return agent.Result{TreeStopped: true, OutputText: string(raw)}, nil
 	}
 	r.perform(context.Background(), record, responseClock{Server: record.StartedAt, Sent: record.StartedAt, Received: record.StartedAt})
 	mu.Lock()
 	defer mu.Unlock()
-	if result.Status != "succeeded" || result.Review == nil || result.Review.Verdict != "approve" || !result.Quiescent {
+	if mode == "unknown" {
+		if result.Quiescent {
+			t.Fatal("unknown process tree was marked stopped", result)
+		}
+		if _, err := os.Stat(filepath.Join(record.WorkDir, fileName)); err != nil {
+			t.Fatal("sidecar removed before stop was known", err)
+		}
+		return
+	}
+	if mode == "prelaunch" {
+		if result.Status != "failed" || result.Review != nil || !result.Quiescent {
+			t.Fatal("prelaunch failure did not settle as stopped", result)
+		}
+	} else if result.Status != "succeeded" || result.Review == nil || result.Review.Verdict != "approve" || !result.Quiescent {
 		t.Fatal("real review did not finish with clean tree", result)
 	}
 	if _, err := os.Stat(filepath.Join(record.WorkDir, fileName)); !os.IsNotExist(err) {
