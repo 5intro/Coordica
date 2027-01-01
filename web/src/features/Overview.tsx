@@ -11,6 +11,7 @@ import type { Run, Snapshot, Task } from '../api.generated';
 import type { Page } from '../App';
 import { ProjectBrief } from './OverviewHighlights';
 import { blockRecords, decisionRecords, currentWork, protectedCandidate } from './management';
+import { repairReasonLabel } from './repairDecisionModel';
 import './overview.css';
 import { activityState, awaitingFirstClaimInSnapshot, currentTaskRun, firstClaimLabel, taskExecutionState, terminalTask } from './taskState';
 
@@ -136,8 +137,8 @@ export function Overview({ snapshot, snapshotStale = false, navigate, onNewRequi
     {
       icon: 'block', title: '阻断池', page: 'blocks', empty: '暂无阻断', hint: '需要您决定的具体事项。',
       entries: decisionRecords(snapshot).map((block) => ({
-        id: block.id, title: block.decision?.brief?.question || block.task?.title || reasonLabel(block.reason), detail: reasonLabel(block.reason),
-        status: block.decision ? '待决策' : reasonLabel(block.source), page: 'blocks', target: block.id,
+        id: block.id, title: block.repairDecision?.question || block.decision?.brief?.question || block.task?.title || reasonLabel(block.reason), detail: block.repairDecision ? repairReasonLabel(block.repairDecision.reason) : reasonLabel(block.reason),
+        status: block.decision || block.repairDecision ? '待决策' : reasonLabel(block.source), page: 'blocks', target: block.id,
       })),
     },
   ];
@@ -145,10 +146,11 @@ export function Overview({ snapshot, snapshotStale = false, navigate, onNewRequi
   const decisions: Entry[] = [];
   const interventions: Entry[] = [];
   const questions = decisionRecords(snapshot);
-  for (const block of [...questions.filter(x=>x.decision), ...blocks.filter(x=>x.id.startsWith('run:') || x.id.startsWith('candidate:') && candidates.some(candidate=>candidate.id===x.target && candidate.state==='ready_to_land' && protectedCandidate(snapshot,candidate)))]) {
-    const entries = block.decision ? decisions : interventions;
-    entries.push({ id: block.id, title: block.decision?.brief?.question || block.task?.title || reasonLabel(block.reason), detail: reasonLabel(block.reason),
-      status: block.decision ? '待决策' : '待人工核验', page: block.decision ? 'blocks' : block.page, target: block.decision ? block.decision.id : block.target });
+  for (const block of [...questions.filter(x=>x.decision || x.repairDecision), ...blocks.filter(x=>x.id.startsWith('run:') || x.id.startsWith('candidate:') && candidates.some(candidate=>candidate.id===x.target && candidate.state==='ready_to_land' && protectedCandidate(snapshot,candidate)))]) {
+    const isDecision = Boolean(block.decision || block.repairDecision);
+    const entries = isDecision ? decisions : interventions;
+    entries.push({ id: block.id, title: block.repairDecision?.question || block.decision?.brief?.question || block.task?.title || reasonLabel(block.reason), detail: block.repairDecision ? repairReasonLabel(block.repairDecision.reason) : reasonLabel(block.reason),
+      status: isDecision ? '待决策' : '待人工核验', page: isDecision ? 'blocks' : block.page, target: block.decision?.id ?? (block.repairDecision ? block.id : block.target) });
   }
   const decisionRuns = new Set(blocks.flatMap((block) => block.decision?.source_kind === 'run' ? [block.decision.source_id] : []));
   for (const run of live) {

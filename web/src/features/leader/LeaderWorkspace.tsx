@@ -4,6 +4,7 @@ import { SectionTitle } from '../../components/ui';
 import { Planning as PlanningControls } from '../Planning';
 import { LeaderActivityPanel } from './LeaderActivityPanel';
 import { LeaderQuestions } from './LeaderQuestions';
+import { ContinuousPlanning } from '../ContinuousPlanning';
 import './leader.css';
 
 type Props = { snapshot: Snapshot; client: ApiClient; refresh: () => void; initialId?: string };
@@ -16,6 +17,7 @@ export function Planning(props: Props) {
         <LeaderActivityPanel key={props.snapshot.project?.id ?? 'empty'} client={props.client} snapshot={props.snapshot} />
         <LeaderQuestions snapshot={props.snapshot} client={props.client} refresh={props.refresh} />
       </div>
+      <ContinuousPlanning snapshot={props.snapshot} client={props.client} refresh={props.refresh} readOnly />
       <details className="panel leader-controls" open={!!props.initialId}>
         <summary>目标、咨询与规划操作</summary>
         <PlanningControls {...props} />

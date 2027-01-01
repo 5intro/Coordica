@@ -672,6 +672,9 @@
         "budget_seconds": {
           "type": "integer"
         },
+        "clear_time_limit": {
+          "type": "boolean"
+        },
         "expected_version": {
           "type": "integer"
         },
@@ -687,9 +690,6 @@
       },
       "required": [
         "expected_version",
-        "budget_seconds",
-        "max_repairs",
-        "max_retries",
         "reason"
       ],
       "type": "object"
@@ -2055,6 +2055,395 @@
         "budget_seconds",
         "used_seconds",
         "reserved_seconds"
+      ],
+      "type": "object"
+    },
+    "ContinuousPlanningAcceptancePin": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "type": "string"
+        },
+        "exists": {
+          "type": "boolean"
+        },
+        "revision": {
+          "type": "integer"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "exists",
+        "revision",
+        "version"
+      ],
+      "type": "object"
+    },
+    "ContinuousPlanningAuthorization": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "baseline_digest": {
+          "type": "string"
+        },
+        "baseline_version": {
+          "type": "integer"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "goal_authorization_version": {
+          "type": "integer"
+        },
+        "goal_version": {
+          "type": "integer"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "owner_id": {
+          "type": "string"
+        },
+        "policy_version": {
+          "type": "integer"
+        },
+        "predecessor_authorization_versions": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "predecessor_task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "project_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "requirement_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "requirement_revisions": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "rules": {
+          "type": "string"
+        },
+        "test_policy_version": {
+          "type": "integer"
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "work_share_id": {
+          "type": "string"
+        },
+        "work_share_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "work_share_id",
+        "version",
+        "enabled",
+        "node_id",
+        "work_share_version",
+        "goal_version",
+        "goal_authorization_version",
+        "baseline_version",
+        "baseline_digest",
+        "policy_version",
+        "test_policy_version",
+        "requirement_ids",
+        "requirement_revisions",
+        "allowed_paths",
+        "predecessor_task_ids",
+        "predecessor_authorization_versions",
+        "rules",
+        "reason",
+        "owner_id",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "ContinuousPlanningAuthorizationRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_baseline_digest": {
+          "type": "string"
+        },
+        "expected_baseline_version": {
+          "type": "integer"
+        },
+        "expected_goal_authorization_version": {
+          "type": "integer"
+        },
+        "expected_goal_version": {
+          "type": "integer"
+        },
+        "expected_node_id": {
+          "type": "string"
+        },
+        "expected_policy_version": {
+          "type": "integer"
+        },
+        "expected_predecessor_authorization_versions": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "expected_requirement_revisions": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "expected_test_policy_version": {
+          "type": "integer"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "expected_work_share_version": {
+          "type": "integer"
+        },
+        "predecessor_task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "requirement_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "rules": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "enabled",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "ContinuousPlanningAuthorizationStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "$ref": "#/$defs/ContinuousPlanningAuthorization"
+        },
+        "authorization_current": {
+          "type": "boolean"
+        },
+        "eligible_predecessor_task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "eligible_requirement_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "next_step": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "remaining_requirement_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "authorization_current",
+        "authorization",
+        "status",
+        "reason",
+        "next_step",
+        "eligible_requirement_ids",
+        "eligible_predecessor_task_ids"
+      ],
+      "type": "object"
+    },
+    "ContinuousPlanningRunBinding": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptance_plan_pin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContinuousPlanningAcceptancePin"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "authorization_version": {
+          "type": "integer"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "predecessor_authorization_versions": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        },
+        "predecessor_task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "requirement_id": {
+          "type": "string"
+        },
+        "work_share_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "work_share_id",
+        "authorization_version",
+        "node_id",
+        "requirement_id",
+        "predecessor_task_ids",
+        "predecessor_authorization_versions"
+      ],
+      "type": "object"
+    },
+    "ContinuousPlanningStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_version": {
+          "type": "integer"
+        },
+        "next_step": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "remaining_requirement_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "work_share_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "work_share_id",
+        "authorization_version",
+        "node_id",
+        "status",
+        "reason",
+        "next_step",
+        "remaining_requirement_ids"
       ],
       "type": "object"
     },
@@ -6220,6 +6609,16 @@
         "baseline_version": {
           "type": "integer"
         },
+        "continuous_planning": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContinuousPlanningRunBinding"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "conversation_id": {
           "type": "string"
         },
@@ -6880,6 +7279,164 @@
         "state",
         "commit",
         "url"
+      ],
+      "type": "object"
+    },
+    "RepairCandidateFence": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_version": {
+          "type": "integer"
+        },
+        "candidate_commit": {
+          "type": "string"
+        },
+        "candidate_id": {
+          "type": "string"
+        },
+        "candidate_version": {
+          "type": "integer"
+        },
+        "review_run_id": {
+          "type": "string"
+        },
+        "target_node_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "candidate_id",
+        "candidate_version",
+        "candidate_commit",
+        "authorization_version",
+        "review_run_id",
+        "target_node_id"
+      ],
+      "type": "object"
+    },
+    "RepairDecision": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization_current": {
+          "type": "boolean"
+        },
+        "authorization_version": {
+          "type": "integer"
+        },
+        "candidate_commit": {
+          "type": "string"
+        },
+        "candidate_id": {
+          "type": "string"
+        },
+        "candidate_version": {
+          "type": "integer"
+        },
+        "inbox": {
+          "type": "boolean"
+        },
+        "max_repairs": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "options": {
+          "items": {
+            "$ref": "#/$defs/RepairOption"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "question": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "recommendation": {
+          "type": "string"
+        },
+        "remaining_repairs": {
+          "type": "integer"
+        },
+        "repairs_used": {
+          "type": "integer"
+        },
+        "review_run_id": {
+          "type": "string"
+        },
+        "review_verdict": {
+          "type": "string"
+        },
+        "source_node_id": {
+          "type": "string"
+        },
+        "source_run_id": {
+          "type": "string"
+        },
+        "stop_confirmed": {
+          "type": "boolean"
+        },
+        "target_node_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "task_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "task_id",
+        "task_version",
+        "authorization_version",
+        "candidate_id",
+        "candidate_version",
+        "candidate_commit",
+        "source_run_id",
+        "source_node_id",
+        "review_run_id",
+        "target_node_id",
+        "reason",
+        "message",
+        "repairs_used",
+        "max_repairs",
+        "remaining_repairs",
+        "stop_confirmed",
+        "authorization_current",
+        "review_verdict",
+        "inbox",
+        "question",
+        "recommendation",
+        "options"
+      ],
+      "type": "object"
+    },
+    "RepairOption": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "available": {
+          "type": "boolean"
+        },
+        "impact": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "label",
+        "impact",
+        "available"
       ],
       "type": "object"
     },
@@ -9050,6 +9607,12 @@
             }
           ]
         },
+        "repair_decisions": {
+          "additionalProperties": {
+            "$ref": "#/$defs/RepairDecision"
+          },
+          "type": "object"
+        },
         "repository_network_issue": {
           "anyOf": [
             {
@@ -10459,6 +11022,16 @@
       "properties": {
         "expected_version": {
           "type": "integer"
+        },
+        "repair_candidate": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RepairCandidateFence"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [

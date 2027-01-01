@@ -11,6 +11,9 @@ import (
 // One retry sequence covers process failures and deterministic input-contract
 // rejections. Each attempt retains its own receipt and cumulative accounting.
 func queuePlanningRetry(tx *store.Tx, s *Service, r domain.PlanningRun, d domain.PlanningDocument) (bool, error) {
+	if r.Purpose == continuousPlanningPurpose {
+		return false, nil
+	}
 	settings, err := automation(tx)
 	if err != nil || r.Attempt >= r.MaxRetries || planningGrant(settings, d) <= 0 {
 		return false, err

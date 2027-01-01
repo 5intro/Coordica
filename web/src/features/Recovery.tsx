@@ -4,31 +4,83 @@ import { ApiClient } from '../api/client';
 import { Feedback, Field, duration } from '../components/ui';
 import { useAction } from '../hooks/useAction';
 
+// During a staged upgrade the generated legacy type may still declare all
+// three limits required. This request only serializes changed fields; an absent
+// field is intentionally different from a numeric zero.
+type BudgetEditRequest = Pick<BudgetRequest, 'expected_version' | 'reason'>
+  & Partial<Pick<BudgetRequest, 'budget_seconds' | 'max_repairs' | 'max_retries'>>
+  & { clear_time_limit?: boolean };
+
+function timeLimitLabel(seconds: number) {
+  return seconds === 0 ? '未设累计时限（0 秒）' : `${duration(seconds)}（${seconds} 秒）`;
+}
+
 export function BudgetEditor({ task, client, refresh, onClose }: { task: Task; client: ApiClient; refresh: () => void; onClose: () => void }) {
   const action = useAction(refresh);
+  // Hold the reviewed task version and limits through polling. The Center
+  // verifies that this original version is still current on submission.
+  const [original] = useState(task);
+  const [hoursInput, setHoursInput] = useState(String(original.budget_seconds / 3600));
+  const [repairsInput, setRepairsInput] = useState(String(original.max_repairs));
+  const [retriesInput, setRetriesInput] = useState(String(original.max_retries));
+  const [reason, setReason] = useState('');
+  const [clearTimeLimit, setClearTimeLimit] = useState(false);
+  const hours = clearTimeLimit ? 0 : Number(hoursInput);
+  const budget = Math.round(hours * 3600);
+  const maxRepairs = Number(repairsInput);
+  const maxRetries = Number(retriesInput);
+  const timeChanged = budget !== original.budget_seconds;
+  const repairsChanged = maxRepairs !== original.max_repairs;
+  const retriesChanged = maxRetries !== original.max_retries;
+  const changed = timeChanged || repairsChanged || retriesChanged;
+  let issue = '';
+  if ((!clearTimeLimit && !hoursInput.trim()) || !Number.isFinite(hours) || hours < 0 || hours > 8760 || (hours > 0 && budget === 0)) {
+    issue = '请输入有效的累计时长；0 表示未设累计时限。';
+  } else if (timeChanged && budget === 0 && !clearTimeLimit) {
+    issue = '解除已有正数时限需要单独勾选确认；仅输入 0 不会解除时限。';
+  } else if (timeChanged && budget > 0 && budget < original.used_seconds + original.reserved_seconds) {
+    issue = '修改后的正数累计时限不得小于已使用与预留时长之和。';
+  } else if (!repairsInput.trim() || !Number.isInteger(maxRepairs) || maxRepairs < 0 || maxRepairs > 100
+      || (repairsChanged && maxRepairs < original.repairs)) {
+    issue = '修改后的修复轮数上限需为 0 至 100 的整数，且不得小于已用次数。';
+  } else if (!retriesInput.trim() || !Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 100
+      || (retriesChanged && maxRetries < original.retries)) {
+    issue = '修改后的重试次数上限需为 0 至 100 的整数，且不得小于已用次数。';
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const request: BudgetRequest = {
-      expected_version: task.version,
-      budget_seconds: Math.round(Number(data.get('hours')) * 3600),
-      max_repairs: Number(data.get('repairs')),
-      max_retries: Number(data.get('retries')),
-      reason: String(data.get('reason')).trim(),
-    };
-    if (await action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/budget`, request), '新的有限预算已批准。')) onClose();
+    if (issue || !changed || !reason.trim()) return;
+    const request: BudgetEditRequest = { expected_version: original.version, reason: reason.trim() };
+    if (timeChanged) {
+      request.budget_seconds = budget;
+      if (clearTimeLimit) request.clear_time_limit = true;
+    }
+    if (repairsChanged) request.max_repairs = maxRepairs;
+    if (retriesChanged) request.max_retries = maxRetries;
+    if (await action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(original.id)}/budget`, request), '预算调整已批准；仅记录变更，不会自动恢复执行。')) onClose();
   }
   return <form className="scope-form form-stack" onSubmit={submit}>
-    <div className="subheading"><h3>调整预算 · 契约 v{task.version}</h3><button type="button" className="text-button" onClick={onClose}>收起</button></div>
-    <p className="muted">已使用 {duration(task.used_seconds)}、修复 {task.repairs} 轮、重试 {task.retries} 次会保留。完成后仍需显式恢复被阻断的任务。</p>
+    <div className="subheading"><h3>调整预算 · 契约 v{original.version}</h3><button type="button" className="text-button" onClick={onClose}>收起</button></div>
+    <p className="muted">已使用 {duration(original.used_seconds)}、修复 {original.repairs} 轮、重试 {original.retries} 次会保留。仅提交已修改的上限，不更改计时开关、原候选或主机；批准后仍需显式恢复被阻断的任务。</p>
     <div className="form-grid">
-      <Field label="任务累计预算（小时）"><input name="hours" type="number" required min={Math.max(task.used_seconds + task.reserved_seconds, 1) / 3600} max="8760" step="any" defaultValue={task.budget_seconds / 3600} /></Field>
-      <Field label="修复轮数上限"><input name="repairs" type="number" required min={task.repairs} max="100" step="1" defaultValue={task.max_repairs} /></Field>
-      <Field label="瞬态重试次数上限"><input name="retries" type="number" required min={task.retries} max="100" step="1" defaultValue={task.max_retries} /></Field>
+      <Field label="任务累计预算（小时）"><input name="hours" type="number" required min="0" max="8760" step="any" value={clearTimeLimit ? '0' : hoursInput} disabled={clearTimeLimit} onChange={(event) => setHoursInput(event.target.value)} /></Field>
+      <Field label="修复轮数上限"><input name="repairs" type="number" required min="0" max="100" step="1" value={repairsInput} onChange={(event) => setRepairsInput(event.target.value)} /></Field>
+      <Field label="瞬态重试次数上限"><input name="retries" type="number" required min="0" max="100" step="1" value={retriesInput} onChange={(event) => setRetriesInput(event.target.value)} /></Field>
     </div>
-    <Field label="预算调整理由"><textarea name="reason" required rows={2} /></Field>
+    <p className="muted">累计预算 0 表示未设累计时限；不修改即保留原值。</p>
+    {original.budget_seconds > 0 && <label className="checkbox"><input type="checkbox" checked={clearTimeLimit} onChange={(event) => setClearTimeLimit(event.target.checked)} /> 明确解除已有累计时限（设为 0）</label>}
+    <section aria-label="预算变更对比">
+      <h4>提交前后对比</h4>
+      {issue ? <p className="muted" aria-live="polite">{issue}</p> : <dl className="facts">
+        <dt>累计时限</dt><dd>{timeLimitLabel(original.budget_seconds)}{timeChanged ? ` → ${timeLimitLabel(budget)}` : ' · 保留'}</dd>
+        <dt>修复上限</dt><dd>{original.max_repairs}{repairsChanged ? ` → ${maxRepairs}` : ' · 保留'}</dd>
+        <dt>重试上限</dt><dd>{original.max_retries}{retriesChanged ? ` → ${maxRetries}` : ' · 保留'}</dd>
+      </dl>}
+    </section>
+    <Field label="预算调整理由"><textarea name="reason" required rows={2} value={reason} onChange={(event) => setReason(event.target.value)} /></Field>
     <Feedback {...action} />
-    <button className="primary align-end" disabled={action.busy}>批准预算调整</button>
+    <button className="primary align-end" disabled={action.busy || Boolean(issue) || !changed || !reason.trim()}>批准预算调整</button>
   </form>;
 }
 

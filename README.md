@@ -509,6 +509,21 @@ Coordica 不会修改仓库规则或跳过额外审批。暂停项目时只核�
 3. 在准备允许派发时恢复项目，再刷新该任务，使用当前任务版本执行“恢复”。Owner CLI/API 的等价操作是 `POST /api/v1/tasks/<task-id>/resume`，请求体为 `{"expected_version": <刷新后任务的 version>}`；CLI 使用 `coordica ctl --method POST --path tasks/<task-id>/resume --body-file /chosen/resume.json --key <本次操作的唯一键> --token-file /chosen/runtime/center/owner.token`；`--path` 是相对路径，不加 `/api/v1/` 前缀，JSON 文件填写上面的当前版本请求体。从原中心的 Owner token 文件认证，不在参数里放 token 内容。重试同一请求使用相同幂等键；版本冲突时先重新读取状态，不盲目重复旧版本。
 4. 重新查看任务、Run 与阻断状态，确认恢复结果。恢复保留累计支出，必要时消耗一次重试；已有发布意图仍按原候选核对，不因预算恢复而重新发布或改变授权。失败时保留阻断并根据错误处理，不通过修改弃用项目额度强行放行。
 
+
+#### 仅调整任务修复次数（P2-15）
+
+已设或未设累计时限的旧项目都可独立批准有限修复次数。任务详情的“调整预算”仅发送实际修改字段；累计时限为 `0` 表示未设累计上限，即使已记录正数用时，也不需要为了调整修复次数而设置时限。原累计用时、修复/重试计数、计时开关、候选和主机约束保持不变。批准前核对差异及理由，且要求执行已停止、结算完成和当前任务版本。
+
+本机 Owner CLI/API 的等价操作是 `POST /api/v1/tasks/<task-id>/budget`。若当前版本为 7，已用修复次数为 1，需要把修复上限增加到 2，则保存以下 JSON 至本机 `repair-budget.json`（请使用真实当前版本和所需的有限上限，不要直接复用示例值）：
+
+```json
+{"expected_version":7,"max_repairs":2,"reason":"批准再修复一次，保留原累计时限和重试上限"}
+```
+
+用 `coordica ctl --method POST --path tasks/<task-id>/budget --body-file repair-budget.json --key <本次操作的唯一键> --token-file <原中心目录>/owner.token` 提交。只填写需要修改的 `budget_seconds`、`max_repairs` 或 `max_retries`；省略表示保留既有值，`null` 不接受。显式提交新的正数累计时限不得低于已使用额度；已有正数时限若要解除，须单独明确确认并提交 `budget_seconds: 0` 与 `clear_time_limit: true`。旧完整预算请求（含合法正数时限）仍可使用，旧零时限也可明确保留。操作审计记录调整前后上限及未改用量。重复相同幂等请求不会追加额度；版本变化请先刷新。
+
+预算批准不会自动解除暂停、派发、启动 Run、消耗修复次数或跳过检查。核对原候选/证据、停止结算及授权后再使用当前版本的“恢复”操作。累计时限已耗尽且计时开启时，即便增加修复次数，仍需处理时间门禁。Windows 验收应使用隔离项目：分别在计时开、关时创建无累计时限且已有用量的暂停任务；只修改修复次数并核对任务版本、计数、原候选、执行代次和审计；重复请求、尝试过期版本、活动执行以及未经确认清除正数上限均应拒绝或幂等回放。升级不修改旧预算记录；若按发布指南安全回退到旧版本，已保存的数值和使用计数不变，但旧版预算编辑界面仍可能不支持零时限或部分请求，应保持原值，不为兼容旧客户端而改变真实额度。
+
 **备份。** 从 Web 或 CLI 创建一致备份，保存到安全位置。备份包含数据库快照、引用材料及必要 Git 对象，不包含凭据；尚未上传的节点私人修改需要另行保存。
 
 恢复到一个不存在的新目录：
@@ -537,7 +552,7 @@ Coordica 不会修改仓库规则或跳过额外审批。暂停项目时只核�
 - 首次探测失败且能证明新进程退出时，恢复原始数据和程序再启动旧版本，保存失败新版数据；无法证明安全停机/回退成功时保留所有证据并停止自动替换。.update.pending 标记表示过程可能未完成，禁止盲目重启。该试点依赖可信单账号本机和专用安装/数据目录，不是任意服务的通用自升级，不保证防止另一旧程序或其他用户并行写入。Windows/macOS 真实升级及公开发布渠道仍待独立验收。
 
 
-**真实使用回归验收：** [2026-12-31 P1 验收](examples/acceptance/P1-2026-12-31.md) · [P1/P2 签名更新试点首次配置](examples/acceptance/UPDATE-CHANNEL.md) · [Windows 团队更新验收与回退](examples/acceptance/WINDOWS-TEAM-UPDATE.md) · [独立网络配置与固定候选交接](examples/acceptance/NETWORK-AND-HANDOFF.md) · [人工决策与真实测试执行记录](examples/acceptance/DECISIONS-AND-TEST-HISTORY.md) · [固定候选审查证据与版本兼容](examples/acceptance/REVIEW-EVIDENCE-AND-COMPATIBILITY.md)。
+**真实使用回归验收：** [2026-12-31 P1 验收](examples/acceptance/P1-2026-12-31.md) · [P1/P2 签名更新试点首次配置](examples/acceptance/UPDATE-CHANNEL.md) · [Windows 团队更新验收与回退](examples/acceptance/WINDOWS-TEAM-UPDATE.md) · [独立网络配置与固定候选交接](examples/acceptance/NETWORK-AND-HANDOFF.md) · [人工决策与真实测试执行记录](examples/acceptance/DECISIONS-AND-TEST-HISTORY.md) · [固定候选审查证据与版本兼容](examples/acceptance/REVIEW-EVIDENCE-AND-COMPATIBILITY.md) · [原机返修、持续规划与预算调整验收](examples/acceptance/CONTINUOUS-PLANNING-AND-REPAIR.md)。
 
 **维护者签名发布（首次需单独启用）**
 

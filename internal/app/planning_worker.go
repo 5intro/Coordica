@@ -95,6 +95,15 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 			if e != nil {
 				return e
 			}
+			if r.Purpose == continuousPlanningPurpose {
+				if _, err := continuousPlanningRunAuthority(tx, s, r, true); err != nil {
+					if !isContinuousDomainError(err) && !errors.Is(err, domain.ErrNotFound) {
+						return err
+					}
+					r.State, r.Detail, r.Version = "stale", err.Error(), r.Version+1
+					return tx.Put("planning_run", r.ID, r)
+				}
+			}
 			if r.Purpose == domain.ConsultationPurpose {
 				if e = w.reserveConsultation(tx, &r, d, &p, settings); e != nil {
 					return e
@@ -231,6 +240,9 @@ func (w *PlanningWorker) Tick(ctx context.Context) error {
 	if w.Executor == nil {
 		return errors.New("planning executor required")
 	}
+	if e := w.queueContinuousPlanning(ctx); e != nil {
+		return e
+	}
 	r, d, messages, e := w.reserve(ctx)
 	if e != nil || r.ID == "" {
 		return e
@@ -246,7 +258,7 @@ func (w *PlanningWorker) Tick(ctx context.Context) error {
 		if e := tx.Get("planning_run", r.ID, &current); e != nil {
 			return e
 		}
-		if current.State != "running" || current.Generation != r.Generation || !failurePlanningCurrent(tx, current) || current.Purpose == domain.ConsultationPurpose && !consultationCurrent(tx, current) {
+		if current.State != "running" || current.Generation != r.Generation || !failurePlanningCurrent(tx, current) || !continuousPlanningCurrent(tx, w.Service, current) || current.Purpose == domain.ConsultationPurpose && !consultationCurrent(tx, current) {
 			return domain.Fail("stale_run", "planning canceled before launch")
 		}
 		current.WorkingDirectory = dir

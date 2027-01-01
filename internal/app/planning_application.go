@@ -34,9 +34,16 @@ func (w *PlanningWorker) apply(ctx context.Context, id string) error {
 			return nil
 		}
 		r.Version++
-		if d.Version != r.DocumentVersion || d.AuthorizationVersion != r.AuthorizationVersion || !requirementPlanCurrent(tx, r) || !failurePlanningCurrent(tx, r) {
+		if d.Version != r.DocumentVersion || d.AuthorizationVersion != r.AuthorizationVersion || !requirementPlanCurrent(tx, r) || !failurePlanningCurrent(tx, r) || !continuousPlanningCurrent(tx, s, r) {
 			r.State = "stale"
 			if e = s.blockPlanningAssessment(tx, r, d, "goal or requirement changed before apply"); e != nil {
+				return e
+			}
+		} else if r.Purpose == continuousPlanningPurpose {
+			if r.PendingResult == nil {
+				return domain.Fail("invalid_result", "持续规划缺少结构化结果")
+			}
+			if e = s.deriveContinuousPlan(tx, &r, &d, *r.PendingResult); e != nil {
 				return e
 			}
 		} else if r.Purpose == domain.FailureRecoveryPurpose {

@@ -956,6 +956,7 @@ export interface DraftTaskApprovalProposal {
   reason: string;
 }
 export interface PlanningRun {
+  continuous_planning?: ContinuousPlanningRunBinding | null;
   draft_approval_explicit?: boolean;
   draft_approval_targets?: (DraftApprovalTarget)[] | null;
   approval_policy_digest?: string;
@@ -1359,6 +1360,122 @@ export interface WorkShare {
   updated_at: string;
   handoffs?: (WorkShareHandoff)[] | null;
 }
+export interface ContinuousPlanningAuthorization {
+  project_id: string;
+  work_share_id: string;
+  version: number;
+  enabled: boolean;
+  node_id: string;
+  work_share_version: number;
+  goal_version: number;
+  goal_authorization_version: number;
+  baseline_version: number;
+  baseline_digest: string;
+  policy_version: number;
+  test_policy_version: number;
+  requirement_ids: (string)[] | null;
+  requirement_revisions: Record<string, number>;
+  allowed_paths: (string)[] | null;
+  predecessor_task_ids: (string)[] | null;
+  predecessor_authorization_versions: Record<string, number>;
+  rules: string;
+  reason: string;
+  owner_id: string;
+  updated_at: string;
+}
+export interface ContinuousPlanningAuthorizationRequest {
+  expected_version: number;
+  enabled: boolean | null;
+  expected_work_share_version?: number;
+  expected_node_id?: string;
+  expected_goal_version?: number;
+  expected_goal_authorization_version?: number;
+  expected_baseline_version?: number;
+  expected_baseline_digest?: string;
+  expected_policy_version?: number;
+  expected_test_policy_version?: number;
+  requirement_ids?: (string)[] | null;
+  expected_requirement_revisions?: Record<string, number>;
+  allowed_paths?: (string)[] | null;
+  predecessor_task_ids?: (string)[] | null;
+  expected_predecessor_authorization_versions?: Record<string, number>;
+  rules?: string;
+  reason: string;
+}
+export interface ContinuousPlanningAuthorizationStatus {
+  authorization_current: boolean;
+  authorization: ContinuousPlanningAuthorization;
+  status: string;
+  reason: string;
+  next_step: string;
+  run_id?: string;
+  remaining_requirement_ids?: (string)[] | null;
+  eligible_requirement_ids: (string)[] | null;
+  eligible_predecessor_task_ids: (string)[] | null;
+}
+export interface ContinuousPlanningStatus {
+  work_share_id: string;
+  authorization_version: number;
+  node_id: string;
+  status: string;
+  reason: string;
+  next_step: string;
+  run_id?: string;
+  remaining_requirement_ids: (string)[] | null;
+}
+export interface ContinuousPlanningRunBinding {
+  work_share_id: string;
+  authorization_version: number;
+  node_id: string;
+  requirement_id: string;
+  predecessor_task_ids: (string)[] | null;
+  predecessor_authorization_versions: Record<string, number>;
+  acceptance_plan_pin?: ContinuousPlanningAcceptancePin | null;
+}
+export interface ContinuousPlanningAcceptancePin {
+  exists: boolean;
+  revision: number;
+  version: number;
+  digest?: string;
+}
+export interface RepairDecision {
+  task_id: string;
+  task_version: number;
+  authorization_version: number;
+  candidate_id: string;
+  candidate_version: number;
+  candidate_commit: string;
+  source_run_id: string;
+  source_node_id: string;
+  review_run_id: string;
+  target_node_id: string;
+  reason: string;
+  message: string;
+  repairs_used: number;
+  max_repairs: number;
+  remaining_repairs: number;
+  stop_confirmed: boolean;
+  authorization_current: boolean;
+  review_verdict: string;
+  inbox: boolean;
+  question: string;
+  recommendation: string;
+  options: (RepairOption)[] | null;
+}
+export interface RepairOption {
+  action: string;
+  label: string;
+  impact: string;
+  available: boolean;
+}
+export interface RepairCandidateFence {
+  candidate_id: string;
+  candidate_version: number;
+  candidate_commit: string;
+  authorization_version: number;
+  review_run_id: string;
+  target_node_id: string;
+}
 export interface WorkShareHandoff {
   from_node_id?: string;
   to_node_id?: string;
@@ -1687,6 +1804,7 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  repair_decisions?: Record<string, RepairDecision>;
   fixed_candidate_handoffs?: (FixedCandidateHandoff)[] | null;
   repository_network_issue?: RepositoryNetworkIssue | null;
   server_time?: string | null;
@@ -1723,6 +1841,7 @@ export interface Snapshot {
   initialization_source_verified?: boolean | null;
 }
 export interface VersionRequest {
+  repair_candidate?: RepairCandidateFence | null;
   expected_version: number;
 }
 export interface ScopeRequest {
@@ -1854,10 +1973,11 @@ export interface StopConfirmation {
 }
 export interface BudgetRequest {
   expected_version: number;
-  budget_seconds: number;
-  max_repairs: number;
-  max_retries: number;
+  budget_seconds?: number;
+  max_repairs?: number;
+  max_retries?: number;
   reason: string;
+  clear_time_limit?: boolean;
 }
 export interface TaskToolRequest {
   expected_version: number;

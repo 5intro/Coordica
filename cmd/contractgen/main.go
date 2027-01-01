@@ -56,6 +56,12 @@ func main() {
 			}
 			fieldType := tsType(f.Type)
 			properties[parts[0]] = schemaType(f.Type)
+			// Budget patches distinguish omission from an explicit zero, and the
+			// transport rejects JSON null. Optional numbers are not nullable.
+			if t == reflect.TypeOf(domain.BudgetRequest{}) && f.Type.Kind() == reflect.Pointer {
+				fieldType = tsType(f.Type.Elem())
+				properties[parts[0]] = schemaType(f.Type.Elem())
+			}
 			if t == reflect.TypeOf(domain.ExecutionIntent{}) {
 				properties[parts[0]] = schemaTypeMode(f.Type, true)
 				if f.Type.Kind() == reflect.Slice {

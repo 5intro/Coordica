@@ -1,6 +1,7 @@
 import type { Snapshot, Run, Candidate, Node, Capability, Task, Decision, ScopeAssessment } from '../api.generated';
 import type { Page } from '../App';
 import { scopeRequests } from './ScopeRequests';
+import { repairDecisionFor, type RepairDecisionProjection } from './repairDecisionModel';
 export const currentWork = (run: Run) => ['starting', 'running', 'cancel_requested'].includes(run.state) || run.state === 'lost' && !run.quiescent;
 export const matches = (query: string, values: unknown[]) => query.toLocaleLowerCase().trim().split(/\s+/).every((word) => values.join(' ').toLocaleLowerCase().includes(word));
 export function protectedCandidate(snapshot: Snapshot, candidate: Candidate) {
@@ -34,7 +35,7 @@ export function agentRows(snapshot: Snapshot): { node: Node; capability: Capabil
 export function sourcePage(kind: string): Page {
   return kind === 'task' ? 'tasks' : kind === 'run' ? 'runs' : kind === 'candidate' ? 'candidates' : 'planning';
 }
-type BlockRecord = { id: string; source: string; reason: string; evidence: string; task: Task | undefined; page: Page; target: string; next: string; decision?: Decision; group?: Decision[]; scopeRequests?: ScopeAssessment[] };
+type BlockRecord = { id: string; source: string; reason: string; evidence: string; task: Task | undefined; page: Page; target: string; next: string; decision?: Decision; group?: Decision[]; scopeRequests?: ScopeAssessment[]; repairDecision?: RepairDecisionProjection };
 export function blockRecords(snapshot: Snapshot): BlockRecord[] {
   const tasks = snapshot.tasks ?? [];
   const taskRows = tasks.filter((task) => task.hold_reason).map((task) => ({ id: `task:${task.id}`, source: '任务阻断', reason: task.hold_reason, evidence: `契约 v${task.version} · 授权 v${task.authorization_version}`, task, page: 'tasks' as Page, target: task.id, next: '查看任务授权、范围与预算' }));
@@ -55,7 +56,8 @@ export function blockRecords(snapshot: Snapshot): BlockRecord[] {
   }).map((row) => {
     const taskId = row.task?.id ?? requestTask(row.source, row.target);
     const requests = taskId ? scopeRequests(snapshot, taskId) : [];
-    return { ...row, scopeRequests: requests, ...(taskId && row.source === 'scope_request' ? { task: tasks.find((task) => task.id === taskId), page: 'tasks' as Page, target: taskId } : {}) };
+    const repairDecision = row.source === 'task' || row.id.startsWith('task:') ? repairDecisionFor(snapshot, row.task) : undefined;
+    return { ...row, scopeRequests: requests, repairDecision, ...(taskId && row.source === 'scope_request' ? { task: tasks.find((task) => task.id === taskId), page: 'tasks' as Page, target: taskId } : {}) };
   });
 }
 
@@ -66,6 +68,7 @@ const operationalDecisionKinds = new Set(['unknown_live','scope_wait_stop','plan
 export const isOperationalDecision = (decision: Decision) => operationalDecisionKinds.has(decision.kind);
 export function decisionRecords(snapshot: Snapshot): BlockRecord[] {
   const filtered = blockRecords(snapshot).filter(row => {
+    if (row.repairDecision) return row.repairDecision.inbox;
     if (row.decision) return !isOperationalDecision(row.decision);
     if (row.page === 'tasks' && ['human_decision','budget','check_configuration','scope'].includes(row.reason)) return true;
     if (row.page === 'tasks' && row.task?.hold_reason === 'scope_requested' && row.scopeRequests?.some(r=>r.state==='awaiting_owner' && r.task_id===row.task?.id)) return true;

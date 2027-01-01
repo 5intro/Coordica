@@ -95,7 +95,7 @@ func (w *PlanningWorker) record(ctx context.Context, original domain.PlanningRun
 			if e = s.decision(tx, "planning_run", r.ID, r.Version, d, "unknown_live", "process tree stop could not be proven", []string{"confirm_stopped"}); e != nil {
 				return e
 			}
-		} else if wasUnknown || !timely || d.Version != r.DocumentVersion || d.AuthorizationVersion != r.AuthorizationVersion || r.State == "cancel_requested" || !requirementPlanCurrent(tx, r) || !failurePlanningCurrent(tx, r) {
+		} else if wasUnknown || !timely || d.Version != r.DocumentVersion || d.AuthorizationVersion != r.AuthorizationVersion || r.State == "cancel_requested" || !requirementPlanCurrent(tx, r) || !failurePlanningCurrent(tx, r) || !continuousPlanningCurrent(tx, s, r) {
 			r.State = "stopped"
 			if r.Purpose != domain.DocumentProposalPurpose && !timely && !wasUnknown && d.Version == r.DocumentVersion {
 				if e = s.decision(tx, "planning_run", r.ID, r.Version, d, "planning_expired", "completion arrived outside its lease/deadline", []string{"dismiss", "evaluate"}); e != nil {

@@ -17,7 +17,8 @@ import { LeaderTaskApprovalEvidence } from './LeaderTaskApprovalEvidence';
 import { LeaderDraftAssessment } from './LeaderDraftAssessment';
 import { usePoolSearch } from '../hooks/usePoolSearch';
 import { routeName, routeParams, useRouteField } from '../hooks/useRouteField';
-import { matches } from './management';
+import { matches, decisionRecords } from './management';
+import { repairDecisionFor, repairReasonLabel, repairResumeAvailable, repairResumeRequest } from './repairDecisionModel';
 import { ScopeRequests } from './ScopeRequests';
 import { WorkHistory } from './WorkHistory';
 import { TaskRunHistory } from './TaskRunHistory';
@@ -134,10 +135,16 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   const approvalScopeId = useId();
   const [scopeDraft, setScopeDraft] = useState<{ version: number; paths: string[] }>();
   const [budgetDraft, setBudgetDraft] = useState<Task>();
+  const [submittedRepair, setSubmittedRepair] = useState('');
   const runs = (snapshot.runs ?? []).filter((run) => run.task_id === task.id);
   const candidate = snapshot.candidates?.find((item) => item.id === task.current_candidate_id && item.task_id === task.id);
   const currentRun = runs.find((run) => run.id === task.current_run_id);
   const sourceRun = runs.find((run) => run.id === candidate?.source_run_id);
+  const repairDecision = repairDecisionFor(snapshot, task);
+  const rejectedRepair = Boolean(repairDecision && candidate?.state === 'rejected');
+  const repairSignature = repairDecision ? JSON.stringify([task.version, repairDecision.candidate_version, task.authorization_version]) : '';
+  const repairMayResume = repairDecision && repairResumeAvailable(snapshot, task, repairDecision, snapshotStale) && submittedRepair !== repairSignature;
+  const repairEntry = repairDecision?.inbox ? decisionRecords(snapshot).find(row => row.task?.id === task.id && row.repairDecision) : undefined;
   const linkedRun = currentRun ?? sourceRun;
   const failure = failedTaskLaunch(task, runs);
   const dshRun = latestDSHResumeRun(task, runs);
@@ -145,7 +152,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   const workbenchResume = Boolean(dshNode && !dshNode.revoked && !dshNode.draining && !dshNode.disabled_new_work &&
     (!dshNode.scheduling_configured || dshNode.tools?.some((tool) => tool.tool === 'dsh' && tool.enabled && tool.implement)) &&
     dshNode.capabilities?.some((cap) => cap.tool === 'dsh' && cap.available && cap.dsh_workbench_resume));
-  const resumeLabel = dshRun ? '恢复执行（新 Run）' : '恢复';
+  const resumeLabel = rejectedRepair ? '恢复原机返修' : dshRun ? '恢复执行（新 Run）' : '恢复';
   const terminal = terminalTask(task.state);
   const blocked = Boolean(task.hold_reason);
   const explainPausedResources = !snapshotStale && !terminal && task.hold_reason === 'paused'
@@ -159,7 +166,13 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     task.goal_version === goal.version && task.goal_authorization_version === goal.authorization_version;
   const usedPilotClaim = Boolean(task.codex_pilot_node_id && task.generation > 0 && !task.current_candidate_id);
   const pilotNode = snapshot.nodes?.find((node) => node.id === task.codex_pilot_node_id);
-  function transition(command: string, message: string) {
+  async function transition(command: string, message: string) {
+    if (command === 'resume' && rejectedRepair && repairDecision) {
+      if (!repairMayResume || !window.confirm('仅恢复当前固定候选在原主机的下一轮返修？此次使用一次已获授权的修复额度，不扩大权限，后续仍须重新验证和审查。')) return;
+      if (await action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/resume`, repairResumeRequest(task, repairDecision)),
+        '已请求原机返修，等待原主机领取。')) setSubmittedRepair(repairSignature);
+      return;
+    }
     void action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/${command}`, { expected_version: task.version }), message);
   }
   return <article className="panel task-detail"><div className="record-meta"><Status value={taskDisplayState(task, runs)} /></div>{!pendingApproval && task.codex_pilot_node_id && <p>Codex 内测执行主机 {pilotNode?.name ?? task.codex_pilot_node_id}</p>}<details><summary>技术详情</summary><p>任务：<code>{task.id}</code> · v{task.version}</p><p>候选：<code>{task.current_candidate_id || '无'}</code></p><p>运行：<code>{task.current_run_id || '无'}</code></p><p>阻断原因原始值：<code>{task.hold_reason || '无'}</code></p></details><h2>{task.title}</h2><a className="pool-detail-link" href={`#tasks?id=${encodeURIComponent(task.id)}`}>任务永久链接</a><details><summary>技术详情：授权版本</summary><div className="contract-meta"><span>契约 v{task.version}</span><span>授权 v{task.authorization_version}</span><span>分配代次 {task.generation}</span></div></details>
@@ -173,7 +186,8 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
       {candidate && <a href={`#candidates?id=${encodeURIComponent(candidate.id)}`}>查看当前候选</a>}
     </nav>}
     {task.hold_reason && <p className="hold">
-      阻断原因：{reasonLabel(task.hold_reason)}
+      阻断原因：{repairDecision ? repairReasonLabel(repairDecision.reason) : reasonLabel(task.hold_reason)}
+      {repairDecision && <>。{repairDecision.message} {repairEntry && <a href={`#blocks?id=${encodeURIComponent(repairEntry.id)}`}>查看原机返修决策 →</a>}</>}
       {task.hold_reason === 'execution_preflight_failed' && <>。请在 Agent 管理核对主责节点实际预检；修复并重新上报后由 Owner 点击「恢复」，中心重新校验，不换机或降低隔离。</>}
       {failure && <>。{executionFailureHint(failure)} <a href={`#runs?id=${encodeURIComponent(failure.id)}`}>查看原执行</a></>}
       {approvedAfterGoalChange && `。任务已批准，请点击「${resumeLabel}」后再等待领取。`}
@@ -192,7 +206,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
         aria-describedby={explainApprovalScope ? approvalScopeId : undefined}
         onClick={() => transition('approve', '任务契约已批准。')}>批准执行</button>}
       {!terminal && (blocked
-        ? <button className="secondary" disabled={action.busy || usedPilotClaim}
+        ? <button className="secondary" disabled={action.busy || usedPilotClaim || (rejectedRepair && !repairMayResume)}
           onClick={() => transition('resume', '已请求恢复任务。')}>{resumeLabel}</button>
         : <button className="secondary" disabled={action.busy}
           onClick={() => transition('pause', '已请求暂停任务。')}>暂停</button>)}

@@ -276,8 +276,9 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
-	FixedCandidateHandoffs []FixedCandidateHandoff `json:"fixed_candidate_handoffs,omitempty"`
-	RepositoryNetworkIssue *RepositoryNetworkIssue `json:"repository_network_issue,omitempty"`
+	RepairDecisions        map[string]RepairDecision `json:"repair_decisions,omitempty"`
+	FixedCandidateHandoffs []FixedCandidateHandoff   `json:"fixed_candidate_handoffs,omitempty"`
+	RepositoryNetworkIssue *RepositoryNetworkIssue   `json:"repository_network_issue,omitempty"`
 	// Center receipt clock at the end of this dashboard snapshot (not the browser clock).
 	ServerTime                      *time.Time       `json:"server_time,omitempty"`
 	NodeTestsSupported              bool             `json:"node_tests_supported,omitempty"`
@@ -373,7 +374,8 @@ type Artifact struct {
 }
 
 type VersionRequest struct {
-	ExpectedVersion int64 `json:"expected_version"`
+	RepairCandidate *RepairCandidateFence `json:"repair_candidate,omitempty"`
+	ExpectedVersion int64                 `json:"expected_version"`
 }
 type ScopeRequest struct {
 	ExpectedVersion int64    `json:"expected_version"`
@@ -567,12 +569,16 @@ type StopConfirmation struct {
 	ExpectedVersion int64  `json:"expected_version"`
 	Evidence        string `json:"evidence"`
 }
+
+// BudgetRequest is a partial Owner amendment. Missing fields preserve their
+// existing values; an explicit zero is different from a missing field.
 type BudgetRequest struct {
 	ExpectedVersion int64  `json:"expected_version"`
-	BudgetSeconds   int64  `json:"budget_seconds"`
-	MaxRepairs      int    `json:"max_repairs"`
-	MaxRetries      int    `json:"max_retries"`
+	BudgetSeconds   *int64 `json:"budget_seconds,omitempty"`
+	MaxRepairs      *int   `json:"max_repairs,omitempty"`
+	MaxRetries      *int   `json:"max_retries,omitempty"`
 	Reason          string `json:"reason"`
+	ClearTimeLimit  bool   `json:"clear_time_limit,omitempty"`
 }
 
 // ValidateToolID validates the protocol identifier, not a product whitelist.

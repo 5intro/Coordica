@@ -3,6 +3,7 @@ import type { Node, Snapshot, Task } from '../api.generated';
 import type { ApiClient } from '../api/client';
 import { Empty, Feedback, Field, platformLabel, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
+import { ContinuousPlanning } from './ContinuousPlanning';
 
 export type WorkShare = {
   id: string; version: number; title: string; node_id?: string; proposed_node_id?: string;
@@ -73,6 +74,7 @@ export function WorkShares({ snapshot, client, refresh, snapshotStale }: Props) 
         <Feedback {...action} />
       </form>
     </div>
+    <ContinuousPlanning snapshot={snapshot} client={client} refresh={refresh} snapshotStale={snapshotStale} />
     {shares.map((share) => <ShareBinding key={`${share.id}:${share.version}`} share={share} snapshot={snapshot} client={client} refresh={refresh} snapshotStale={snapshotStale} />)}
   </section>;
 }

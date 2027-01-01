@@ -222,6 +222,9 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 		if err = phaseBSnapshot(tx, &v); err != nil {
 			return err
 		}
+		if err = projectRepairDecisions(tx, &v, s.Now()); err != nil {
+			return err
+		}
 		if v.Project != nil {
 			baseline, goal, protected, scopeErr := taskScopeInputs(tx)
 			if scopeErr != nil {
@@ -405,6 +408,17 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 		if err := version(t.Version, req.ExpectedVersion); err != nil {
 			return nil, err
 		}
+		var repair *domain.RepairDecision
+		if req.RepairCandidate != nil {
+			if action != "resume" {
+				return nil, domain.Fail("invalid_input", "固定返修候选证明仅适用于显式恢复")
+			}
+			var err error
+			repair, err = validateRepairResumeFence(tx, t, req.RepairCandidate, s.Now())
+			if err != nil {
+				return nil, err
+			}
+		}
 		switch action {
 		case "retry-checks":
 			if err := s.retryCandidateChecks(tx, a, &t); err != nil {
@@ -498,11 +512,25 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 					}
 				}
 				if c.State == "rejected" {
-					if evidenceOnlyReview(c.Review) {
-						return nil, domain.Fail("conflict", "纯审查证据缺失：请补取原候选证据并复审，不重新派发代码修复")
+					if reviewNeedsEvidenceOnly(c.Review) {
+						return nil, domain.Fail("conflict", "审查证据缺失或没有具体修改项：请核对原候选证据并复审，不重新派发代码修复")
 					}
 					if t.Repairs >= t.MaxRepairs {
 						return nil, domain.Fail("budget", "需要先批准增加修复次数")
+					}
+					if repair == nil && c.Review != nil && taskDirected(t) {
+						p, err := getProject(tx)
+						if err != nil {
+							return nil, err
+						}
+						if err = requireDirectedReviewRepairSource(tx, t, p, c); err != nil {
+							return nil, err
+						}
+						bound, err := developmentNode(tx, t)
+						if err != nil {
+							return nil, err
+						}
+						repair = &domain.RepairDecision{CandidateID: c.ID, CandidateCommit: c.Commit, TargetNodeID: bound, RepairsUsed: t.Repairs}
 					}
 					queueRepair(&t, &c, true)
 				} else if c.State == "reconciling" {
@@ -537,6 +565,14 @@ func (s *Service) TaskAction(ctx context.Context, a Actor, key, id, action strin
 			}
 		default:
 			return nil, domain.Fail("invalid_input", "未知任务操作")
+		}
+		if repair != nil {
+			if t.Repairs != repair.RepairsUsed+1 || t.CurrentCandidateID != "" || t.State != "ready" || t.HoldReason != "" {
+				return nil, domain.Fail("conflict", "固定候选返修没有按原有额度恢复")
+			}
+			if err := s.retireRepairDecisions(tx, a, t, repair); err != nil {
+				return nil, err
+			}
 		}
 		t.Version++
 		if err := tx.Put("task", id, t); err != nil {

@@ -5,6 +5,7 @@ import { useAction } from '../../hooks/useAction';
 import { InitializationInterview } from '../initialization/InitializationInterview';
 import { PlanningQuestions } from './PlanningQuestions';
 import { blockRecords, decisionRecords, isOperationalDecision } from '../management';
+import { repairReasonLabel } from '../repairDecisionModel';
 
 export function LeaderQuestions({ snapshot, client, refresh }: { snapshot: Snapshot; client: ApiClient; refresh: () => void }) {
   const action = useAction(refresh);
@@ -23,9 +24,9 @@ export function LeaderQuestions({ snapshot, client, refresh }: { snapshot: Snaps
         <header className="leader-section-header"><h2 id="leader-decisions-title">需要人决定</h2><span>{blocks.length}</span></header>
         {blocks.length ? blocks.slice(0, 20).map((block) => (
           <article className="leader-question-card" key={block.id}>
-            <strong>{block.decision?.brief?.question || (reasonLabel(block.reason) === block.reason ? '需要确认' : reasonLabel(block.reason))}</strong>
+            <strong>{block.repairDecision?.question || (block.repairDecision ? repairReasonLabel(block.repairDecision.reason) : block.decision?.brief?.question || (reasonLabel(block.reason) === block.reason ? '需要确认' : reasonLabel(block.reason)))}</strong>
             <p>{block.task?.title || ({ planning: '目标规划', initialization: '项目准备', scope_request: '范围申请' }[block.source] ?? '开发事项')}</p>
-            {block.evidence && <p className="preserve-lines">{block.evidence}</p>}
+            {(block.repairDecision?.message || block.evidence) && <p className="preserve-lines">{block.repairDecision?.message || block.evidence}</p>}
             <a className="text-button" href={`#blocks?id=${encodeURIComponent(block.id)}`}>查看并处理</a>
           </article>
         )) : <p className="muted">暂无待处理的决策。</p>}

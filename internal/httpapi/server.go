@@ -214,6 +214,10 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			result, err = (app.LeaderConfigurations{Service: s.Service}).Read(ctx, a)
 		case path == "planning/budget":
 			result, err = app.ReadGoalBudget(ctx, s.Service, a)
+		case path == "continuous-planning":
+			result, err = s.Service.ContinuousPlanningAuthorizations(ctx, a)
+		case len(parts) == 3 && parts[0] == "continuous-planning" && parts[1] != "" && parts[2] == "history":
+			result, err = s.Service.ContinuousPlanningAuthorizationHistory(ctx, a, parts[1])
 		case path == "tests/executions":
 			result, err = s.Service.TestExecutions(ctx, a)
 		case path == "tests/readiness":
@@ -528,6 +532,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.CreateRequirement(ctx, a, key, in)
 		}
+	case len(parts) == 2 && parts[0] == "continuous-planning" && parts[1] != "":
+		var in domain.ContinuousPlanningAuthorizationRequest
+		if err = decodeContinuousPlanning(r, &in); err == nil {
+			result, err = s.Service.SetContinuousPlanningAuthorization(ctx, a, key, parts[1], in)
+		}
 	case path == "work-shares":
 		var in domain.WorkShareCreateRequest
 		if err = decode(r, &in); err == nil {
@@ -719,7 +728,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "budget":
 		var in domain.BudgetRequest
-		if err = decode(r, &in); err == nil {
+		if err = decodeTaskBudget(r, &in); err == nil {
 			result, err = s.Service.TaskBudget(ctx, a, key, parts[1], in)
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "scope":
