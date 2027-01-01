@@ -357,12 +357,13 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 							}
 						}
 					}
+					var prepare func() (func() error, error)
 					if needsWitness {
-						if e := s.WriteUpdateWitness(ctx, selfupdate.CurrentBuild().Commit, targetCommit, identityPaths...); e != nil {
-							return e
+						prepare = func() (func() error, error) {
+							return s.PrepareUpdateWitnessForHandoff(ctx, selfupdate.CurrentBuild().Commit, targetCommit, identityPaths...)
 						}
 					}
-					return child.RequestInstall(id, signed, stagedPath)
+					return commitCenterUpdateHandoff(child.EnsureInstallAbsent, prepare, func() error { return child.RequestInstall(id, signed, stagedPath) })
 				})
 			}
 			if embeddedInitUncertain {

@@ -100,6 +100,7 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 					if !isContinuousDomainError(err) && !errors.Is(err, domain.ErrNotFound) {
 						return err
 					}
+					settleQueuedWithoutLaunch(&r)
 					r.State, r.Detail, r.Version = "stale", err.Error(), r.Version+1
 					return tx.Put("planning_run", r.ID, r)
 				}
@@ -115,6 +116,7 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 			}
 			if r.Purpose == domain.DocumentProposalPurpose || r.DocumentBinding != nil {
 				if err := documentAuthority(tx, r); err != nil {
+					settleQueuedWithoutLaunch(&r)
 					r.State, r.Detail, r.Version = "stale", errDocumentChanged.Error(), r.Version+1
 					return tx.Put("planning_run", r.ID, r)
 				}
@@ -125,6 +127,7 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 				(r.ScopeRequestID != "" || r.RequirementChangeID != "" || r.FailureAssessmentID != "") &&
 					(!settings.Enabled || settings.Version != r.AutomationVersion) ||
 				!requirementPlanCurrent(tx, r) || !failurePlanningCurrent(tx, r) {
+				settleQueuedWithoutLaunch(&r)
 				r.State = "stale"
 				r.Version++
 				if e = s.blockPlanningAssessment(tx, r, d, "goal, requirement or automation policy changed before assessment"); e != nil {
@@ -144,11 +147,13 @@ func (w *PlanningWorker) reserve(ctx context.Context) (domain.PlanningRun, domai
 				return err
 			}
 			if !validDraftTargets {
+				settleQueuedWithoutLaunch(&r)
 				r.State, r.Detail, r.Version = "stale", "选中的草稿或自动审批策略已更新；未启动 Leader", r.Version+1
 				return tx.Put("planning_run", r.ID, r)
 			}
 			grant := planningGrant(settings, d)
 			if grant <= 0 {
+				settleQueuedWithoutLaunch(&r)
 				r.State = "blocked"
 				r.Detail = "planning or goal budget exhausted"
 				r.Version++
@@ -349,6 +354,13 @@ func (w *PlanningWorker) reconcile(ctx context.Context, restart bool) error {
 		return e
 	}
 	for _, r := range runs {
+		// Recover only the exact historical continuous pre-reservation shape.
+		// All other stale/uncertain histories remain fenced.
+		if restart && legacyUnsettledContinuousRejection(r) {
+			if e := w.recoverUnstartedContinuousRejection(ctx, r); e != nil {
+				return e
+			}
+		}
 		if r.TreeStopped && r.WorkingDirectory != "" {
 			if e := w.Service.cleanupPlanningDirectory(ctx, r.ID); e != nil {
 				return e

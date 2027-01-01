@@ -58,6 +58,7 @@ type Manager struct {
 	readiness          func(context.Context, string, bool) domain.UpdateReadiness
 	compatibilityBlock *domain.UpdateIssue
 	compatibilityOffer string
+	handoffUnresolved  bool
 }
 
 func NewManager(ctx context.Context, apiVersion, dir string) *Manager {
@@ -123,6 +124,9 @@ func (m *Manager) copyStatus() Status {
 	return s
 }
 func (m *Manager) checkLocked(force bool) {
+	if m.handoffUnresolved {
+		return
+	}
 	if len(m.key) != ed25519.PublicKeySize || m.status.State == "checking" || m.status.State == "staging" || (m.status.State == "staged" && !force) || m.status.State == "activating" {
 		return
 	}
@@ -305,6 +309,9 @@ func (m *Manager) checkReadinessLocked(phase string, verify bool) *domain.Update
 	return &r
 }
 func (m *Manager) observeReadinessLocked() {
+	if m.handoffUnresolved {
+		return
+	}
 	var phase string
 	switch m.status.State {
 	case "available":
@@ -366,6 +373,13 @@ func (m *Manager) beginActivateLocked() error {
 		m.status.RestartConfirmed = false
 		m.status.Message = "未安装：安全激活交接未通过；已保留核验暂存制品和当前程序。"
 		var blocked *domain.UpdateBlocked
+		if errors.Is(err, ErrHandoffUnresolved) {
+			m.handoffUnresolved = true
+			m.status.FailureCode = "activation_handoff_unresolved"
+			m.status.Message = "安全交接结果未知；保持执行入口关闭，保留原见证和制品。"
+			m.status.Readiness = &domain.UpdateReadiness{Phase: "activation", CheckedAt: m.now(), Ready: false, Blockers: []domain.UpdateIssue{{Code: "activation_handoff_unresolved", Kind: "supervisor", Message: "无法确认原监督器收据或保全见证。", Impact: "禁止重复激活、执行和变更，保留全部成果。", Action: "核对原监督器及维护回执，正常停止后恢复；不要删除见证。"}}, Notices: []domain.UpdateIssue{}}
+			return
+		}
 		if errors.As(err, &blocked) {
 			r := blocked.Readiness
 			for _, issue := range r.Blockers {
@@ -379,6 +393,7 @@ func (m *Manager) beginActivateLocked() error {
 			m.status.FailureCode = "readiness_blocked"
 			m.status.Message = "未安装：激活前安全预检未通过，详见阻断项。"
 		} else if m.readiness != nil {
+			m.status.FailureCode = "activation_handoff_unconfirmed"
 			m.status.Readiness = &domain.UpdateReadiness{Phase: "activation", CheckedAt: m.now(), Ready: false, Blockers: []domain.UpdateIssue{{Code: "activation_handoff_unconfirmed", Kind: "supervisor", Message: "安全激活交接未确认。", Impact: "保留当前程序、暂存制品和项目成果。", Action: "核对监督器及原执行回执，再手动重试。"}}, Notices: []domain.UpdateIssue{}}
 		}
 		if errors.Is(err, ErrRelayPreflight) {
@@ -394,7 +409,7 @@ func (m *Manager) beginActivateLocked() error {
 func (m *Manager) RetryActivation(id string) (Status, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.activate == nil || m.status.Offer == nil || m.status.Offer.ID != id || m.status.State != "staged" {
+	if m.handoffUnresolved || m.activate == nil || m.status.Offer == nil || m.status.Offer.ID != id || m.status.State != "staged" {
 		return m.copyStatus(), errors.New("no verified staged activation")
 	}
 	if err := m.beginActivateLocked(); err != nil {

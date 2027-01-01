@@ -92,10 +92,11 @@ func (g *AdmissionGate) Freeze(ctx context.Context, check func() error) error {
 	if err := limit.Err(); err != nil {
 		return err
 	}
-	if err := check(); err != nil {
+	err := check()
+	if err != nil && !errors.Is(err, ErrHandoffUnresolved) {
 		return err
 	}
 	g.frozen = true
 	close(g.stopStreams)
-	return nil
+	return err
 }

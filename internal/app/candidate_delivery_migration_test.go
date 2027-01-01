@@ -372,3 +372,181 @@ func TestCandidateDeliveryMigrationDirectUnknownWriteBarrier(t *testing.T) {
 		t.Fatal("original PR observation did not recover", h, c)
 	}
 }
+
+func TestOrdinaryRepairedCandidateDeliveryMigrationAndUpdateReadiness(t *testing.T) {
+	ctx := context.Background()
+	f, h := nodeDeliveryFixtureWithMode(t, nil, nil, "node_center_merge")
+	// Same synthetic hosted fixture as other migration tests. No real push.
+	if err := f.s.DB.Update(ctx, func(tx *store.Tx) error {
+		p, err := getProject(tx)
+		if err != nil {
+			return err
+		}
+		p.Publication = &domain.PublicationPolicy{Mode: "git"}
+		return tx.Put("project", p.ID, p)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	old := f.candidate(t)
+	review := f.claim(t, "review")
+	if _, err := f.s.Complete(ctx, f.node, "ordinary-rejected-review", review.Run.ID, domain.CompleteRequest{
+		Generation: review.Run.Generation, Status: "succeeded", Quiescent: true,
+		Review: testReview(review, domain.Review{Candidate: old.Commit, Verdict: "changes_requested", Summary: "Repair actual fixture behavior", Findings: []string{"Fix source behavior"}}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	repair := f.claim(t, "implement")
+	if repair.Run.CandidateID != old.ID || repair.Run.Base != old.Commit {
+		t.Fatal(repair.Run)
+	}
+	head, ar := deliveryFixtureArtifact(t, f, repair, "feature.txt")
+	raw, err := f.s.Complete(ctx, f.node, "ordinary-repair-result", repair.Run.ID, domain.CompleteRequest{
+		Generation: repair.Run.Generation, Status: "succeeded", Quiescent: true, Head: string(head), ArtifactID: ar.ID,
+	})
+	source := itDecode[domain.Run](t, raw, err)
+	for range 2 {
+		if err = f.w.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	current := func() domain.Candidate {
+		t.Helper()
+		var c domain.Candidate
+		if e := f.s.DB.View(ctx, func(tx *store.Tx) error {
+			var task domain.Task
+			if e := tx.Get("task", old.TaskID, &task); e != nil {
+				return e
+			}
+			return tx.Get("candidate", task.CurrentCandidateID, &c)
+		}); e != nil {
+			t.Fatal(e)
+		}
+		return c
+	}
+	c := current()
+	freshReview := f.claim(t, "review")
+	if _, err = f.s.Complete(ctx, f.node, "ordinary-approved-review", freshReview.Run.ID, domain.CompleteRequest{Generation: freshReview.Run.Generation, Status: "succeeded", Quiescent: true, Review: testReview(freshReview, domain.Review{Candidate: c.Commit, Verdict: "approve", Summary: "Verified repaired behavior", Findings: []string{}})}); err != nil {
+		t.Fatal(err)
+	}
+	c = current()
+	if len(f.snapshot(t).Candidates) != 2 {
+		t.Fatal("lost prior candidate")
+	}
+	if c.Base != old.Main || c.Base == source.Base || c.State != "ready_to_land" || c.SourceRunID != source.ID {
+		t.Fatal(c, source)
+	}
+	if err = f.s.DB.View(ctx, func(tx *store.Tx) error {
+		if !candidateSourceBaseMatches(tx, source, c) {
+			t.Fatal("genuine ordinary repair rejected")
+		}
+		bad := source
+		bad.CandidateID = "unknown"
+		if candidateSourceBaseMatches(tx, bad, c) {
+			t.Fatal("arbitrary repair ancestry accepted")
+		}
+		bad = source
+		bad.AuthorizationVersion++
+		if candidateSourceBaseMatches(tx, bad, c) {
+			t.Fatal("wrong authority accepted")
+		}
+		bad = source
+		bad.NodeID = "arbitrary-node"
+		if candidateSourceBaseMatches(tx, bad, c) {
+			t.Fatal("wrong source node accepted")
+		}
+		bad = source
+		bad.Generation = review.Run.Generation
+		if candidateSourceBaseMatches(tx, bad, c) {
+			t.Fatal("noncausal repair accepted")
+		}
+		badC := c
+		badC.Base = old.Head
+		if candidateSourceBaseMatches(tx, source, badC) {
+			t.Fatal("wrong cumulative base accepted")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// P117 exact paused maintenance verifies the repaired candidate and
+	// independently checks source artifact, check witness and review receipt.
+	project, err := f.s.Project(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.s.ProjectAction(ctx, f.owner, "pause-repaired-update", "pause", domain.VersionRequest{ExpectedVersion: project.Version}); err != nil {
+		t.Fatal(err)
+	}
+	if ready := f.s.UpdateReadiness(ctx, "activation", true, true); !ready.Ready {
+		t.Fatalf("stationary repaired candidate rejected: %+v", ready)
+	}
+	// Exact prior repair evidence is also fenced; a new version of the
+	// historical candidate cannot reuse the preceding material verification.
+	changed := false
+	changedReady := f.s.updateReadinessWithVerifier(ctx, "activation", true, true, func(checkCtx context.Context, m updateMaterialCheck, verify bool) bool {
+		if !changed {
+			changed = true
+			if e := f.s.DB.Update(checkCtx, func(tx *store.Tx) error {
+				var prior domain.Candidate
+				if err := tx.Get("candidate", old.ID, &prior); err != nil {
+					return err
+				}
+				prior.Version++
+				return tx.Put("candidate", prior.ID, prior)
+			}); e != nil {
+				t.Fatal(e)
+			}
+		}
+		return f.s.verifyUpdateMaterial(checkCtx, m, verify)
+	})
+	if !changed || changedReady.Ready || len(changedReady.Blockers) == 0 || changedReady.Blockers[0].Code != "readiness_changed" {
+		t.Fatal("old repair provenance reused after version changed", changedReady)
+	}
+	if ready := f.s.UpdateReadiness(ctx, "activation", true, true); !ready.Ready {
+		t.Fatal("fresh same authority repair verification failed", ready)
+	}
+
+	project, err = f.s.Project(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.s.ProjectAction(ctx, f.owner, "resume-repaired-update", "resume", domain.VersionRequest{ExpectedVersion: project.Version}); err != nil {
+		t.Fatal(err)
+	}
+	if err = f.s.ReportNodePresence(ctx, f.node, domain.ClaimRequest{NodeDeliveryRepository: "owner/repo", NodeCenterMergeVersion: domain.NodeCenterMergeVersion, Capabilities: recoveryCapabilities("codex")}); err != nil {
+		t.Fatal(err)
+	}
+	policy := domain.PublicationPolicy{Mode: "github", DeliveryMode: "node_center_merge", RequiredChecks: []string{"ci"}}
+	preview, e := f.w.PreviewCandidateDeliveryMigration(ctx, f.owner, c.ID, domain.CandidateDeliveryMigrationPreviewRequest{Policy: policy})
+	if e != nil || !preview.CanMigrate {
+		t.Fatal(preview, e)
+	}
+	raw, err = f.w.MigrateCandidateDelivery(ctx, f.owner, "migrate-repaired", c.ID, domain.CandidateDeliveryMigrationRequest{ExpectedDigest: preview.Digest, Policy: policy, Reason: "Owner confirms repaired original node PR", Action: "migrate"})
+	m := itDecode[domain.CandidateDeliveryMigrationReceipt](t, raw, err)
+	if m.Commit != c.Commit || m.NodeID != source.NodeID {
+		t.Fatal(m)
+	}
+	if err = f.s.DB.View(ctx, func(tx *store.Tx) error {
+		p, e := getProject(tx)
+		if e != nil {
+			return e
+		}
+		var current domain.Candidate
+		if e = tx.Get("candidate", c.ID, &current); e != nil {
+			return e
+		}
+		effective, e := effectiveCandidatePublication(tx, p, current)
+		if e != nil {
+			return e
+		}
+		if !domain.NodeCenterFinalMerge(effective) {
+			t.Fatal("valid repaired migration incorrectly fell back", effective.Publication)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if h.merges != 0 || h.creates != 0 {
+		t.Fatal("migration performed remote write itself", h)
+	}
+}

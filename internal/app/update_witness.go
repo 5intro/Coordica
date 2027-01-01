@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -91,6 +92,113 @@ func (s *Service) WriteUpdateWitness(ctx context.Context, source, target string,
 		return e
 	}
 	return localfile.WritePrivate(filepath.Join(s.Dir, preservationWitnessFile), raw)
+}
+
+// ErrUpdateWitnessUnresolved means witness ownership cannot be safely
+// withdrawn while the original admission gate is closed.
+var ErrUpdateWitnessUnresolved = errors.New("update preservation witness unresolved")
+
+// PrepareUpdateWitnessForHandoff writes only a new witness, and returns an
+// exact withdrawal closure which may run only on positive absence of the
+// supervisor install receipt while the original admission gate is frozen.
+func (s *Service) PrepareUpdateWitnessForHandoff(ctx context.Context, source, target string, identityPaths ...string) (func() error, error) {
+	return s.prepareUpdateWitnessForHandoff(ctx, source, target, localfile.WritePrivate, identityPaths...)
+}
+func (s *Service) prepareUpdateWitnessForHandoff(ctx context.Context, source, target string, write func(string, []byte) error, identityPaths ...string) (func() error, error) {
+	dirInfo, err := os.Lstat(s.Dir)
+	stableDir := func() bool {
+		now, e := os.Lstat(s.Dir)
+		return e == nil && dirInfo != nil && now.IsDir() && os.SameFile(dirInfo, now)
+	}
+	if err != nil || !stableDir() {
+		return nil, ErrUpdateWitnessUnresolved
+	}
+	if _, exists, e := s.readUpdateWitness(); exists || e != nil || !stableDir() {
+		return nil, ErrUpdateWitnessUnresolved
+	}
+	d, e := s.preservedStateDigest(ctx)
+	if e != nil {
+		return nil, e
+	}
+	i, e := s.preservedIdentityDigest(identityPaths)
+	if e != nil {
+		return nil, e
+	}
+	if len(source) != 40 || len(target) != 40 {
+		return nil, errors.New("candidate preservation build identity missing")
+	}
+	w := updatePreservationWitness{Schema: store.DataSchemaVersion, SourceCommit: source, TargetCommit: target, Digest: d, IdentityDigest: i}
+	raw, e := json.Marshal(w)
+	if e != nil {
+		return nil, e
+	}
+	path := filepath.Join(s.Dir, preservationWitnessFile)
+	var writtenIdentity os.FileInfo
+	exact := func() bool {
+		if !stableDir() {
+			return false
+		}
+		before, e := os.Lstat(path)
+		if e != nil || !before.Mode().IsRegular() || before.Size() != int64(len(raw)) || !os.SameFile(before, before) || writtenIdentity != nil && !os.SameFile(writtenIdentity, before) {
+			return false
+		}
+		b, e := os.ReadFile(path)
+		if e != nil || !bytes.Equal(b, raw) {
+			return false
+		}
+		after, e := os.Lstat(path)
+		return e == nil && os.SameFile(before, after) && before.ModTime().Equal(after.ModTime()) && stableDir()
+	}
+	withdraw := func() error {
+		actual, exists, e := s.readUpdateWitness()
+		if e != nil || !exists || actual != w || !exact() {
+			return ErrUpdateWitnessUnresolved
+		}
+		// Do not erase a witness if the state or external identity changed even
+		// before this attempted handoff. No automatic receipt is fabricated.
+		now, e := s.preservedStateDigest(ctx)
+		if e != nil || now != w.Digest {
+			return ErrUpdateWitnessUnresolved
+		}
+		ident, e := s.preservedIdentityDigest(identityPaths)
+		if e != nil || ident != w.IdentityDigest {
+			return ErrUpdateWitnessUnresolved
+		}
+		if !exact() {
+			return ErrUpdateWitnessUnresolved
+		}
+		if e = os.Remove(path); e != nil {
+			return ErrUpdateWitnessUnresolved
+		}
+		if _, exists, e = s.readUpdateWitness(); exists || e != nil || !stableDir() {
+			return ErrUpdateWitnessUnresolved
+		}
+		return nil
+	}
+	e = write(path, raw)
+	actual, exists, readErr := s.readUpdateWitness()
+	if exists {
+		writtenIdentity, err = os.Lstat(path)
+		if err != nil || !writtenIdentity.Mode().IsRegular() || !os.SameFile(writtenIdentity, writtenIdentity) {
+			return nil, ErrUpdateWitnessUnresolved
+		}
+	}
+	if readErr != nil || !stableDir() || exists && (actual != w || !exact()) {
+		return nil, ErrUpdateWitnessUnresolved
+	}
+	if e != nil {
+		if !exists {
+			return nil, e
+		}
+		if err := withdraw(); err != nil {
+			return nil, err
+		}
+		return nil, e
+	}
+	if !exists {
+		return nil, ErrUpdateWitnessUnresolved
+	}
+	return withdraw, nil
 }
 
 // VerifyUpdateWitness runs before and after startup recovery, before any

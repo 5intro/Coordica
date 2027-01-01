@@ -216,3 +216,65 @@ it('ignores a stale poll arriving after a manual blocked readiness recheck', asy
    expect((screen.getByRole('button',{name:'更新并重启'}) as HTMLButtonElement).disabled).toBe(true);
  } finally {vi.useRealTimers()}
 });
+
+it('does not treat a staged old-build response immediately after confirmed handoff as proof of rollback', async () => {
+ const client = new ApiClient('');
+ const available = {build,state:'available',offer,can_activate:true,readiness:ready,message:'有新版'};
+ const read=vi.spyOn(client,'read').mockResolvedValue(available);
+ const write=vi.spyOn(client,'write').mockResolvedValue({build,state:'activating',offer,can_activate:true,restart_confirmed:true,message:'已确认交接'});
+ render(<UpdateControl client={client}/>);
+ fireEvent.click(await screen.findByText('发现更新'));
+ // The observer need not see a network gap. Only the confirmed target
+ // build or actual supervisory recovery evidence could settle the outcome.
+ read.mockResolvedValue({...available,state:'staged',staged_offer:offer,readiness:{...ready,phase:'activation'},message:'暂存仍在'});
+ fireEvent.click(screen.getByRole('button',{name:'更新并重启'}));
+ await screen.findByText(/上一轮重启结果尚待确认/);
+ expect(await screen.findByText(/暂存制品仍在；上一轮安装结果未核实/)).toBeTruthy();
+ expect(screen.queryByText('安装与重启尚未执行。')).toBeNull();
+ const install=screen.getByRole('button',{name:'安装并重启'}) as HTMLButtonElement;
+ expect(install.disabled).toBe(true);
+ fireEvent.click(install); expect(write).toHaveBeenCalledTimes(1);
+});
+
+it('permits an explicit retry of a known unstarted activation only after renewed readiness', async () => {
+ const client=new ApiClient('');
+ const activation={...ready,phase:'activation'};
+ const stopBlocked={...blocked,phase:'activation'};
+ const staged={build,state:'staged',offer,staged_offer:offer,can_activate:true,readiness:stopBlocked,message:'预检阻断，尚未安装'};
+ const read=vi.spyOn(client,'read').mockResolvedValue(staged);
+ const write=vi.spyOn(client,'write').mockResolvedValue({...staged,state:'activating',readiness:activation,restart_confirmed:false,message:'正在准备安装'});
+ render(<UpdateControl client={client}/>);
+ fireEvent.click(await screen.findByText('软件更新'));
+ const install=screen.getByRole('button',{name:'安装并重启'}) as HTMLButtonElement;
+ expect(install.disabled).toBe(true);
+ read.mockResolvedValue({...staged,readiness:activation,message:'当前预检通过，尚未安装'});
+ fireEvent.click(screen.getByRole('button',{name:'重新核对停机准备'}));
+ await waitFor(()=>expect(install.disabled).toBe(false));
+ expect(write).not.toHaveBeenCalled();
+ fireEvent.click(install);
+ await waitFor(()=>expect(write).toHaveBeenCalledTimes(1));
+ expect(write).toHaveBeenCalledWith('/local/update/install',{offer_id:offer.id},undefined,{'X-Coordica-Local':'1'},expect.any(Function));
+});
+
+it.each(['failure_code','blocker'] as const)('retains the unresolved server handoff fence from %s across status reads', async kind => {
+ const client=new ApiClient('');
+ const activation={...ready,phase:'activation'};
+ const unknownIssue={code:'activation_handoff_unresolved',kind:'supervisor',message:'安装交接结果未知',impact:'保持原证据',action:'核对原监督器'};
+ const staged={build,state:'staged',offer,staged_offer:offer,can_activate:true,readiness:kind==='blocker'?{...activation,ready:false,blockers:[unknownIssue]}:activation,
+   ...(kind==='failure_code'?{failure_code:'activation_handoff_unresolved'}:{}),message:'保留暂存制品'};
+ const read=vi.spyOn(client,'read').mockResolvedValue(staged);
+ const write=vi.spyOn(client,'write');
+ render(<UpdateControl client={client}/>);
+ fireEvent.click(await screen.findByText('软件更新'));
+ expect(screen.getByText(/安装交接或保全见证结果未决，不能重试安装/)).toBeTruthy();
+ expect(screen.queryByText('安装与重启尚未执行。')).toBeNull();
+ expect(screen.queryByText(/安装前停机准备：已核对，可继续/)).toBeNull();
+ const install=screen.getByRole('button',{name:'安装并重启'}) as HTMLButtonElement;
+ const check=screen.getByRole('button',{name:'检查更新'}) as HTMLButtonElement;
+ expect(install.disabled).toBe(true); expect(check.disabled).toBe(true);
+ fireEvent.click(install); fireEvent.click(check); expect(write).not.toHaveBeenCalled();
+ const prev=read.mock.calls.length;
+ fireEvent.click(screen.getByRole('button',{name:'重新核对运行版本'}));
+ await waitFor(()=>expect(read.mock.calls.length).toBeGreaterThan(prev));
+ expect(install.disabled).toBe(true); expect(write).not.toHaveBeenCalled();
+});

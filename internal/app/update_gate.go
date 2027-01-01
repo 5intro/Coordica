@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"coordica/internal/domain"
 	"coordica/internal/gitops"
@@ -44,7 +45,8 @@ const inspectCandidateAction = "查看原任务与候选证据；核对或恢复
 // UpdateReadiness is observational. The final invocation must happen while
 // admissions are frozen and embedded Runner maintenance is confirmed. A
 // paused project alone does not prove stopped executions or receipts.
-func (s *Service) UpdateReadiness(ctx context.Context, phase string, preserve, verifyMaterial bool) domain.UpdateReadiness {
+func (s *Service) collectUpdateReadiness(ctx context.Context, phase string, preserve bool) (domain.UpdateReadiness, []updateMaterialCheck) {
+	var checks []updateMaterialCheck
 	r := domain.UpdateReadiness{Phase: phase, CheckedAt: s.Now(), Blockers: []domain.UpdateIssue{}, Notices: []domain.UpdateIssue{}}
 	block := func(code, kind, id, task, state, msg, impact, action string) {
 		r.Blockers = append(r.Blockers, updateIssue(code, kind, id, task, state, msg, impact, action))
@@ -184,7 +186,8 @@ func (s *Service) UpdateReadiness(ctx context.Context, phase string, preserve, v
 				block("candidate_delivery_compatibility", "candidate", c.ID, c.TaskID, c.State, "当前候选的交付协议或关联远端记录未纳入静止候选升级兼容范围。", preserveImpact, inspectCandidateAction)
 				continue
 			}
-			code, e := s.stationaryUpdateCandidate(ctx, tx, p, c, verifyMaterial)
+			m := updateMaterialCheck{Issue: updateIssue("candidate_material_missing", "candidate", c.ID, c.TaskID, c.State, "原始代码交付材料缺失或摘要不一致。", preserveImpact, inspectCandidateAction), Fence: []any{p, c}}
+			code, e := s.stationaryUpdateCandidate(tx, p, c, &m)
 			if e != nil {
 				return e
 			}
@@ -196,6 +199,7 @@ func (s *Service) UpdateReadiness(ctx context.Context, phase string, preserve, v
 				block(code, "candidate", c.ID, c.TaskID, c.State, msg, preserveImpact, inspectCandidateAction)
 				continue
 			}
+			checks = append(checks, m)
 			r.Notices = append(r.Notices, updateIssue("candidate_preserved", "candidate", c.ID, c.TaskID, c.State, "现有静止候选证据预检通过；仍需核实目标构建兼容性、完整备份与启动见证。", preserveImpact, "保持项目暂停；新版启动后核对原记录，确认后再恢复业务执行。"))
 		}
 		tasks, e := store.List[domain.Task](tx, "task")
@@ -210,7 +214,8 @@ func (s *Service) UpdateReadiness(ctx context.Context, phase string, preserve, v
 				block("supervisor_backup_unverified", "task", task.ID, task.ID, task.State, "受阻或部分成果已保留，但监督器缺少已核实的保全与回滚能力。", preserveImpact, "保留原交付回执和材料，核对监督器版本与官方维护说明。")
 				continue
 			}
-			code, e := s.stationaryUpdateOutcome(ctx, tx, p, task, verifyMaterial)
+			m := updateMaterialCheck{Issue: updateIssue("delivery_outcome_material_missing", "task", task.ID, task.ID, task.State, "原已接收成果材料缺失或摘要不一致。", preserveImpact, "核对原任务交付材料，不重新派发。"), Fence: []any{p, task}}
+			code, e := s.stationaryUpdateOutcome(tx, p, task, &m)
 			if e != nil {
 				return e
 			}
@@ -225,6 +230,7 @@ func (s *Service) UpdateReadiness(ctx context.Context, phase string, preserve, v
 				block(code, "task", task.ID, task.ID, task.State, msg, preserveImpact, "核对原任务交付、执行停止或快照记录；不要重新派发或清除成果。")
 				continue
 			}
+			checks = append(checks, m)
 			r.Notices = append(r.Notices, updateIssue("delivery_outcome_preserved", "task", task.ID, task.ID, task.State, "已保留的受阻或部分交付证据预检通过；要求目标构建支持同一交付契约，并完成备份和启动见证。", preserveImpact, "保持项目暂停，升级后核对原结果及原主机，再按原授权明确续作。"))
 		}
 		slots, e := store.List[dshFollowupSlotRecord](tx, dshFollowupSlot)
@@ -240,13 +246,13 @@ func (s *Service) UpdateReadiness(ctx context.Context, phase string, preserve, v
 		block("readiness_unavailable", "system", "", "", "", "无法读取完整更新预检记录。", "不能安全证明现有工作已停止。", "刷新或诊断 Center 数据状态；不要强制升级。")
 	}
 	r.Ready = len(r.Blockers) == 0
-	return r
+	return r, checks
 }
 
 // Direct-mode stationary candidates may be preserved as data, never as an
 // execution grant. Only exact current source material and, for a fixed
 // candidate, positive registered validation and archived review permit this.
-func (s *Service) stationaryUpdateCandidate(ctx context.Context, tx *store.Tx, p domain.Project, c domain.Candidate, verify bool) (string, error) {
+func (s *Service) stationaryUpdateCandidate(tx *store.Tx, p domain.Project, c domain.Candidate, m *updateMaterialCheck) (string, error) {
 	var t domain.Task
 	if e := tx.Get("task", c.TaskID, &t); e != nil {
 		if errors.Is(e, domain.ErrNotFound) {
@@ -270,7 +276,8 @@ func (s *Service) stationaryUpdateCandidate(ctx context.Context, tx *store.Tx, p
 		}
 		return "", e
 	}
-	if source.Kind != "implement" || source.ID != c.SourceRunID || !candidateSourceBaseMatches(tx, source, c) || source.Head != c.Head || !receiptMatchesTask(source, t, p) || !finishedReviewEvidence(source) {
+	proof, sourceBaseOK := candidateSourceBaseProof(tx, source, c)
+	if source.Kind != "implement" || source.ID != c.SourceRunID || !sourceBaseOK || source.Head != c.Head || !receiptMatchesTask(source, t, p) || !finishedReviewEvidence(source) {
 		return "candidate_evidence_mismatch", nil
 	}
 	var artifact domain.Artifact
@@ -280,8 +287,21 @@ func (s *Service) stationaryUpdateCandidate(ctx context.Context, tx *store.Tx, p
 		}
 		return "", e
 	}
-	if !s.updateArtifactPreserved(ctx, artifact, source.ID, verify) {
+	if !updateArtifactIdentityValid(artifact, source.ID) {
 		return "candidate_material_missing", nil
+	}
+	m.Artifact = &artifact
+	m.Fence = append(m.Fence, t, source, artifact)
+	m.Fence = append(m.Fence, proof...)
+	seen := map[string]bool{artifact.ID: true}
+	for _, evidence := range proof {
+		if ar, ok := evidence.(domain.Artifact); ok && !seen[ar.ID] {
+			if !updateArtifactIdentityValid(ar, ar.RunID) {
+				return "candidate_material_missing", nil
+			}
+			seen[ar.ID] = true
+			m.PriorArtifacts = append(m.PriorArtifacts, ar)
+		}
 	}
 	if c.State == "accepted" {
 		if c.Commit != "" || c.Main != "" || c.Review != nil || c.CheckRunID != "" {
@@ -294,14 +314,7 @@ func (s *Service) stationaryUpdateCandidate(ctx context.Context, tx *store.Tx, p
 			return "candidate_evidence_mismatch", nil
 		}
 	}
-	if verify {
-		g := gitops.New("git")
-		for _, oid := range []string{c.Commit, c.Main} {
-			if _, e := g.CommitTree(ctx, filepath.Join(s.Dir, "repository"), gitops.OID(oid)); e != nil {
-				return "candidate_material_missing", nil
-			}
-		}
-	}
+	m.Commits = []string{c.Commit, c.Main}
 
 	if c.Review == nil || c.Review.Candidate != c.Commit || c.Review.Verdict != "approve" || c.CheckPlan == nil {
 		return "candidate_evidence_mismatch", nil
@@ -333,6 +346,11 @@ func (s *Service) stationaryUpdateCandidate(ctx context.Context, tx *store.Tx, p
 	if !reflect.DeepEqual(archived, *c.Review) {
 		return "candidate_evidence_mismatch", nil
 	}
+	var validation domain.Run
+	if e = tx.Get("run", c.CheckRunID, &validation); e != nil {
+		return "", e
+	}
+	m.Fence = append(m.Fence, evidence, validation, review, archived)
 	return "", nil
 }
 
@@ -348,7 +366,7 @@ func (s *Service) UpdateReady(ctx context.Context, preserve ...bool) error {
 
 // A held typed delivery may have no Candidate at all. Its static disposition
 // is itself protected authority; only a compatible target may reopen it.
-func (s *Service) stationaryUpdateOutcome(ctx context.Context, tx *store.Tx, p domain.Project, t domain.Task, verify bool) (string, error) {
+func (s *Service) stationaryUpdateOutcome(tx *store.Tx, p domain.Project, t domain.Task, m *updateMaterialCheck) (string, error) {
 	o := t.DeliveryOutcome
 	if o == nil || !o.Holding {
 		return "delivery_outcome_evidence_mismatch", nil
@@ -386,7 +404,9 @@ func (s *Service) stationaryUpdateOutcome(ctx context.Context, tx *store.Tx, p d
 			candidate.SourceRunID != source.ID || candidate.Base != observation.Base || candidate.Head != observation.Head {
 			return "delivery_outcome_evidence_mismatch", nil
 		}
+		m.Fence = append(m.Fence, observation, candidate)
 	}
+	m.Fence = append(m.Fence, source, history)
 	if (!history.Holding && !derivedNoDiff) || history.Outcome != o.Outcome || history.SourceRunID != o.SourceRunID || history.OriginalNodeID != o.OriginalNodeID || history.ArtifactID != o.ArtifactID || history.ArtifactState != o.ArtifactState || history.Head != o.Head || history.Base != o.Base || history.OriginalBase != o.OriginalBase || !reflect.DeepEqual(history.Report, o.Report) {
 		return "delivery_outcome_evidence_mismatch", nil
 	}
@@ -399,9 +419,11 @@ func (s *Service) stationaryUpdateOutcome(ctx context.Context, tx *store.Tx, p d
 			}
 			return "", e
 		}
-		if !s.updateArtifactPreserved(ctx, a, source.ID, verify) {
+		if !updateArtifactIdentityValid(a, source.ID) {
 			return "delivery_outcome_material_missing", nil
 		}
+		m.Artifact = &a
+		m.Fence = append(m.Fence, a)
 		for _, oid := range []string{o.Head, o.Base, o.OriginalBase} {
 			if _, e := gitops.ParseOID(oid); e != nil {
 				return "delivery_outcome_evidence_mismatch", nil
@@ -418,7 +440,7 @@ func (s *Service) stationaryUpdateOutcome(ctx context.Context, tx *store.Tx, p d
 	return "", nil
 }
 func (s *Service) updateArtifactPreserved(ctx context.Context, a domain.Artifact, runID string, verify bool) bool {
-	if a.RunID != runID || a.Size <= 0 || a.Size > 64<<20 || len(a.SHA256) != 64 || a.ID != runID+"_"+a.SHA256 || strings.ContainsAny(a.ID, "/\\") || gitops.ValidatePath(a.ID) != nil {
+	if !updateArtifactIdentityValid(a, runID) {
 		return false
 	}
 	path, e := safeBackupFile(s.Dir, filepath.ToSlash(filepath.Join("artifacts", a.ID)))
@@ -436,4 +458,77 @@ func (s *Service) updateArtifactPreserved(ctx context.Context, a domain.Artifact
 		}
 	}
 	return true
+}
+
+// All fields are read under a short DB view, then independently verified
+// outside that view. Fence retains the exact authority and receipt inputs.
+type updateMaterialCheck struct {
+	Issue          domain.UpdateIssue
+	Artifact       *domain.Artifact
+	PriorArtifacts []domain.Artifact
+	Commits        []string
+	Fence          []any
+}
+
+func (s *Service) UpdateReadiness(ctx context.Context, phase string, preserve, verifyMaterial bool) domain.UpdateReadiness {
+	return s.updateReadinessWithVerifier(ctx, phase, preserve, verifyMaterial, s.verifyUpdateMaterial)
+}
+func (s *Service) updateReadinessWithVerifier(ctx context.Context, phase string, preserve, verifyMaterial bool, verify func(context.Context, updateMaterialCheck, bool) bool) domain.UpdateReadiness {
+	initial, checks := s.collectUpdateReadiness(ctx, phase, preserve)
+	if !initial.Ready {
+		initial.Notices = []domain.UpdateIssue{}
+		return initial
+	}
+	if len(checks) == 0 {
+		return initial
+	}
+	bounded, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	var failures []domain.UpdateIssue
+	for _, m := range checks {
+		if bounded.Err() != nil || !verify(bounded, m, verifyMaterial) {
+			failures = append(failures, m.Issue)
+		}
+	}
+	final, current := s.collectUpdateReadiness(ctx, phase, preserve)
+	if !final.Ready {
+		final.Notices = []domain.UpdateIssue{}
+		return final
+	}
+	if !reflect.DeepEqual(checks, current) {
+		final.Blockers = append(final.Blockers, updateIssue("readiness_changed", "system", "", "", "", "保全材料对应的候选、授权或回执在核对期间发生变化。", preserveImpact, "重新进行更新预检，不要继续旧核对结果。"))
+	} else {
+		final.Blockers = append(final.Blockers, failures...)
+	}
+	if bounded.Err() != nil && len(final.Blockers) == 0 {
+		final.Blockers = append(final.Blockers, updateIssue("readiness_unavailable", "system", "", "", "", "保全材料核对未在限时内完成。", preserveImpact, "检查本机资源后重新预检。"))
+	}
+	final.Ready = len(final.Blockers) == 0
+	if !final.Ready {
+		final.Notices = []domain.UpdateIssue{}
+	}
+	return final
+}
+func (s *Service) verifyUpdateMaterial(ctx context.Context, m updateMaterialCheck, verify bool) bool {
+	if m.Artifact != nil && !s.updateArtifactPreserved(ctx, *m.Artifact, m.Artifact.RunID, verify) {
+		return false
+	}
+	for _, ar := range m.PriorArtifacts {
+		if !s.updateArtifactPreserved(ctx, ar, ar.RunID, verify) {
+			return false
+		}
+	}
+	if verify {
+		g := gitops.New("git")
+		for _, oid := range m.Commits {
+			if _, e := g.CommitTree(ctx, filepath.Join(s.Dir, "repository"), gitops.OID(oid)); e != nil {
+				return false
+			}
+		}
+	}
+	return ctx.Err() == nil
+}
+func updateArtifactIdentityValid(a domain.Artifact, runID string) bool {
+	_, e := hex.DecodeString(a.SHA256)
+	return e == nil && a.RunID == runID && a.Size > 0 && a.Size <= 64<<20 && len(a.SHA256) == 64 && a.ID == runID+"_"+a.SHA256 && !strings.ContainsAny(a.ID, "/\\") && gitops.ValidatePath(a.ID) == nil
 }

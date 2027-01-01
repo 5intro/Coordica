@@ -28,6 +28,7 @@ func consultationCurrent(tx *store.Tx, r domain.PlanningRun) bool {
 }
 func (w *PlanningWorker) reserveConsultation(tx *store.Tx, r *domain.PlanningRun, d domain.PlanningDocument, p *domain.Project, settings domain.AutomationSettings) error {
 	if !consultationCurrent(tx, *r) {
+		settleQueuedWithoutLaunch(r)
 		r.State = "stale"
 		r.Version++
 		if e := tx.Put("planning_run", r.ID, r); e != nil {
@@ -44,6 +45,7 @@ func (w *PlanningWorker) reserveConsultation(tx *store.Tx, r *domain.PlanningRun
 	}
 	grant := settings.PlanningTimeoutSeconds
 	if grant <= 0 {
+		settleQueuedWithoutLaunch(r)
 		r.State = "blocked"
 		r.Detail = "finite consultation timeout unavailable"
 		r.Version++
