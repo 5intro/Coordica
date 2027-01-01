@@ -47,6 +47,7 @@ type OfflineMaintenancePreview struct {
 	DataPath           string                 `json:"data_path"`
 	TrustFingerprint   string                 `json:"trust_fingerprint"`
 	Readiness          domain.UpdateReadiness `json:"readiness"`
+	Supervisor         *LegacySupervisor      `json:"supervisor,omitempty"`
 	ConfirmationDigest string                 `json:"confirmation_digest,omitempty"`
 }
 type offlineInspection struct {
@@ -130,11 +131,15 @@ func lockOfflineData(data string) (map[string]heldBackupLock, func(), error) {
 func offlineConfirmation(c OfflineMaintenanceConfig, o offlineInspection) string {
 	// Bind private stable receipts and exact original arguments without exposing
 	// owner credentials, private configuration bytes or raw command values.
+	binding := ""
+	if o.live != nil {
+		binding = o.live.supervisorBinding
+	}
 	raw, _ := json.Marshal(struct {
-		Source, Target, TargetPath, DataPath, SourceSHA, State, Identity, OfferID, Nonce string
-		PID                                                                              int
-		Args                                                                             []string
-	}{o.source.Commit, o.prepared.offer.Commit, c.Target, c.Data, o.sourceSHA, o.proof.LiveDigest, o.proof.IdentityDigest, o.prepared.offer.ID, o.receipt.Nonce, o.receipt.PID, c.Args})
+		Source, Target, TargetPath, DataPath, SourceSHA, State, Identity, OfferID, Nonce, SupervisorBinding string
+		PID                                                                                                 int
+		Args                                                                                                []string
+	}{o.source.Commit, o.prepared.offer.Commit, c.Target, c.Data, o.sourceSHA, o.proof.LiveDigest, o.proof.IdentityDigest, o.prepared.offer.ID, o.receipt.Nonce, binding, o.receipt.PID, c.Args})
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }
@@ -187,8 +192,12 @@ func inspectOffline(ctx context.Context, c OfflineMaintenanceConfig, self string
 	}
 	if live {
 		o.live, e = verifyLiveProcesses(c.Target, c.Data, c.Args, o.receipt)
+		if o.live != nil && o.live.supervisor.Layout != "" {
+			o.preview.Supervisor = &o.live.supervisor
+		}
 		if e != nil {
-			return deny("legacy_launch_binding_unavailable", "无法核对旧版实际运行进程与原启动参数。", "使用原监督器与原启动参数；不修改原数据。", e)
+			code, msg, action := legacyLaunchIssue(e)
+			return deny(code, msg, action, e)
 		}
 
 	} else {

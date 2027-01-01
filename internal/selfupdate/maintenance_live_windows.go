@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -19,14 +20,23 @@ import (
 type liveProcessProof struct {
 	child, parent       windows.Handle
 	childPID, parentPID uint32
+	parentImage         *os.File
+	supervisor          LegacySupervisor
+	supervisorBinding   string
 }
 
 func (p *liveProcessProof) close() {
+	if p.parentImage != nil {
+		p.parentImage.Close()
+		p.parentImage = nil
+	}
 	if p.child != 0 {
 		windows.CloseHandle(p.child)
+		p.child = 0
 	}
 	if p.parent != 0 {
 		windows.CloseHandle(p.parent)
+		p.parent = 0
 	}
 }
 
@@ -93,33 +103,75 @@ func verifyLiveProcesses(target, data string, args []string, receipt childReceip
 	var image string
 	var argv []string
 	p.child, image, argv, err = targetedProcess(p.childPID)
-	if err != nil {
-		return p, err
+	if err != nil || !strings.EqualFold(filepath.Clean(image), target) {
+		return p, launchError("legacy_child_identity_unverified")
 	}
-	if !strings.EqualFold(filepath.Clean(image), target) || !slices.Equal(argv[1:], args) {
-		return p, errors.New("original process image or actual launch arguments differ")
+	if !slices.Equal(argv[1:], args) {
+		return p, launchError("legacy_supervisor_arguments_mismatch")
 	}
 	p.parentPID, err = runningParentOf(p.childPID)
 	if err != nil {
-		return p, err
+		return p, launchError("legacy_parent_identity_unverified")
 	}
 	p.parent, image, argv, err = targetedProcess(p.parentPID)
-	if err != nil {
-		return p, err
+	if err != nil || !strings.EqualFold(filepath.Base(image), "coordica-updater.exe") {
+		return p, launchError("legacy_parent_identity_unverified")
 	}
-	// Restrict to the known original dedicated supervisor launch structure.
-	if !strings.EqualFold(filepath.Dir(image), filepath.Dir(target)) || !strings.EqualFold(filepath.Base(image), "coordica-updater.exe") {
-		return p, errors.New("original dedicated supervisor image differs")
+	var childCreated, parentCreated, exit, kernel, user windows.Filetime
+	if windows.GetProcessTimes(p.child, &childCreated, &exit, &kernel, &user) != nil || windows.GetProcessTimes(p.parent, &parentCreated, &exit, &kernel, &user) != nil || parentCreated.Nanoseconds() > childCreated.Nanoseconds() {
+		return p, launchError("legacy_parent_identity_unverified")
 	}
-	if !verifyOriginalSupervisorBuild(image, receipt.Build) || !verifyParentArgs(argv[1:], target, data, args[3:]) {
-		return p, errors.New("actual original supervisor configuration differs")
+	// Separate directories are legal only with a verified original regular
+	// image outside mutable data and a trusted byte-for-byte supervisor.
+	if ensureCanonicalExisting(image, false) != nil || strings.EqualFold(image, target) {
+		return p, launchError("legacy_supervisor_path_unverified")
+	}
+	if rel, e := filepath.Rel(data, image); e == nil && filepath.IsLocal(rel) {
+		return p, launchError("legacy_supervisor_path_unverified")
+	}
+	ptr, e := windows.UTF16PtrFromString(image)
+	if e != nil {
+		return p, launchError("legacy_supervisor_path_unverified")
+	}
+	// Hold a share-read-only handle across validation, confirmation and
+	// graceful stop; no replacement/deletion/write of the attested image.
+	h, e := windows.CreateFile(ptr, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if e != nil {
+		return p, launchError("legacy_supervisor_path_unverified")
+	}
+	p.parentImage = os.NewFile(uintptr(h), "original supervisor")
+	if p.parentImage == nil {
+		windows.CloseHandle(h)
+		return p, launchError("legacy_supervisor_path_unverified")
+	}
+	fileInfo, e := p.parentImage.Stat()
+	currentInfo, pathErr := os.Stat(image)
+	if e != nil || pathErr != nil || !fileInfo.Mode().IsRegular() || !os.SameFile(fileInfo, currentInfo) {
+		return p, launchError("legacy_supervisor_path_unverified")
+	}
+	layout := "separate_directory"
+	if strings.EqualFold(filepath.Dir(image), filepath.Dir(target)) {
+		layout = "same_directory"
+	}
+	p.supervisor = LegacySupervisor{Trust: "unverified", Layout: layout}
+	recipe, e := verifyOriginalSupervisorBuild(p.parentImage, receipt.Build)
+	if e != nil {
+		return p, e
+	}
+	p.supervisor.Commit = recipe.commit
+	p.supervisor.Trust = "reproduced_sha256"
+	if len(args) < 3 || !verifyParentArgs(argv[1:], target, data, args[3:]) {
+		return p, launchError("legacy_supervisor_arguments_mismatch")
 	}
 	if state, e := windows.WaitForSingleObject(p.child, 0); e != nil || state != uint32(windows.WAIT_TIMEOUT) {
-		return p, errors.New("original child not still running")
+		return p, launchError("legacy_process_not_live")
 	}
 	if state, e := windows.WaitForSingleObject(p.parent, 0); e != nil || state != uint32(windows.WAIT_TIMEOUT) {
-		return p, errors.New("original supervisor not still running")
+		return p, launchError("legacy_process_not_live")
 	}
+	// The private confirmation digest also binds actual parent identity, bytes,
+	// canonical path, creation times and full observed argument list.
+	p.supervisorBinding = supervisorConfirmationBinding(image, recipe.sha, p.parentPID, parentCreated.Nanoseconds(), childCreated.Nanoseconds(), argv)
 	return p, nil
 }
 

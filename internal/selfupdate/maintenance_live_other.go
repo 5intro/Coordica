@@ -8,7 +8,11 @@ import (
 	"net"
 )
 
-type liveProcessProof struct{ childPID, parentPID uint32 }
+type liveProcessProof struct {
+	childPID, parentPID uint32
+	supervisor          LegacySupervisor
+	supervisorBinding   string
+}
 
 func (p *liveProcessProof) close()                            {}
 func (p *liveProcessProof) waitStopped(context.Context) error { return errors.New("Windows only") }
