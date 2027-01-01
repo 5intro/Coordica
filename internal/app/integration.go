@@ -103,6 +103,7 @@ func (w *Integrator) Tick(ctx context.Context) error {
 			return w.reconcile(ctx, in)
 		}
 	}
+	repositoryWaiting := false
 	for _, c := range candidates {
 		eligible, e := w.eligible(ctx, c)
 		if e != nil {
@@ -116,7 +117,17 @@ func (w *Integrator) Tick(ctx context.Context) error {
 		}
 		switch c.State {
 		case "accepted":
-			return w.prepare(ctx, c)
+			// A transport outage affects preparations, not fixed candidates
+			// that can continue independently using local verified material.
+			if repositoryWaiting {
+				continue
+			}
+			err := w.prepare(ctx, c)
+			if repositoryUnavailableError(err) {
+				repositoryWaiting = true
+				continue
+			}
+			return err
 		case "prechecking", "validating":
 			return w.validate(ctx, c)
 		case "reviewing":
@@ -193,7 +204,7 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 		// Preserve accepted code and fixed artifact while Git transport is
 		// unavailable. The worker retries after the shared backoff.
 		if repositoryUnavailableError(e) {
-			return nil
+			return e
 		}
 		return w.reject(ctx, c, e, false)
 	}

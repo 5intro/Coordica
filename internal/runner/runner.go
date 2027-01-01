@@ -79,6 +79,7 @@ type Runner struct {
 	registry             *agent.Registry
 	execute              func(context.Context, agent.Request, func(agent.Event)) (agent.Result, error)
 	readReviewInput      func(context.Context, domain.Assignment, string) (string, error)
+	fixedMaterialDigest  func(context.Context, string, gitops.OID) (string, error)
 	mu                   sync.Mutex
 	active               map[string]bool
 	logMu                sync.Mutex
@@ -163,6 +164,7 @@ func New(config Config) (*Runner, error) {
 		active: map[string]bool{}, lastLog: map[string]string{}, maintenance: make(chan maintenanceRequest),
 	}
 	r.readReviewInput = r.reviewInput
+	r.fixedMaterialDigest = r.git.MaterializedDigest
 	r.windowsPreflight = localWindowsPreflight()
 	r.preflight = registry.Preflight
 	r.preflightCache = map[string]cachedExecutionPreflight{}

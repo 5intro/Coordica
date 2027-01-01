@@ -153,10 +153,10 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		return
 	}
 	if assignment.Run.FixedHandoffDigest != "" {
-		digest, digestErr := r.git.MaterializedDigest(ctx, record.WorkDir, base)
+		digest, digestErr := r.fixedMaterialDigest(ctx, record.WorkDir, base)
 		if digestErr != nil || digest != assignment.Run.FixedHandoffDigest {
 			completion.Status = domain.CompletionTerminalFailure
-			finish(errors.New("交接候选实际文件内容校验失败：保留原候选，请 Owner 核对，不启动 Agent"))
+			finish(scopeSafeFailure("交接候选实际文件内容校验失败：保留原候选，请 Owner 核对，不启动 Agent", digestErr))
 			return
 		}
 		r.report("handoff.material_verified", assignment.Run.ID, "已核对固定候选的实际文件内容")

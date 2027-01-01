@@ -77,3 +77,38 @@ func TestCandidatePreparationNetworkFailureKeepsAcceptedMaterial(t *testing.T) {
 		t.Fatal("candidate recovery lost material or duplicated development", after.RepositoryNetworkIssue)
 	}
 }
+
+func TestRepositoryBackoffDoesNotStarvePreparedCandidates(t *testing.T) {
+	ctx := context.Background()
+	f := newITFixture(t)
+	source := f.implementUntilHandoff(t, "src/first.txt", false)
+	first := f.candidateForTask(t, source.Task.ID)
+	raw, err := f.s.CreateTask(ctx, f.owner, "second-draft", domain.Task{Title: "Other work", Description: "Add second file", Acceptance: "Second file exists", AllowedPaths: []string{"src/**"}, Tool: "codex", BudgetSeconds: 14400, MaxRunSeconds: 3600, MaxRepairs: 2, MaxRetries: 2})
+	secondTask := itDecode[domain.Task](t, raw, err)
+	if _, err = f.s.TaskAction(ctx, f.owner, "second-approve", secondTask.ID, "approve", domain.VersionRequest{ExpectedVersion: secondTask.Version}); err != nil {
+		t.Fatal(err)
+	}
+	other := f.implementUntilHandoff(t, "src/second.txt", false)
+	second := f.candidateForTask(t, other.Task.ID)
+	if err = f.w.prepare(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	second = f.candidateForTask(t, other.Task.ID)
+	if second.State != "prechecking" {
+		t.Fatal("fixture second candidate not prepared", second.State)
+	}
+	// First accepted candidate precedes the prepared second candidate in the
+	// durable candidate list. A remote outage must not starve local checks.
+	itGit(t, f.g.GitPath, f.remote, "update-ref", "-d", "refs/heads/main")
+	if err = f.w.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	after := f.snapshot(t)
+	if after.RepositoryNetworkIssue == nil || after.RepositoryNetworkIssue.Failures != 1 || !reflect.DeepEqual(first, f.candidateForTask(t, source.Task.ID)) {
+		t.Fatal("first candidate or retry receipt not preserved")
+	}
+	got := f.candidateForTask(t, other.Task.ID)
+	if got.State != "reviewing" || len(after.Runs) != 3 {
+		t.Fatal("prepared candidate starved by unrelated repo outage", got.State, len(after.Runs))
+	}
+}

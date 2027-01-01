@@ -18,6 +18,7 @@ import (
 	"coordica/internal/app"
 	"coordica/internal/domain"
 	"coordica/internal/gitops"
+	"coordica/internal/process"
 	"coordica/internal/store"
 )
 
@@ -590,5 +591,26 @@ func TestFixedHandoffDigestMismatchNeverStartsAgent(t *testing.T) {
 	snap := f.snapshot(t)
 	if len(snap.Runs) != 1 || !snap.Runs[0].Quiescent || snap.Tasks[0].HoldReason == "" {
 		t.Fatal("mismatch did not persist stopped failure", snap)
+	}
+}
+
+func TestFixedHandoffDigestUnknownTreeRetainsExecutionFence(t *testing.T) {
+	f := newIntentFixture(t)
+	f.record.Assignment.Run.FixedHandoffDigest = strings.Repeat("0", 64)
+	called := false
+	f.r.execute = func(context.Context, agent.Request, func(agent.Event)) (agent.Result, error) {
+		called = true
+		return agent.Result{}, errors.New("never execute")
+	}
+	f.r.fixedMaterialDigest = func(context.Context, string, gitops.OID) (string, error) {
+		return "", errors.Join(process.ErrTreeNotStopped, gitops.ErrGit, errors.New("fixture-private-git-output"))
+	}
+	f.perform(context.Background())
+	snap := f.snapshot(t)
+	if called || f.artifactCalls != 0 || f.completeCalls != 1 || len(snap.Runs) != 1 || snap.Runs[0].Quiescent {
+		t.Fatal("uncertain Git tree incorrectly released execution fence", called, f.completeCalls, snap.Runs)
+	}
+	if strings.Contains(snap.Runs[0].Detail, "fixture-private-git-output") {
+		t.Fatal("raw verification diagnostic leaked")
 	}
 }

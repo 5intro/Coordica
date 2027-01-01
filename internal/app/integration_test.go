@@ -131,6 +131,17 @@ func (f *itFixture) candidate(t *testing.T) domain.Candidate {
 	return snapshot.Candidates[0]
 }
 
+func (f *itFixture) candidateForTask(t *testing.T, id string) domain.Candidate {
+	t.Helper()
+	for _, c := range f.snapshot(t).Candidates {
+		if c.TaskID == id {
+			return c
+		}
+	}
+	t.Fatal("candidate not found for task", id)
+	return domain.Candidate{}
+}
+
 func (f *itFixture) claim(t *testing.T, kind string) domain.Assignment {
 	t.Helper()
 	base, err := f.w.Base(context.Background())
@@ -196,7 +207,7 @@ func (f *itFixture) implementUntilHandoff(t *testing.T, path string, prepare boo
 	if err != nil {
 		t.Fatal(err)
 	}
-	if candidate := f.candidate(t); candidate.State != "accepted" || candidate.Base != assignment.Run.Base || candidate.Head != string(head) {
+	if candidate := f.candidateForTask(t, assignment.Task.ID); candidate.State != "accepted" || candidate.Base != assignment.Run.Base || candidate.Head != string(head) {
 		t.Fatalf("handoff did not bind B/H: %+v", candidate)
 	}
 	if !prepare {
@@ -205,7 +216,7 @@ func (f *itFixture) implementUntilHandoff(t *testing.T, path string, prepare boo
 	if err = f.w.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if f.candidate(t).State == "prechecking" {
+	if f.candidateForTask(t, assignment.Task.ID).State == "prechecking" {
 		if err = f.w.Tick(ctx); err != nil {
 			t.Fatal(err)
 		}
