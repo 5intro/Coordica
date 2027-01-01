@@ -98,6 +98,20 @@ class CIImpactTests(unittest.TestCase):
                     sibling = git("rev-parse", "HEAD")
                     self.assertEqual(impact.from_git(rename, sibling)["mode"], "full")
 
+    def test_windows_maintenance_recipe_scope_is_exact(self):
+        recipe = sorted(impact.MAINTENANCE_RECIPE_SOURCE | impact.MAINTENANCE_RECIPE_DOC)
+        planner = sorted(impact.MAINTENANCE_RECIPE_PLANNER)
+        for paths in (recipe, recipe + planner):
+            result = impact.plan(paths, self.rows)
+            self.assertEqual(result["go_packages"], ["./internal/selfupdate"])
+            self.assertEqual(result["go_test_scope"], "maintenance_recipe")
+            self.assertFalse(result["frontend"])
+        for paths in (recipe + ["internal/selfupdate/sign.go"],
+                      recipe + ["internal/selfupdate/maintenance_live_windows.go"],
+                      recipe + ["internal/app/access.go"],
+                      recipe + planner[:1], planner, recipe[:-1]):
+            self.assertEqual(impact.plan(paths, self.rows)["mode"], "full")
+
     def test_shared_and_unknown_remain_full(self):
         for path in ("unknown.txt", "internal/deleted/new.go", "go.mod", ".github/workflows/ci.yml",
                      "scripts/ci-impact.py", "internal/domain/model.go", "internal/app/access.go",

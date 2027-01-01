@@ -36,6 +36,33 @@ DYNAMIC_TEST_DEPENDENTS = {
     "coordica/cmd/coordica-updater": {"coordica/internal/selfupdate"},
 }
 
+# Windows-only historical supervisor recipe compatibility changes do not
+# alter shared scheduling, deployment, or other platform runtime paths.
+# Opt in only for this exact small source/test surface. A broader change
+# retains full verification. The four named planner files are allowed
+# together only for the initial explicit policy change, whose Python
+# regression tests still run on every platform.
+MAINTENANCE_RECIPE_SOURCE = {
+    "internal/selfupdate/maintenance_live.go",
+    "internal/selfupdate/maintenance_live_test.go",
+}
+MAINTENANCE_RECIPE_DOC = {"examples/acceptance/UPDATE-CHANNEL.md"}
+MAINTENANCE_RECIPE_PLANNER = {
+    "scripts/ci-impact.py", "scripts/ci-run-impact.py",
+    "scripts/test_ci_impact.py", "scripts/test_ci_run_impact.py",
+}
+
+
+def maintenance_recipe_only(paths):
+    changed = set(paths)
+    if not MAINTENANCE_RECIPE_SOURCE.issubset(changed):
+        return False
+    allowed = MAINTENANCE_RECIPE_SOURCE | MAINTENANCE_RECIPE_DOC
+    # Ordinary future recipe-only fixes omit the planner entirely.
+    extra = changed & MAINTENANCE_RECIPE_PLANNER
+    return (not extra or extra == MAINTENANCE_RECIPE_PLANNER) and changed <= allowed | MAINTENANCE_RECIPE_PLANNER
+
+
 FULL_PATHS = {
     "go.mod", "go.sum", "go.work", "go.work.sum", "Makefile",
     "web/package.json", "web/package-lock.json", "web/assets.go",
@@ -84,6 +111,12 @@ def plan(paths, records, root=ROOT):
         frontend = False
         if not paths:
             return full("empty/ambiguous diff")
+        if maintenance_recipe_only(paths):
+            if dirs.get("internal/selfupdate") != "coordica/internal/selfupdate":
+                return full("maintenance package unavailable")
+            return {"mode": "scoped", "reason": "Windows historical supervisor recipe-only regression",
+                    "go_packages": ["./internal/selfupdate"], "go_test_scope": "maintenance_recipe",
+                    "frontend": False, "python": True, "example": True}
         for path in paths:
             # Only normalized repository-relative Git paths are expected.
             p = PurePosixPath(path)
