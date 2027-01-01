@@ -926,7 +926,7 @@ func TestLeaderPromptDeclaresProposalTypesAndInitialScopeRule(t *testing.T) {
 			for i := 0; i < typ.NumField(); i++ {
 				field := typ.Field(i)
 				name := strings.Split(field.Tag.Get("json"), ",")[0]
-				label := map[reflect.Kind]string{reflect.String: "string", reflect.Int: "integer", reflect.Int64: "integer", reflect.Slice: "string array"}[field.Type.Kind()]
+				label := map[reflect.Kind]string{reflect.String: "string", reflect.Int: "integer", reflect.Int64: "integer", reflect.Slice: "string array", reflect.Pointer: "object"}[field.Type.Kind()]
 				if label == "" || !strings.Contains(prompt, name+" ("+label) {
 					t.Errorf("missing exact proposal field type: %s %s", name, label)
 				}

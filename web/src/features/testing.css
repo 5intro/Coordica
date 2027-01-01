@@ -59,3 +59,5 @@
   .testing-center .suite-list > li { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px; padding: 12px; min-height: 112px; }
   .suite-detail { grid-column: 1 / -1; }
 }
+
+.test-execution-grid{display:grid;grid-template-columns:minmax(280px,1fr) minmax(0,2fr);gap:16px}.test-execution-row{display:flex;flex-direction:column;align-items:flex-start;gap:5px;width:100%;text-align:left;padding:12px}.test-execution-row small{overflow-wrap:anywhere}.test-execution-grid pre{white-space:pre-wrap;overflow-wrap:anywhere}

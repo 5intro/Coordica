@@ -22,7 +22,7 @@ func TestEmbeddedLeaderSchemaMatchesDomainContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defs := schema["$defs"].(map[string]any)
-	types := []any{domain.LeaderResult{}, domain.DraftTaskApprovalProposal{}, domain.TaskProposal{}, domain.ScopeProposal{}, domain.MajorDecisionProposal{}}
+	types := []any{domain.LeaderResult{}, domain.DraftTaskApprovalProposal{}, domain.TaskProposal{}, domain.ScopeProposal{}, domain.MajorDecisionProposal{}, domain.DecisionBrief{}, domain.DecisionOption{}}
 	if len(defs) != len(types) {
 		t.Fatal("unexpected contract refs", defs)
 	}
@@ -51,6 +51,12 @@ func TestEmbeddedLeaderSchemaMatchesDomainContract(t *testing.T) {
 func checkLeaderField(t *testing.T, schema map[string]any, typ reflect.Type, defs map[string]any) {
 	t.Helper()
 	switch typ.Kind() {
+	case reflect.Pointer:
+		choices, ok := schema["anyOf"].([]any)
+		if !ok || len(choices) != 2 || choices[1].(map[string]any)["type"] != "null" {
+			t.Fatal("optional pointer schema drift", schema)
+		}
+		checkLeaderField(t, choices[0].(map[string]any), typ.Elem(), defs)
 	case reflect.String:
 		if schema["type"] != "string" {
 			t.Fatal("string drift", schema)
@@ -202,7 +208,7 @@ func TestEmbeddedRequirementChangeSchemaIsStrictAndCurrent(t *testing.T) {
 		t.Fatal(e)
 	}
 	defs := schema["$defs"].(map[string]any)
-	for _, value := range []any{domain.RequirementPlan{}, domain.RequirementTaskUpdate{}, domain.RequirementNewTask{}, domain.TaskProposal{}, domain.MajorDecisionProposal{}} {
+	for _, value := range []any{domain.RequirementPlan{}, domain.RequirementTaskUpdate{}, domain.RequirementNewTask{}, domain.TaskProposal{}, domain.MajorDecisionProposal{}, domain.DecisionBrief{}, domain.DecisionOption{}} {
 		typ := reflect.TypeOf(value)
 		record := defs[typ.Name()].(map[string]any)
 		props := record["properties"].(map[string]any)

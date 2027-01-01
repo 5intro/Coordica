@@ -211,6 +211,8 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			result, err = (app.LeaderConfigurations{Service: s.Service}).Read(ctx, a)
 		case path == "planning/budget":
 			result, err = app.ReadGoalBudget(ctx, s.Service, a)
+		case path == "tests/executions":
+			result, err = s.Service.TestExecutions(ctx, a)
 		case path == "tests/readiness":
 			result, err = s.Service.TestReadiness(ctx, a, r.URL.Query().Get("commit"))
 		case path == "system/host":
@@ -461,6 +463,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.NodeConfigureRequest
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.ConfigureNode(ctx, a, key, parts[1], in)
+		}
+	case path == "decisions/group/resolve":
+		var in domain.DecisionGroupResolveRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.ResolveDecisionGroup(ctx, a, key, in)
 		}
 	case len(parts) == 3 && parts[0] == "decisions" && parts[2] == "resolve":
 		var in domain.DecisionResolveRequest

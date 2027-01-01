@@ -50,3 +50,5 @@ export function runnerTaskStatus(task: Task, snapshot: NodeSnapshot, stale: bool
   }
   return stateLabel(taskDisplayState(task, snapshot.runs ?? []));
 }
+
+export const runnerHumanDecision = (task: Task) => ["human_decision","budget","check_configuration","scope"].includes(task.hold_reason);

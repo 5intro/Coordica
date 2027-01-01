@@ -1,5 +1,63 @@
 {
   "$defs": {
+    "DecisionBrief": {
+      "additionalProperties": false,
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/DecisionOption"
+          },
+          "type": "array"
+        },
+        "question": {
+          "type": "string"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "recommendation": {
+          "type": "string"
+        },
+        "related_task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "question",
+        "why",
+        "options",
+        "recommendation",
+        "rationale",
+        "related_task_ids"
+      ],
+      "type": "object"
+    },
+    "DecisionOption": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "impact": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "label",
+        "impact"
+      ],
+      "type": "object"
+    },
     "DraftTaskApprovalProposal": {
       "additionalProperties": false,
       "properties": {
@@ -99,6 +157,16 @@
           },
           "type": "array"
         },
+        "brief": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecisionBrief"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "evidence": {
           "type": "string"
         },
@@ -107,6 +175,7 @@
         }
       },
       "required": [
+        "brief",
         "kind",
         "evidence",
         "actions"

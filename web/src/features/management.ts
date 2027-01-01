@@ -34,7 +34,7 @@ export function agentRows(snapshot: Snapshot): { node: Node; capability: Capabil
 export function sourcePage(kind: string): Page {
   return kind === 'task' ? 'tasks' : kind === 'run' ? 'runs' : kind === 'candidate' ? 'candidates' : 'planning';
 }
-type BlockRecord = { id: string; source: string; reason: string; evidence: string; task: Task | undefined; page: Page; target: string; next: string; decision?: Decision; scopeRequests?: ScopeAssessment[] };
+type BlockRecord = { id: string; source: string; reason: string; evidence: string; task: Task | undefined; page: Page; target: string; next: string; decision?: Decision; group?: Decision[]; scopeRequests?: ScopeAssessment[] };
 export function blockRecords(snapshot: Snapshot): BlockRecord[] {
   const tasks = snapshot.tasks ?? [];
   const taskRows = tasks.filter((task) => task.hold_reason).map((task) => ({ id: `task:${task.id}`, source: '任务阻断', reason: task.hold_reason, evidence: `契约 v${task.version} · 授权 v${task.authorization_version}`, task, page: 'tasks' as Page, target: task.id, next: '查看任务授权、范围与预算' }));
@@ -57,4 +57,28 @@ export function blockRecords(snapshot: Snapshot): BlockRecord[] {
     const requests = taskId ? scopeRequests(snapshot, taskId) : [];
     return { ...row, scopeRequests: requests, ...(taskId && row.source === 'scope_request' ? { task: tasks.find((task) => task.id === taskId), page: 'tasks' as Page, target: taskId } : {}) };
   });
+}
+
+
+// The legacy attention projection remains available for Runs and diagnostic
+// navigation. The decision inbox is deliberately narrower.
+const operationalDecisionKinds = new Set(['unknown_live','scope_wait_stop','planning_expired','planning_failure','invalid_result','invalid_plan']);
+export function decisionRecords(snapshot: Snapshot): BlockRecord[] {
+  const filtered = blockRecords(snapshot).filter(row => {
+    if (row.decision) return !operationalDecisionKinds.has(row.decision.kind);
+    if (row.page === 'tasks' && ['human_decision','budget','check_configuration','scope'].includes(row.reason)) return true;
+    return row.id.startsWith('candidate:') && (snapshot.candidates ?? []).some(c=>c.id===row.target && c.state==='ready_to_land' && protectedCandidate(snapshot,c));
+  });
+  const groups = new Map<string, BlockRecord>();
+  const result: BlockRecord[] = [];
+  for (const row of filtered) {
+    const d = row.decision;
+    if (!d?.brief || d.status!=='open' || d.source_kind!=='planning_run') { result.push(row); continue; }
+    const { related_task_ids: _links, ...brief } = d.brief;
+    const key = JSON.stringify([d.document_version,d.authorization_version,d.kind,d.evidence,d.actions,brief]);
+    const first = groups.get(key);
+    if (first) { first.group = [...(first.group ?? [first.decision!]), d]; continue; }
+    groups.set(key,row); result.push(row);
+  }
+  return result;
 }

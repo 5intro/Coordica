@@ -15,7 +15,7 @@ const planningRun: PlanningRun = { baseline_version: 1, baseline_digest: 'fixtur
 const snapshot: Snapshot = { ...centerSnapshot, tasks: [{ ...localTask, hold_reason: 'scope_requested' }], scope_requests: [request], planning_runs: [planningRun] };
 const waitStopDecision: Decision = { id: 'wait-stop', version: 3, source_kind: 'scope_request', source_id: request.id, source_version: request.version, document_version: 7, authorization_version: 3, kind: 'scope_wait_stop', evidence: 'Original Run has not stopped', actions: ['inspect_run'], status: 'pending', resolution: '' };
 const client = new ApiClient('private-owner-token');
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); window.history.replaceState({}, "", "#"); });
 
 describe('read-only scope request facts', () => {
   it('shows queued requests without granting paths or changing task authorization', () => {
@@ -46,6 +46,7 @@ describe('read-only scope request facts', () => {
     const state = { ...snapshot, tasks: [{ ...localTask, version: 20, hold_reason: 'scope_requested' }], scope_requests: [{ ...request, state: 'blocked' }], blocks: [{ kind: 'task', object_id: localTask.id, reason: 'scope_requested', actions: ['inspect'] }, { kind: 'scope_request', object_id: request.id, reason: 'blocked', actions: [] }] };
     expect(blockRecords(state)).toHaveLength(1);
     const navigate = vi.fn();
+    window.history.replaceState({}, "", "#blocks?id="+encodeURIComponent("task:"+localTask.id));
     render(<Blocks snapshot={state} client={client} refresh={vi.fn()} navigate={navigate} />);
     const history = screen.getByRole('region', { name: '范围请求历史' });
     expect(history.textContent).toContain('阻断');
@@ -78,6 +79,7 @@ describe('read-only scope request facts', () => {
     const write = vi.spyOn(client, 'write');
     const navigate = vi.fn();
     const state: Snapshot = { ...snapshot, decisions: [{ ...waitStopDecision, status }], scope_requests: [{ ...request, id: 'another-request', run_id: 'another-run' }, request] };
+    if (status==="pending") window.history.replaceState({}, "", "#blocks?id="+encodeURIComponent("decision:"+waitStopDecision.id));
     const { container } = render(<Blocks snapshot={state} client={client} refresh={vi.fn()} navigate={navigate} />);
     if (status === 'resolved') fireEvent.click(within(screen.getByRole('region', { name: '阻断列表' })).getByRole('button', { name: /已处理/ }));
     expect(container.querySelector('form')).toBeNull();
@@ -96,6 +98,7 @@ describe('read-only scope request facts', () => {
   ])('reports unavailable original facts for $label without fallback navigation or writes', ({ requests }) => {
     const write = vi.spyOn(client, 'write');
     const navigate = vi.fn();
+    window.history.replaceState({}, "", "#blocks?id="+encodeURIComponent("decision:"+waitStopDecision.id));
     const { container } = render(<Blocks snapshot={{ ...snapshot, scope_requests: requests, decisions: [waitStopDecision] }} client={client} refresh={vi.fn()} navigate={navigate} />);
     expect(screen.getByText(/原始 Run 来源事实不可用/).textContent).toContain(request.id);
     expect(screen.queryByRole('button', { name: '核对原始 Run / 记录停止证明' })).toBeNull();

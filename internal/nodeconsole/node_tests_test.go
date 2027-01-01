@@ -68,6 +68,8 @@ func TestLocalOwnTestsProxyRejectsMismatchedOrDisabledRecords(t *testing.T) {
 		`{"permission":{"node_id":"foreign","enabled":true,"version":1},"tests":[],"checks":[]}`,
 		`{"permission":{"node_id":"own","enabled":false,"version":2},"tests":[{"id":"test","node_id":"own","task_id":"task","version":1}]}`,
 		`{"permission":{"node_id":"own","enabled":true,"version":1},"tests":[{"id":"test","node_id":"foreign","task_id":"task","version":1}]}`,
+		`{"permission":{"node_id":"own","enabled":true,"version":1},"tests":[],"executions":[{"id":"x","node_id":"foreign","task_id":"t","run_id":"r","checks":[{"name":"check"}]}]}`,
+		`{"permission":{"node_id":"own","enabled":true,"version":1},"tests":[],"executions":[{"id":"x","node_id":"own","task_id":"t","run_id":"r","checks":[{"name":"check","output":"not authorized"}]}]}`,
 	} {
 		h := (&Server{ExpectedNodeID: "own", API: clientFunc(func(context.Context, string, string, string, any) (json.RawMessage, error) { return []byte(body), nil })}).Handler()
 		w := httptest.NewRecorder()

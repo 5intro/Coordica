@@ -4,7 +4,7 @@ import { Glass } from '../components/material/Glass';
 import { reasonLabel, stateLabel } from '../components/ui';
 import type { RunnerPage } from './workspacePages';
 import { runnerAllows } from '../api/workspaceAccess';
-import { taskWait } from './runnerState';
+import { runnerHumanDecision, taskWait } from './runnerState';
 
 /** Same four pool presentation as Center. Counts and preview entries are taken
  * only from this node's authenticated snapshot, never from the Owner API. */
@@ -22,7 +22,7 @@ export function RunnerOverviewPools({ snapshot, stale, navigate }: {
   const tasks = tasksAllowed ? (snapshot.tasks ?? []).filter(task=>ownRunTasks.has(task.id) && (snapshot.assigned_task_ids?.includes(task.id)?assignedAllowed:runsAllowed)) : [];
   const requirements = claimedRequirementsAvailable ? (snapshot.workbench?.claimed_requirements ?? []).filter(req=>ownRunTasks.has(req.task_id)) : [];
   const reviews = reviewsAllowed ? snapshot.workbench?.reviews ?? [] : [];
-  const blocks = tasks.filter(task=>taskWait(task));
+  const blocks = tasks.filter(runnerHumanDecision);
   const titles = new Map(tasks.map(task=>[task.id,task.title]));
   const summarize = <T,>(records:T[], label:string, detail:(value:T)=>string): Preview[] =>
     records.length ? [{id:'summary',title:label,detail:detail(records[0])}] : [];
@@ -34,7 +34,7 @@ export function RunnerOverviewPools({ snapshot, stale, navigate }: {
     {page:'candidates',icon:'review',title:'审查池',entries:summarize(reviews,'本机审查回执',r=>stateLabel(r.state)+' · '+(titles.get(r.task_id) ? '关联任务已核对' : '原任务不可见')),
       count:reviewsAllowed?reviews.length:'—',empty:!reviewsAllowed?'未授权读取审查回执':snapshot.workbench?'尚无本机候选':'当前中心未提供审查回执',hint:'不代表独立评审或门禁通过。'},
     {page:'blocks',icon:'block',title:'阻断池',entries:summarize(blocks,'本机任务阻断',t=>taskWait(t) || reasonLabel(t.hold_reason)),
-      count:tasksAllowed?blocks.length:'—',empty:tasksAllowed?'暂无本机任务阻断':'未授权读取任务阻断',hint:'只显示本机可见任务的阻断。'},
+      count:tasksAllowed?blocks.length:'—',empty:tasksAllowed?'暂无本机任务阻断':'未授权读取任务阻断',hint:'仅显示需要人决定的本机任务；等待和异常在源页面。'},
   ].map(pool=>({...pool,countLabel:`${pool.title}本机可见记录数`})) as OverviewPool<RunnerPage,Preview>[];
   return <WorkspaceOverviewPools pools={pools} stale={stale} open={(page,title)=><a href={`#${page}`}
     onClick={event=>{event.preventDefault();navigate(page);}}>{title}</a>} row={entry=><li key={entry.id}><Glass className="work-card" radius={14}>

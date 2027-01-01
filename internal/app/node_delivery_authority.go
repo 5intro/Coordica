@@ -15,12 +15,13 @@ import (
 // A prepared integration candidate can have a different SHA than the
 // implementation Run. It retains the original authority across restart.
 type nodeDeliveryBinding struct {
-	Grant         nodedelivery.Grant
-	Phase         string
-	MergeIntentID string
-	LastReceipt   *nodedelivery.Receipt
-	LastOffered   time.Time
-	LastObserved  time.Time
+	Grant          nodedelivery.Grant
+	Phase          string
+	MergeIntentID  string
+	LastReceipt    *nodedelivery.Receipt
+	LastOffered    time.Time
+	LastObserved   time.Time
+	TestObservedAt time.Time
 }
 
 // nodeDeliveryContract derives a fixed publication contract solely from

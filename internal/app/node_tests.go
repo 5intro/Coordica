@@ -84,6 +84,9 @@ func (s *Service) NodeTests(ctx context.Context, a Actor, nodeID string) (domain
 			if err == nil {
 				out.Checks, err = ownNodeTestChecks(tx, nodeID)
 			}
+			if err == nil {
+				out.Executions, err = ownTestExecutions(tx, project.ID, nodeID)
+			}
 		}
 		return err
 	})

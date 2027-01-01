@@ -61,6 +61,7 @@ type NodeTestCheckRef struct {
 }
 
 type NodeTestsSnapshot struct {
+	Executions []TestExecution    `json:"executions"`
 	Checks     []NodeTestCheckRef `json:"checks"`
 	Permission NodeTestPermission `json:"permission"`
 	Tests      []NodeTest         `json:"tests"`

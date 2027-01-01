@@ -26,7 +26,7 @@ func (s *Server) nodeTests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.Permission.NodeID != s.ExpectedNodeID || result.Permission.Version < 0 ||
-		!result.Permission.Enabled && (len(result.Tests) > 0 || len(result.Checks) > 0) {
+		!result.Permission.Enabled && (len(result.Tests) > 0 || len(result.Checks) > 0 || len(result.Executions) > 0) {
 		problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回了不属于本机的测试权限或记录")
 		return
 	}
@@ -43,6 +43,20 @@ func (s *Server) nodeTests(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回了不一致的检查回执")
 			return
 		}
+	}
+	seenExecutions := map[string]bool{}
+	for _, execution := range result.Executions {
+		if execution.ID == "" || seenExecutions[execution.ID] || execution.NodeID != s.ExpectedNodeID || execution.TaskID == "" || execution.RunID == "" || execution.Detail != "" || len(execution.Checks) == 0 {
+			problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回了不属于本机的执行记录")
+			return
+		}
+		for _, check := range execution.Checks {
+			if check.Output != "" {
+				problem(w, http.StatusBadGateway, "invalid_center_response", "本机测试回执包含不允许的原始输出")
+				return
+			}
+		}
+		seenExecutions[execution.ID] = true
 	}
 	respond(w, http.StatusOK, result)
 }

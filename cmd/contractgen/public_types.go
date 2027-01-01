@@ -24,6 +24,7 @@ func publicTypes() []any {
 		domain.VerificationSpec{},
 		domain.VerificationRequest{},
 		domain.TestReport{},
+		domain.TestExecution{}, domain.DecisionBrief{}, domain.DecisionOption{}, domain.DecisionGroupMember{}, domain.DecisionGroupResolveRequest{},
 		domain.CheckPlan{},
 		domain.TestReadiness{},
 		domain.RequirementLinkRequest{})

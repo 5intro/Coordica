@@ -8,6 +8,7 @@ import { useAction } from '../../hooks/useAction';
 import { useRouteField } from '../../hooks/useRouteField';
 import { TestWorkspaceTabs } from './TestWorkspaceTabs';
 import './catalog.css';
+import { TestExecutionList } from './TestExecutionHistory';
 
 function ownTaskIDs(snapshot: NodeSnapshot) {
   return new Set((snapshot.runs??[]).filter(run=>run.node_id===snapshot.node.id).map(run=>run.task_id));
@@ -35,14 +36,35 @@ export function RunnerOwnTests({snapshot,stale,receipts,refresh,client:provided}
   // A compatibility client must keep its existing receipt display, never call
   // a speculative mutation endpoint. On new Center, definitions are primary
   // except for an exact receipt deep link (including an unavailable receipt).
-  const current=supported && !receiptID && tab==='own'?'own':'receipts';
+  const current=supported && !receiptID && (tab==='own'||tab==='executions')?tab:'receipts';
   return <div className="testing-center test-workspace">
-    <TestWorkspaceTabs tabs={([['own','我的测试条目'],['receipts','本机检查回执']] as const)}
-      selected={current} onChange={id=>setTab(id,id==='own'?['id']:[])}/>
+    <TestWorkspaceTabs tabs={([['own','我的测试条目'],['executions','真实执行记录'],['receipts','本机检查回执']] as const)}
+      selected={current} onChange={id=>setTab(id,id!=='receipts'?['id']:[])}/>
     {!supported && <p className="hold" role="status">当前中心尚未声明 Runner 自主管理测试能力；请更新两端。已有检查回执仍可查看。</p>}
     {current==='receipts'?receipts:!allowed?<Empty title="本机测试权限未启用">已配对且有项目时默认启用，Owner 可在中心关闭或恢复。不会读取其他节点测试或创建未批准执行。</Empty>
-      : <OwnTestCatalog key={snapshot.node.id} snapshot={snapshot} stale={stale} refresh={refresh} client={provided}/>}
+      : current==='executions'?<RunnerExecutionHistory key={snapshot.node.id} snapshot={snapshot} stale={stale} client={provided}/>: <OwnTestCatalog key={snapshot.node.id} snapshot={snapshot} stale={stale} refresh={refresh} client={provided}/>}
   </div>;
+}
+
+function RunnerExecutionHistory({snapshot,stale,client:provided}:{snapshot:NodeSnapshot;stale:boolean;client?:NodeTestsClient}) {
+ const client=useMemo(()=>provided??new NodeTestsClient(),[provided]);
+ const [page,setPage]=useState<NodeTestPage>();
+ const [error,setError]=useState('');
+ const [revision,setRevision]=useState(0);
+ const allowed=nodeTestsAllowed(snapshot,'read_own_tests');
+ useEffect(()=>{
+   if(stale||!allowed){setPage(undefined);return;}
+   const controller=new AbortController();
+   setError('');setPage(undefined);
+   void client.read(snapshot.node.id,controller.signal).then(value=>{if(!controller.signal.aborted)setPage(value);})
+    .catch(e=>{if(!controller.signal.aborted)setError(messageOf(e));});
+   return ()=>controller.abort();
+ },[client,snapshot.node.id,stale,allowed,revision]);
+ const own=ownTaskIDs(snapshot);
+ if(stale||!allowed)return <Empty title="当前权限或连接无法核对">已隐藏历史测试记录。</Empty>;
+ if(page&&!page.permission.enabled)return <Empty title="本机测试权限未启用"/>;
+ const records=page?.executions?.filter(e=>e.node_id===snapshot.node.id&&own.has(e.task_id));
+ return <TestExecutionList runner records={records} error={error||(page&&page.executions==null?'当前中心不提供统一执行记录，请更新两端。':'')} snapshot={{tasks:snapshot.tasks,nodes:[snapshot.node]}} onRefresh={()=>setRevision(v=>v+1)}/>;
 }
 
 function OwnTestCatalog({snapshot,stale,refresh,client:provided}:{snapshot:NodeSnapshot;stale:boolean;refresh:()=>void;client?:NodeTestsClient}) {

@@ -93,7 +93,7 @@ describe('Overview factual work lists', () => {
 
   it('uses four real pools with activity counts, scrollable pools and source navigation', () => {
     const requirements = Array.from({ length: 7 }, (_, index) => ({ id: `req-${index}`, version: 1, title: `需求 ${index}`, body: '原文', created_at: '' }));
-    const tasks = Array.from({ length: 7 }, (_, index) => ({ ...localTask, id: `task-${index}`, title: `工作 ${index}`, requirement_ids: [`req-${index}`], state: index === 6 ? 'integrated' : 'ready', hold_reason: index === 0 ? '需要预算调整' : '' }));
+    const tasks = Array.from({ length: 7 }, (_, index) => ({ ...localTask, id: `task-${index}`, title: `工作 ${index}`, requirement_ids: [`req-${index}`], state: index === 6 ? 'integrated' : 'ready', hold_reason: index === 0 ? 'budget' : '' }));
     const navigate = show({ ...centerSnapshot, requirements, tasks, candidates: [{ ...candidate, task_id: 'task-1' }, { ...candidate, id: 'history', state: 'landed' }] });
     for (const name of ['需求池', '任务池']) {
       const pool = within(screen.getByRole('region', { name }));
@@ -109,7 +109,7 @@ describe('Overview factual work lists', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开审查页面 →' }));
     expect(navigate).toHaveBeenCalledWith('candidates', candidate.id);
     const blocks = within(screen.getByRole('region', { name: '阻断池' }));
-    expect(blocks.getByText('需要预算调整')).toBeTruthy();
+    expect(blocks.getByText('预算限制')).toBeTruthy();
     expect(blocks.getByLabelText('阻断池活动总数').textContent).toBe('1');
     fireEvent.click(blocks.getByRole('button'));
     expect(screen.getByRole('dialog', { name: '工作 0' })).toBeTruthy();

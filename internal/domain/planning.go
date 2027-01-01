@@ -148,10 +148,24 @@ type ScopeProposal struct {
 	Paths           []string `json:"paths"`
 	Reason          string   `json:"reason"`
 }
+type DecisionOption struct {
+	Action string `json:"action"`
+	Label  string `json:"label"`
+	Impact string `json:"impact"`
+}
+type DecisionBrief struct {
+	Question       string           `json:"question"`
+	Why            string           `json:"why"`
+	Options        []DecisionOption `json:"options"`
+	Recommendation string           `json:"recommendation"`
+	Rationale      string           `json:"rationale"`
+	RelatedTaskIDs []string         `json:"related_task_ids"`
+}
 type MajorDecisionProposal struct {
-	Kind     string   `json:"kind"`
-	Evidence string   `json:"evidence"`
-	Actions  []string `json:"actions"`
+	Brief    *DecisionBrief `json:"brief,omitempty"`
+	Kind     string         `json:"kind"`
+	Evidence string         `json:"evidence"`
+	Actions  []string       `json:"actions"`
 }
 type LeaderResult struct {
 	TaskApprovals  []DraftTaskApprovalProposal `json:"task_approvals,omitempty"`
@@ -210,18 +224,19 @@ type PlanningRun struct {
 	TaskIDs               []string              `json:"task_ids"`
 }
 type Decision struct {
-	ID                   string   `json:"id"`
-	Version              int64    `json:"version"`
-	SourceKind           string   `json:"source_kind"`
-	SourceID             string   `json:"source_id"`
-	SourceVersion        int64    `json:"source_version"`
-	DocumentVersion      int64    `json:"document_version"`
-	AuthorizationVersion int64    `json:"authorization_version"`
-	Kind                 string   `json:"kind"`
-	Evidence             string   `json:"evidence"`
-	Actions              []string `json:"actions"`
-	Status               string   `json:"status"`
-	Resolution           string   `json:"resolution"`
+	Brief                *DecisionBrief `json:"brief,omitempty"`
+	ID                   string         `json:"id"`
+	Version              int64          `json:"version"`
+	SourceKind           string         `json:"source_kind"`
+	SourceID             string         `json:"source_id"`
+	SourceVersion        int64          `json:"source_version"`
+	DocumentVersion      int64          `json:"document_version"`
+	AuthorizationVersion int64          `json:"authorization_version"`
+	Kind                 string         `json:"kind"`
+	Evidence             string         `json:"evidence"`
+	Actions              []string       `json:"actions"`
+	Status               string         `json:"status"`
+	Resolution           string         `json:"resolution"`
 }
 type DecisionResolveRequest struct {
 	ExpectedVersion       int64  `json:"expected_version"`
@@ -304,4 +319,17 @@ type ScopeResolutionRequest struct {
 	ExpectedTaskVersion int64  `json:"expected_task_version"`
 	Action              string `json:"action"`
 	Reason              string `json:"reason"`
+}
+
+// A group records one advisory choice against every independently fenced
+// planning source. It never performs task/project/candidate authorization.
+type DecisionGroupMember struct {
+	ID                    string `json:"id"`
+	ExpectedVersion       int64  `json:"expected_version"`
+	ExpectedSourceVersion int64  `json:"expected_source_version"`
+}
+type DecisionGroupResolveRequest struct {
+	Members  []DecisionGroupMember `json:"members"`
+	Action   string                `json:"action"`
+	Evidence string                `json:"evidence"`
 }

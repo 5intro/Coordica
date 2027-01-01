@@ -53,7 +53,11 @@ func TestNodeTestsPrivatePermissionsAndEvidence(t *testing.T) {
 		if err := tx.Put("run", r.ID, r); err != nil {
 			return err
 		}
-		g := nodedelivery.Grant{DeliveryID: "delivery_fixture", TaskID: r.TaskID, NodeID: r.NodeID, RunID: r.ID, Spec: domain.PullRequestSpec{Head: r.Head}, Checks: []domain.Check{{Name: "unit"}}}
+		p, err := getProject(tx)
+		if err != nil {
+			return err
+		}
+		g := nodedelivery.Grant{ProjectID: p.ID, DeliveryID: "delivery_fixture", TaskID: r.TaskID, NodeID: r.NodeID, RunID: r.ID, Spec: domain.PullRequestSpec{Head: r.Head}, Checks: []domain.Check{{Name: "unit"}}}
 		rec := nodedelivery.Receipt{Grant: g, Stage: "branch_pending", Evidence: &nodedelivery.Evidence{Quiescent: true, Head: r.Head, Checks: []domain.CheckResult{{Name: "unit", Passed: true, ExitCode: 0}}}}
 		return tx.Put("node_delivery", r.TaskID, nodeDeliveryBinding{Grant: g, LastReceipt: &rec})
 	}); err != nil {
@@ -66,8 +70,12 @@ func TestNodeTestsPrivatePermissionsAndEvidence(t *testing.T) {
 		t.Fatalf("missing receipt %+v", v)
 	}
 	view, err := f.s.NodeTests(ctx, f.node, f.node.NodeID)
-	if err != nil || len(view.Checks) != 1 || view.Checks[0].DeliveryID != "delivery_fixture" {
+	if err != nil || len(view.Checks) != 1 || view.Checks[0].DeliveryID != "delivery_fixture" || len(view.Executions) != 1 || view.Executions[0].NodeID != f.node.NodeID || view.Executions[0].Result != "passed" {
 		t.Fatalf("bad listing %+v %v", view, err)
+	}
+	foreign, foreignErr := f.s.NodeTests(ctx, other, other.NodeID)
+	if foreignErr != nil || len(foreign.Executions) != 0 {
+		t.Fatal("foreign execution leak", foreign, foreignErr)
 	}
 	save.ExpectedVersion = 2
 	save.Test.Procedure = "Different test"
@@ -81,7 +89,7 @@ func TestNodeTestsPrivatePermissionsAndEvidence(t *testing.T) {
 	_, err = f.s.SaveNodeTest(ctx, f.node, "save", domain.NodeTestSave{PermissionVersion: 0, Test: d})
 	assertNodeConsoleError(t, err, "forbidden")
 	view, err = f.s.NodeTests(ctx, f.node, f.node.NodeID)
-	if err != nil || view.Permission.Enabled || view.Permission.Version != 1 || len(view.Tests) != 0 || len(view.Checks) != 0 {
+	if err != nil || view.Permission.Enabled || view.Permission.Version != 1 || len(view.Tests) != 0 || len(view.Checks) != 0 || len(view.Executions) != 0 {
 		t.Fatalf("disabled view leaked %+v %v", view, err)
 	}
 	ownerView, err := f.s.NodeTests(ctx, f.owner, f.node.NodeID)

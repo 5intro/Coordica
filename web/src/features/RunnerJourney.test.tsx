@@ -180,7 +180,7 @@ it('shows unconfirmed stops and read-only Agent choices separately from capabili
     ] } });
   await screen.findByText(assigned.title);
   click('阻断池');
-  expect(screen.getByText('原执行尚未确认停止')).toBeTruthy();
+  expect(screen.queryByText('原执行尚未确认停止')).toBeNull();
   click('Agent 管理');
   expect(screen.getByText('模型 · fixture-a')).toBeTruthy();
   expect(screen.getByText('思考强度 · high')).toBeTruthy();

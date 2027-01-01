@@ -1,4 +1,4 @@
-import type { NodeSnapshot } from '../api.generated';
+import type { NodeSnapshot, TestExecution } from '../api.generated';
 import { ApiClient, ApiError } from './client';
 
 export type NodeTestPermission = { node_id: string; version: number; enabled: boolean };
@@ -10,7 +10,7 @@ export type NodeTest = {
 };
 export type NodeTestDraft = Omit<NodeTest,'node_id'|'version'|'evidence'>;
 export type NodeTestCheckRef = { task_id:string; run_id:string; delivery_id?:string; check_name:string; commit:string; state:'passed'|'failed'; source:'run'|'node_delivery' };
-export type NodeTestPage = { permission: NodeTestPermission; tests: NodeTest[]; checks:NodeTestCheckRef[] };
+export type NodeTestPage = { permission: NodeTestPermission; tests: NodeTest[]; checks:NodeTestCheckRef[]; executions?:TestExecution[] | null };
 
 export function nodeTestsSupported(value: unknown): boolean {
   const snapshot=value as { workspace_access?: {capabilities?: string[] | null}|null; node_tests_supported?: boolean };
@@ -47,7 +47,8 @@ export class NodeTestsClient {
     if (!result || !validTestPermission(result.permission,nodeID) || !Array.isArray(result.tests) || !Array.isArray(result.checks)
       || result.checks.some(check=>!check || !check.task_id || !check.run_id || !check.check_name || !check.commit || !['run','node_delivery'].includes(check.source) || !['passed','failed'].includes(check.state))
       || result.tests.some(test=>!validNodeTest(test,nodeID)) || new Set(result.tests.map(test=>test.id)).size!==result.tests.length
-      || !result.permission.enabled && (result.tests.length || result.checks.length)) throw invalid();
+      || (result.executions != null && (!Array.isArray(result.executions) || result.executions.some(e=>!e || e.node_id!==nodeID || !e.task_id || !e.run_id || !e.id || e.detail || !e.checks?.length || e.checks.some(c=>c.output))))
+      || !result.permission.enabled && (result.tests.length || result.checks.length || result.executions?.length)) throw invalid();
     return result;
   }
   async save(nodeID:string, permissionVersion:number, expectedVersion:number, test:NodeTestDraft) {
