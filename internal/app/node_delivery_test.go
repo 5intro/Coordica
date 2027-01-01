@@ -3,11 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
-	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"coordica/internal/domain"
@@ -35,13 +31,6 @@ func nodeDeliveryFixtureWithMode(t *testing.T, checks []domain.Check, suite *dom
 }
 func nodeDeliveryFixtureWithLocalCenter(t *testing.T, checks []domain.Check, suite *domain.TestSuite, mode string, local bool) (*itFixture, *testPullHost) {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("local URL-rewrite executable fixture Linux/macOS only")
-	}
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("Python test wrapper unavailable")
-	}
 	ctx := context.Background()
 	f, h := hostedFixture(t)
 	f.localCenter = local
@@ -51,14 +40,9 @@ func nodeDeliveryFixtureWithLocalCenter(t *testing.T, checks []domain.Check, sui
 	if _, err = f.s.BindTaskWorkShare(ctx, f.owner, "delivery-binding", task.ID, domain.TaskWorkShareRequest{ExpectedVersion: task.Version, WorkShareID: share.ID, Reason: "合成交付"}); err != nil {
 		t.Fatal(err)
 	}
-	// A test-only executable maps exactly the fake HTTPS fixture to the private
-	// temporary local bare repository. It rejects every other remote URL.
-	wrapper := filepath.Join(t.TempDir(), "fixture-git")
-	code := fmt.Sprintf("#!%s\nimport os,sys\na=[%q if x=='https://github.com/owner/repo' else x for x in sys.argv[1:]]\nif any('://' in x for x in a): sys.exit(90)\nos.execv(%q,[%q]+a)\n", python, f.remote, f.g.GitPath, f.g.GitPath)
-	if err = os.WriteFile(wrapper, []byte(code), 0700); err != nil {
-		t.Fatal(err)
-	}
-	f.w.Git = gitops.New(wrapper)
+	// Native, isolated fixture wrapper supports Windows and POSIX without
+	// changing Git's global configuration or contacting the Internet.
+	f.w.Git = gitops.New(fixtureGitExecutable(t, f.g.GitPath, f.remote))
 	if err = f.s.DB.Update(ctx, func(tx *store.Tx) error {
 		p, err := getProject(tx)
 		if err != nil {

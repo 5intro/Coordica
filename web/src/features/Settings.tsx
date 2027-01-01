@@ -4,11 +4,12 @@ import { ApiClient } from '../api/client';
 import { duration, Feedback, SectionTitle, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
 import type { DeliverySnapshot } from './NodeDelivery';
+import type {PublicationPreviewSupport} from './PublicationResponsibility';
 import { PublicationSettings } from './PublicationSettings';
 import type { SettingsSection } from './WorkspaceNavigation';
 
 export function Settings({ section, project, client, refresh, snapshot, snapshotStale }: {
-  snapshot?: Snapshot & DeliverySnapshot;
+  snapshot?: Snapshot & DeliverySnapshot & PublicationPreviewSupport;
   snapshotStale?: boolean;
   section: SettingsSection;
   project: Project;
@@ -36,7 +37,7 @@ export function Settings({ section, project, client, refresh, snapshot, snapshot
   return <><SectionTitle title="项目设置" /><Feedback {...action} /><div className="settings-groups">
     {/* Keep the editor and any in-flight save alive when switching categories. */}
     {(openedPublication || section === 'publication') && <div hidden={section !== 'publication'}>
-      <PublicationSettings key={project.publication?.mode ?? 'git'} project={project} nodes={snapshot?.nodes ?? []} nodeDeliverySupported={snapshot?.node_delivery_supported === true} nodeCenterMergeSupported={snapshot?.node_center_merge_supported === true} snapshotStale={snapshotStale} client={client} refresh={refresh} />
+      <PublicationSettings key={project.publication?.mode ?? 'git'} project={project} nodes={snapshot?.nodes ?? []} nodeDeliverySupported={snapshot?.node_delivery_supported === true} nodeCenterMergeSupported={snapshot?.node_center_merge_supported === true} snapshotStale={snapshotStale} transitionSupported={snapshot?.publication_transition_supported===true} snapshot={snapshot} client={client} refresh={refresh} />
     </div>}
     {section === 'control' && <section aria-labelledby="project-control">
       <h2 id="project-control">项目控制</h2>

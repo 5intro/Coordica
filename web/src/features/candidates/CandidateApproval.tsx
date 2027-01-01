@@ -1,10 +1,11 @@
 import type { Candidate } from '../../api.generated';
 import { short } from '../../components/ui';
 
-type Props = { candidate: Candidate; busy: boolean; approve: () => void };
+type Props = { candidate: Candidate; busy: boolean; approve: () => void; blocked?:boolean };
 
-export function CandidateApproval({ candidate, busy, approve }: Props) {
+export function CandidateApproval({ candidate, busy, approve, blocked=false }: Props) {
   if (!candidate.protected) return null;
+  if(blocked)return <section className="protected-notice"><strong>受保护变化 · 不可使用旧发布批准</strong><p>此候选仅审查或已迁移。旧批准仅保留为历史，不授权当前发布与合并。</p></section>;
   const canApprove = candidate.commit && candidate.approved_commit !== candidate.commit && candidate.state === 'ready_to_land';
   return <section className="protected-notice">
     <strong>包含受保护变化</strong>

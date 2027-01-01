@@ -95,6 +95,12 @@ func NodeCenterFinalMerge(p Project) bool {
 
 func GitHubPublication(p Project) bool { return p.Publication != nil && p.Publication.Mode == "github" }
 
+// ReviewOnlyPublication allows local build/check/review but no remote branch,
+// PR, hosted review state or target-branch write.
+func ReviewOnlyPublication(p Project) bool {
+	return p.Publication != nil && p.Publication.Mode == "review_only"
+}
+
 var githubName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$`)
 
 func GitHubRepository(remote string) (string, error) {
@@ -120,9 +126,9 @@ func ValidatePublication(p Project) error {
 	if (policy.DeliveryMode == "node" || policy.DeliveryMode == "node_center_merge") && policy.Mode != "github" {
 		return Fail("invalid_input", "节点自主交付需要 GitHub 发布")
 	}
-	if policy.Mode == "" || policy.Mode == "git" {
+	if policy.Mode == "" || policy.Mode == "git" || policy.Mode == "review_only" {
 		if len(policy.RequiredChecks) != 0 || len(policy.ReviewProviders) != 0 {
-			return Fail("invalid_input", "本地 Git 模式不接受 GitHub 检查配置")
+			return Fail("invalid_input", "本地 Git 或仅审查模式不接受 GitHub 检查配置")
 		}
 		return nil
 	}

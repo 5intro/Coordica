@@ -1149,9 +1149,11 @@ func (g *Client) Fetch(ctx context.Context, repo, remote, ref string) (OID, erro
 }
 
 type PublishResult struct {
-	Expected  OID
-	Candidate OID
-	Observed  OID
+	// WriteAttempted is conservative: set before starting Git push. False proves this call did not launch a push.
+	WriteAttempted bool
+	Expected       OID
+	Candidate      OID
+	Observed       OID
 }
 
 // Publish enforces both fast-forward ancestry and an explicit expected-OID
@@ -1188,6 +1190,7 @@ func (g *Client) Publish(ctx context.Context, repo, remote, ref string, m, c OID
 	if r.Observed != m {
 		return r, ErrCAS
 	}
+	r.WriteAttempted = true
 	pushOut, pushErr := g.run(ctx, repo, g.authEnv(dir), "push", "--porcelain", "--no-verify", "--force-with-lease="+ref+":"+string(m), "--", dir, string(c)+":"+ref)
 	if ctx.Err() != nil {
 		return r, fault("publish", errors.Join(ErrUnknown, pushErr, ctx.Err()), "context ended; query remote before retry")
@@ -1199,11 +1202,23 @@ func (g *Client) Publish(ctx context.Context, repo, remote, ref string, m, c OID
 	if pushErr == nil && r.Observed == c {
 		return r, nil
 	}
-	if pushErr != nil && strings.Contains(string(pushOut), "(stale info)") {
+	if pushErr != nil && !errors.Is(pushErr, process.ErrTreeNotStopped) && explicitLeaseRejection(pushOut, ref) {
 		return r, errors.Join(ErrCAS, pushErr)
 	}
 	if pushErr != nil && r.Observed == m {
 		return r, pushErr
 	}
 	return r, fault("publish", errors.Join(ErrUnknown, pushErr), "query intent and remote before retry")
+}
+
+// Only a structured porcelain status for this exact destination is a
+// reliable lease rejection. Other output or transport errors stay ambiguous.
+func explicitLeaseRejection(out []byte, ref string) bool {
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Split(strings.TrimSuffix(line, "\r"), "\t")
+		if len(fields) == 3 && fields[0] == "!" && strings.HasSuffix(fields[1], ":"+ref) && fields[2] == "[rejected] (stale info)" {
+			return true
+		}
+	}
+	return false
 }

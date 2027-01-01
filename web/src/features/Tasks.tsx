@@ -1,4 +1,6 @@
 import { FixedCandidateHandoff } from './FixedCandidateHandoff';
+import { IntegrationHoldStatus } from './IntegrationHoldStatus';
+import { integrationHoldSummary, taskHeldCandidate, unknownPublication } from './integrationHoldModel';
 import { RepositoryNetworkStatus } from './NetworkSettings';
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import type { Snapshot, Task } from '../api.generated';
@@ -12,6 +14,7 @@ import type { ScopePreviewSnapshot } from './ScopePreview';
 import { TaskRouting } from './TaskRouting';
 import { TaskForm } from './TaskForm';
 import { WorkShares, TaskWorkShare, dispatchWaitLabel, workShareSupported, nodeIdentity, type SharedTask, type ShareSnapshot } from './WorkShares';
+import {PublicationResponsibility,usePublicationApprovalPreview} from './PublicationResponsibility';
 import { TaskAllowedPaths, TaskApprovalEvidence } from './TaskApprovalEvidence';
 import { LeaderTaskApprovalEvidence } from './LeaderTaskApprovalEvidence';
 import { LeaderDraftAssessment } from './LeaderDraftAssessment';
@@ -92,6 +95,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
             <tbody>{shown.map((item) => {
               const run = (snapshot.runs ?? []).find((r) => r.id === item.current_run_id);
               const isSelected = item.id === selected;
+              const integrationWait = integrationHoldSummary(taskHeldCandidate(snapshot,item));
               return <tr key={item.id} ref={isSelected ? selectedRow : undefined}><td>
                 <Glass className={`work-card ${isSelected ? 'selected-record' : ''}`} radius={14}>
                   <div className="collection-item">
@@ -99,6 +103,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
                       <button className="text-button" aria-pressed={isSelected} onClick={() => setSelected(item.id)}>{item.title}</button>
                       <Status value={statusFor(item)}/>
                     </div>
+                    {integrationWait && <small className="collection-hold">{integrationWait}</small>}
                     {item.dispatch_wait_reason && <small className="collection-hold">{dispatchWaitLabel(item.dispatch_wait_reason)}</small>}
                     {item.hold_reason && <small className="collection-hold">阻断原因：{reasonLabel(item.hold_reason)}</small>}
                     <span className="collection-item-meta">
@@ -138,6 +143,8 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   const [submittedRepair, setSubmittedRepair] = useState('');
   const runs = (snapshot.runs ?? []).filter((run) => run.task_id === task.id);
   const candidate = snapshot.candidates?.find((item) => item.id === task.current_candidate_id && item.task_id === task.id);
+  const publicationWait = taskHeldCandidate(snapshot,task);
+  const remoteUnknown = unknownPublication(publicationWait);
   const currentRun = runs.find((run) => run.id === task.current_run_id);
   const sourceRun = runs.find((run) => run.id === candidate?.source_run_id);
   const repairDecision = repairDecisionFor(snapshot, task);
@@ -158,6 +165,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   const explainPausedResources = !snapshotStale && !terminal && task.hold_reason === 'paused'
     && Boolean(task.hot_resources?.length) && runs.some((run) => run.kind === 'implement');
   const pendingApproval = task.state === 'draft';
+  const publicationPreview=usePublicationApprovalPreview(client,snapshot,task,undefined,pendingApproval,Boolean(snapshotStale));
   const scopeIssue = pendingApproval ? snapshot.task_scope_issues?.[task.id] : undefined;
   const explainApprovalScope = pendingApproval && task.tool === 'codex';
   const goal = snapshot.planning_document;
@@ -167,6 +175,9 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
   const usedPilotClaim = Boolean(task.codex_pilot_node_id && task.generation > 0 && !task.current_candidate_id);
   const pilotNode = snapshot.nodes?.find((node) => node.id === task.codex_pilot_node_id);
   async function transition(command: string, message: string) {
+    if(command==='approve'&&!publicationPreview.ready)return;
+    // A pending remote result is not a failed execution to be replayed.
+    if (command === 'resume' && remoteUnknown) return;
     if (command === 'resume' && rejectedRepair && repairDecision) {
       if (!repairMayResume || !window.confirm('仅恢复当前固定候选在原主机的下一轮返修？此次使用一次已获授权的修复额度，不扩大权限，后续仍须重新验证和审查。')) return;
       if (await action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/resume`, repairResumeRequest(task, repairDecision)),
@@ -176,15 +187,16 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     void action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/${command}`, { expected_version: task.version }), message);
   }
   return <article className="panel task-detail"><div className="record-meta"><Status value={taskDisplayState(task, runs)} /></div>{!pendingApproval && task.codex_pilot_node_id && <p>Codex 内测执行主机 {pilotNode?.name ?? task.codex_pilot_node_id}</p>}<details><summary>技术详情</summary><p>任务：<code>{task.id}</code> · v{task.version}</p><p>候选：<code>{task.current_candidate_id || '无'}</code></p><p>运行：<code>{task.current_run_id || '无'}</code></p><p>阻断原因原始值：<code>{task.hold_reason || '无'}</code></p></details><h2>{task.title}</h2><a className="pool-detail-link" href={`#tasks?id=${encodeURIComponent(task.id)}`}>任务永久链接</a><details><summary>技术详情：授权版本</summary><div className="contract-meta"><span>契约 v{task.version}</span><span>授权 v{task.authorization_version}</span><span>分配代次 {task.generation}</span></div></details>
-    <FixedCandidateHandoff task={task} snapshot={snapshot} client={client} refresh={refresh} stale={snapshotStale}/>
-    <TaskRouting key={`roles:${task.version}`} task={task} snapshot={snapshot} stale={snapshotStale} client={client} refresh={refresh} />
-    <TaskWorkShare key={task.version} task={task} snapshot={snapshot} snapshotStale={snapshotStale} client={client} refresh={refresh} />
+    <FixedCandidateHandoff task={task} snapshot={snapshot} client={client} refresh={refresh} stale={snapshotStale || remoteUnknown}/>
+    <TaskRouting key={`roles:${task.version}`} task={task} snapshot={snapshot} stale={snapshotStale || remoteUnknown} client={client} refresh={refresh} />
+    <TaskWorkShare key={task.version} task={task} snapshot={snapshot} snapshotStale={snapshotStale || remoteUnknown} client={client} refresh={refresh} />
     {(linkedRun || candidate) && <nav className="task-record-links" aria-label="任务记录">
       {linkedRun && <a href={`#runs?id=${encodeURIComponent(linkedRun.id)}`}>
         {currentRun ? '查看当前 Run' : '查看候选来源 Run'}
       </a>}
       {candidate && <a href={`#candidates?id=${encodeURIComponent(candidate.id)}`}>查看当前候选</a>}
     </nav>}
+    {publicationWait && <IntegrationHoldStatus candidate={publicationWait} snapshot={snapshot} refresh={refresh} surface="task" stale={snapshotStale}/> }
     {task.hold_reason && <p className="hold">
       阻断原因：{repairDecision ? repairReasonLabel(repairDecision.reason) : reasonLabel(task.hold_reason)}
       {repairDecision && <>。{repairDecision.message} {repairEntry && <a href={`#blocks?id=${encodeURIComponent(repairEntry.id)}`}>查看原机返修决策 →</a>}</>}
@@ -201,12 +213,13 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     <LeaderDraftAssessment key={`${snapshot.project?.id}:${task.id}:${task.version}:${task.authorization_version}:${snapshot.planning_document?.version}:${snapshot.planning_document?.authorization_version}`} task={task} snapshot={snapshot} client={client} refresh={refresh} stale={snapshotStale} />
     {pendingApproval && <TaskApprovalEvidence task={task} runner={pilotNode} nodes={snapshot.nodes ?? []} snapshotStale={Boolean(snapshotStale)} scopeIssue={scopeIssue} />}
     {explainApprovalScope && <p id={approvalScopeId} className="muted">此处仅授权 Runner 启动任务。工作台无法处理 Codex 命令审批。</p>}
+    {pendingApproval&&<PublicationResponsibility state={publicationPreview} snapshot={snapshot}/>}
     <div className="actions task-actions">
-      {pendingApproval && <button className="primary" disabled={action.busy || Boolean(scopeIssue && !snapshotStale)}
+      {pendingApproval && <button className="primary" disabled={action.busy || !publicationPreview.ready || Boolean(scopeIssue && !snapshotStale)}
         aria-describedby={explainApprovalScope ? approvalScopeId : undefined}
         onClick={() => transition('approve', '任务契约已批准。')}>批准执行</button>}
       {!terminal && (blocked
-        ? <button className="secondary" disabled={action.busy || usedPilotClaim || (rejectedRepair && !repairMayResume)}
+        ? <button className="secondary" disabled={action.busy || usedPilotClaim || remoteUnknown || (rejectedRepair && !repairMayResume)}
           onClick={() => transition('resume', '已请求恢复任务。')}>{resumeLabel}</button>
         : <button className="secondary" disabled={action.busy}
           onClick={() => transition('pause', '已请求暂停任务。')}>暂停</button>)}

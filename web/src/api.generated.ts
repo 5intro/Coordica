@@ -1758,6 +1758,8 @@ export interface CheckResult {
   duration_seconds: number;
 }
 export interface Candidate {
+  delivery_migration?: CandidateDeliveryMigrationReceipt | null;
+  integration_hold?: IntegrationHold | null;
   node_delivery?: NodeDeliverySummary | null;
   review_rules?: ReviewRules | null;
   maintainability_advisory?: string;
@@ -1814,6 +1816,7 @@ export interface Snapshot {
   scope_preview_supported?: boolean;
   task_lifecycle_routing?: boolean;
   task_scope_issues?: Record<string, ScopePathIssue>;
+  publication_transition_supported?: boolean;
   node_delivery_supported?: boolean;
   node_center_merge_supported?: boolean;
   work_share_routing?: boolean;
@@ -2000,6 +2003,138 @@ export interface PublicationPolicy {
 export interface PublicationRequest {
   expected_version: number;
   policy: PublicationPolicy;
+}
+export interface IntegrationHold {
+  candidate_id: string;
+  candidate_version: number;
+  commit: string;
+  stage: string;
+  code: string;
+  message: string;
+  last_attempt: string;
+  retry_at: string;
+  failures: number;
+  shared_repository?: boolean;
+  intent_id?: string;
+}
+export interface PublicationTransitionRequest {
+  expected_version: number;
+  policy: PublicationPolicy;
+}
+export interface PublicationTransitionConfirmation {
+  expected_version: number;
+  policy: PublicationPolicy;
+  preview_digest: string;
+  reason: string;
+}
+export interface PublicationTransitionPreview {
+  project_version: number;
+  current_policy: PublicationPolicy;
+  requested_policy: PublicationPolicy;
+  digest: string;
+  allowed: boolean;
+  blockers: (PublicationTransitionBlocker)[] | null;
+  tasks: (PublicationTaskImpact)[] | null;
+  candidates: (PublicationCandidateImpact)[] | null;
+  nodes: (PublicationNodeImpact)[] | null;
+  center_adapter_available: boolean;
+}
+export interface PublicationApprovalPreview {
+  project_version: number;
+  task_id: string;
+  task_version: number;
+  candidate_id?: string;
+  candidate_version?: number;
+  candidate_commit?: string;
+  current_policy: PublicationPolicy;
+  effective_policy: PublicationPolicy;
+  publisher: string;
+  source_node_id?: string;
+  development_node_id: string;
+  review_node_id: string;
+  merge_node_id: string;
+  issues: (string)[] | null;
+  center_adapter_available: boolean;
+  publication_blocked: boolean;
+  requires_publication_approval: boolean;
+}
+export interface PublicationTransitionBlocker {
+  kind: string;
+  id: string;
+  reason: string;
+}
+export interface PublicationTaskImpact {
+  task_id: string;
+  task_version: number;
+  task_title: string;
+  state: string;
+  development_node_id: string;
+  review_node_id: string;
+  merge_node_id: string;
+  current_publisher: string;
+  requested_publisher: string;
+  issues: (string)[] | null;
+}
+export interface PublicationCandidateImpact {
+  candidate_id: string;
+  candidate_version: number;
+  task_id: string;
+  state: string;
+  commit: string;
+  approved_commit: string;
+  current_publisher: string;
+  requested_publisher: string;
+  issues: (string)[] | null;
+}
+export interface PublicationNodeImpact {
+  node_id: string;
+  node_name: string;
+  local_center: boolean;
+  currently_eligible: boolean;
+  requested_eligible: boolean;
+  issues: (string)[] | null;
+}
+export interface CandidateDeliveryMigrationPreviewRequest {
+  policy: PublicationPolicy;
+}
+export interface CandidateDeliveryMigrationRequest {
+  expected_digest: string;
+  policy: PublicationPolicy;
+  reason: string;
+  action: string;
+}
+export interface CandidateDeliveryMigrationPreview {
+  candidate_id: string;
+  task_id: string;
+  candidate_version: number;
+  task_version: number;
+  project_version: number;
+  commit: string;
+  main: string;
+  source_run_id: string;
+  node_id: string;
+  policy: PublicationPolicy;
+  can_migrate: boolean;
+  can_rollback: boolean;
+  reason: string;
+  digest: string;
+  migration_version: number;
+  state: string;
+  requires_publication_approval: boolean;
+}
+export interface CandidateDeliveryMigrationReceipt {
+  candidate_id: string;
+  task_id: string;
+  commit: string;
+  main: string;
+  source_run_id: string;
+  node_id: string;
+  migration_version: number;
+  state: string;
+  policy: PublicationPolicy;
+  materialized_digest: string;
+  requires_publication_approval: boolean;
+  original_policy?: PublicationPolicy | null;
 }
 export interface RemoteCheck {
   id?: number;

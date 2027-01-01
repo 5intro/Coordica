@@ -166,7 +166,11 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 				if c.ReviewRules != nil && req.ReviewContractVersion != domain.ReviewContractVersion {
 					continue
 				}
-				if domain.GitHubPublication(p) && (c.PullRequest == nil || c.PullRequest.State != "open" || c.PullRequest.Head != c.Commit || c.PullRequest.Base != c.Main || c.PullRequest.SyncError != "") {
+				effective, err := effectiveCandidatePublication(tx, p, c)
+				if err != nil {
+					return nil, err
+				}
+				if domain.GitHubPublication(effective) && (c.PullRequest == nil || c.PullRequest.State != "open" || c.PullRequest.Head != c.Commit || c.PullRequest.Base != c.Main || c.PullRequest.SyncError != "") {
 					continue
 				}
 				kind = "review"

@@ -441,7 +441,7 @@ func TestMainMovementRefusesCAS(t *testing.T) {
 	moved := commit(t, g, repo, "concurrent main")
 	mustRun(t, g, repo, "push", "--", remote, string(moved)+":refs/heads/main")
 	result, err := g.Publish(ctx, repo, remote, "refs/heads/main", b, candidate.Commit)
-	if !errors.Is(err, ErrCAS) || result.Observed != moved {
+	if !errors.Is(err, ErrCAS) || result.Observed != moved || result.WriteAttempted {
 		t.Fatalf("moved main overwritten: %+v %v", result, err)
 	}
 	actual, err := g.Query(ctx, remote, "refs/heads/main")
@@ -487,7 +487,7 @@ func TestLeaseRejectsMoveBetweenQueryAndPush(t *testing.T) {
 	}
 	intercept := New(wrapper)
 	result, err := intercept.Publish(ctx, repo, remote, "refs/heads/main", b, candidate.Commit)
-	if !errors.Is(err, ErrCAS) || result.Observed != moved {
+	if !errors.Is(err, ErrCAS) || result.Observed != moved || !result.WriteAttempted {
 		t.Fatalf("lease did not reject real race: %+v %v", result, err)
 	}
 	actual, err := g.Query(ctx, remote, "refs/heads/main")
@@ -810,5 +810,23 @@ func TestSHA256Snapshot(t *testing.T) {
 	}
 	if err := g.VerifyClean(ctx, dest, h); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestExplicitLeaseRejectionRequiresExactStructuredStatus(t *testing.T) {
+	ref := "refs/heads/main"
+	for _, tc := range []struct {
+		output string
+		want   bool
+	}{
+		{"!\tHEAD:refs/heads/main\t[rejected] (stale info)\n", true},
+		{"!\tHEAD:refs/heads/main\t[rejected] (stale info)\r\n", true},
+		{"remote: (stale info)", false},
+		{"!\tHEAD:refs/heads/other\t[rejected] (stale info)\n", false},
+		{"!\tHEAD:refs/heads/main\t[remote failure] (stale info)\n", false},
+	} {
+		if got := explicitLeaseRejection([]byte(tc.output), ref); got != tc.want {
+			t.Fatalf("unexpected lease evidence: %q %v", tc.output, got)
+		}
 	}
 }

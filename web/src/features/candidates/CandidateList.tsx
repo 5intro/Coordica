@@ -1,6 +1,7 @@
 import type { Candidate } from '../../api.generated';
 import { Glass } from '../../components/material/Glass';
 import { Empty, Status, short } from '../../components/ui';
+import { integrationHoldSummary } from '../integrationHoldModel';
 
 type Props = {
   items: Candidate[]; total: number; currentID?: string;
@@ -18,6 +19,7 @@ export function CandidateList({ items, total, currentID, title, select }: Props)
           {item.protected ? ' · 受保护变化' : ''}
           {item.pull_request?.number ? ` · PR #${item.pull_request.number}` : ''}
         </small>
+        {integrationHoldSummary(item) && <small className="collection-hold">{integrationHoldSummary(item)}</small>}
       </button>
     </Glass>) : <Empty title={total ? '没有匹配候选' : '集成队列为空'}>
       可切换历史，查看失败与已合并的固定版本。

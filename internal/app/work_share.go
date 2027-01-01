@@ -224,6 +224,16 @@ func shareClaimEligible(tx *store.Tx, t domain.Task, n domain.Node) (bool, error
 		if err != nil {
 			return false, err
 		}
+		if t.CurrentCandidateID != "" {
+			var current domain.Candidate
+			if err = tx.Get("candidate", t.CurrentCandidateID, &current); err != nil {
+				return false, err
+			}
+			p, err = effectiveCandidatePublication(tx, p, current)
+			if err != nil {
+				return false, err
+			}
+		}
 		if !domain.NodeCenterFinalMerge(p) {
 			return true, nil
 		}

@@ -6,7 +6,7 @@ const stateLabels: Record<string, string> = {
   execution_unknown: '执行状态待确认', cancel_requested: '正在停止', stopped: '已停止', succeeded: '执行完成', failed: '失败',
   claimed_unconfirmed: '已领取 · 执行待核对',
   lost: '失联', accepted: '已受理', constructing: '构造中', reviewing: '评审中',
-  prechecking: '预检查 · 尚未进入审查', validating: '验证中', ready_to_land: '审查通过 · 待集成', landing: '写入中', dispatching: '已派发',
+  review_only: '仅审查 · 未发布', prechecking: '预检查 · 尚未进入审查', validating: '验证中', ready_to_land: '审查通过 · 待集成', landing: '写入中', dispatching: '已派发',
   landed: '已进入主线', rejected: '已拒绝', invalidated: '已失效', reconciling: '对账中',
   paused: '已暂停', approve: '评审通过', changes_requested: '需要修改', blocked: '阻断',
   awaiting_owner: '等待 Owner 审核', denied: '已拒绝范围申请',
@@ -15,7 +15,7 @@ const stateLabels: Record<string, string> = {
 const green = new Set(['verified', 'integrated', 'succeeded', 'landed', 'approve']);
 const active = new Set(['executing', 'starting', 'running', 'reviewing', 'validating', 'landing']);
 const red = new Set(['failed', 'lost', 'rejected', 'changes_requested', 'denied']);
-const warning = new Set(['draft', 'paused', 'blocked', 'cancel_requested', 'claimed_unconfirmed', 'awaiting_owner']);
+const warning = new Set(['review_only', 'draft', 'paused', 'blocked', 'cancel_requested', 'claimed_unconfirmed', 'awaiting_owner']);
 export const stateLabel = (value: string) => stateLabels[value] ?? value;
 export const platformLabel = (value: string) => {
   const [os, ...architecture] = value.split('/');

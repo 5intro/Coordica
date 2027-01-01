@@ -210,6 +210,10 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case len(parts) == 2 && parts[0] == "failure-assessments":
 			result, err = (app.FailureRecoveries{Service: s.Service}).Read(ctx, a, parts[1])
+		case len(parts) == 3 && parts[0] == "tasks" && parts[1] != "" && parts[2] == "publication-preview":
+			result, err = s.Service.PreviewTaskPublication(ctx, a, parts[1], s.hasPublicationAdapter())
+		case len(parts) == 3 && parts[0] == "candidates" && parts[1] != "" && parts[2] == "publication-preview":
+			result, err = s.Service.PreviewCandidatePublication(ctx, a, parts[1], s.hasPublicationAdapter())
 		case path == "leader/configuration":
 			result, err = (app.LeaderConfigurations{Service: s.Service}).Read(ctx, a)
 		case path == "planning/budget":
@@ -506,6 +510,34 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		var in domain.ProjectPolicyRequest
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.UpdateProjectPolicy(ctx, a, key, in)
+		}
+	case path == "project/publication/preview":
+		var in domain.PublicationTransitionRequest
+		if err = decodePublicationTransition(r, &in, "expected_version", "policy"); err == nil {
+			result, err = s.Service.PreviewPublicationTransition(ctx, a, in, s.hasPublicationAdapter())
+		}
+	case path == "project/publication/confirm":
+		var in domain.PublicationTransitionConfirmation
+		if err = decodePublicationTransition(r, &in, "expected_version", "policy", "preview_digest", "reason"); err == nil {
+			result, err = s.Service.ConfirmPublicationTransition(ctx, a, key, in, s.hasPublicationAdapter())
+		}
+	case len(parts) == 4 && parts[0] == "candidates" && parts[1] != "" && parts[2] == "delivery-migration" && parts[3] == "preview":
+		var in domain.CandidateDeliveryMigrationPreviewRequest
+		if err = decodePublicationTransition(r, &in, "policy"); err == nil {
+			if s.Integration == nil {
+				err = domain.Fail("publication_unavailable", "当前 Center 无可用集成程序")
+			} else {
+				result, err = s.Integration.PreviewCandidateDeliveryMigration(ctx, a, parts[1], in)
+			}
+		}
+	case len(parts) == 3 && parts[0] == "candidates" && parts[1] != "" && parts[2] == "delivery-migration":
+		var in domain.CandidateDeliveryMigrationRequest
+		if err = decodePublicationTransition(r, &in, "expected_digest", "policy", "reason", "action"); err == nil {
+			if s.Integration == nil {
+				err = domain.Fail("publication_unavailable", "当前 Center 无可用集成程序")
+			} else {
+				result, err = s.Integration.MigrateCandidateDelivery(ctx, a, key, parts[1], in)
+			}
 		}
 	case path == "project/publication":
 		var in domain.PublicationRequest
