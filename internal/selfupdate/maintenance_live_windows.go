@@ -93,6 +93,27 @@ func runningParentOf(pid uint32) (uint32, error) {
 	return 0, errors.New("cannot verify original process parent")
 }
 
+// Validate the exact handle obtained without following a final-component
+// reparse point, including its resolved full path (ancestor junctions).
+func verifiedSupervisorHandlePath(h windows.Handle, image string) bool {
+	var info windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &info) != nil || info.FileAttributes&(windows.FILE_ATTRIBUTE_REPARSE_POINT|windows.FILE_ATTRIBUTE_DIRECTORY) != 0 {
+		return false
+	}
+	path := make([]uint16, 32768)
+	n, e := windows.GetFinalPathNameByHandle(h, &path[0], uint32(len(path)), 0)
+	if e != nil || n == 0 || n >= uint32(len(path)) {
+		return false
+	}
+	resolved := windows.UTF16ToString(path[:n])
+	// This entry is for dedicated local drive installations, not shares.
+	if !strings.HasPrefix(resolved, "\\\\?\\") || strings.HasPrefix(strings.ToUpper(resolved), "\\\\?\\UNC\\") {
+		return false
+	}
+	resolved = strings.TrimPrefix(resolved, "\\\\?\\")
+	return strings.EqualFold(filepath.Clean(resolved), image) && ensureCanonicalExisting(image, false) == nil
+}
+
 func verifyLiveProcesses(target, data string, args []string, receipt childReceipt) (p *liveProcessProof, err error) {
 	p = &liveProcessProof{childPID: uint32(receipt.PID)}
 	defer func() {
@@ -135,7 +156,7 @@ func verifyLiveProcesses(target, data string, args []string, receipt childReceip
 	}
 	// Hold a share-read-only handle across validation, confirmation and
 	// graceful stop; no replacement/deletion/write of the attested image.
-	h, e := windows.CreateFile(ptr, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	h, e := windows.CreateFile(ptr, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
 	if e != nil {
 		return p, launchError("legacy_supervisor_path_unverified")
 	}
@@ -146,7 +167,7 @@ func verifyLiveProcesses(target, data string, args []string, receipt childReceip
 	}
 	fileInfo, e := p.parentImage.Stat()
 	currentInfo, pathErr := os.Stat(image)
-	if e != nil || pathErr != nil || !fileInfo.Mode().IsRegular() || !os.SameFile(fileInfo, currentInfo) {
+	if e != nil || pathErr != nil || !fileInfo.Mode().IsRegular() || !os.SameFile(fileInfo, currentInfo) || !verifiedSupervisorHandlePath(h, image) {
 		return p, launchError("legacy_supervisor_path_unverified")
 	}
 	layout := "separate_directory"
