@@ -1,0 +1,323 @@
+name: P3.3 staged signed release
+# Branch-only workflow_dispatch would be unavailable until this workflow is on
+# default branch. These two explicit Owner-approved commits are the triggers.
+on:
+  push:
+    branches: [release/p3.3-staging]
+    paths:
+      - .github/workflows/p3.3-release-staging.yml
+      - release-staging/**
+permissions:
+  contents: read
+concurrency:
+  group: coordica-v0.2.6-p3.3-release
+  cancel-in-progress: false
+jobs:
+  verify_intent:
+    if: github.repository == '5intro/Coordica' && github.ref == 'refs/heads/release/p3.3-staging'
+    runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.intent.outputs.commit }}
+      stage: ${{ steps.intent.outputs.stage }}
+      build_head: ${{ steps.intent.outputs.build_head }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: intent
+        name: Validate fixed source and exact release-branch shape
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, subprocess
+          from pathlib import Path
+          def run(*a):
+              return subprocess.check_output(a,text=True).strip()
+          cfg=json.loads(Path('release-staging/target.json').read_text())
+          assert set(cfg)=={'commit','tag'} and cfg['tag']=='v0.2.6-p3.3'
+          sha=cfg['commit']
+          assert re.fullmatch(r'[0-9a-f]{40}',sha)
+          assert run('gh','api','repos/5intro/Coordica/git/ref/heads/main','--jq','.object.sha')==sha
+          assert run('git','merge-base',sha,'HEAD')==sha
+          parents=run('git','rev-list','--parents','-n','1','HEAD').split()
+          assert len(parents)==2
+          manifest=Path('release-staging/coordica-update-v1.json')
+          if manifest.exists():
+              assert manifest.is_file() and not manifest.is_symlink()
+              build_head=parents[1]
+              assert run('git','rev-parse',build_head+'^')==sha
+              assert run('git','rev-list','--count',sha+'..HEAD')=='2'
+              assert run('git','diff','--name-only',build_head,'HEAD')==manifest.as_posix()
+              stage='publish'
+          else:
+              assert parents[1]==sha
+              build_head=parents[0]
+              stage='build'
+          expected={'.github/workflows/p3.3-release-staging.yml','release-staging/target.json','release-staging/verify.go'}
+          assert set(run('git','diff','--name-only',sha,build_head).splitlines())==expected
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              print('commit='+sha,'stage='+stage,'build_head='+build_head,sep='\n',file=f)
+          PY
+  build:
+    needs: verify_intent
+    if: needs.verify_intent.outputs.stage == 'build'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      SOURCE_COMMIT: ${{ needs.verify_intent.outputs.commit }}
+      RELEASE_TAG: v0.2.6-p3.3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify_intent.outputs.commit }}
+          path: source
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.2'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci && npm run build
+        working-directory: source/web
+      - name: Build exact clean source and verify target identity
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test -z "$(git status --porcelain)"
+          mkdir "$RUNNER_TEMP/p3.3-artifacts"
+          dest="$RUNNER_TEMP/p3.3-artifacts"
+          for target in linux-amd64 darwin-arm64 windows-amd64; do
+            mkdir "$dest/$target"
+            name="coordica-update-$target"; [[ "$target" != windows-amd64 ]] || name="$name.exe"
+            CGO_ENABLED=0 GOOS="${target%-*}" GOARCH="${target#*-}" go build -buildvcs=true -trimpath -ldflags="-X coordica/internal/selfupdate.releaseTag=$RELEASE_TAG" -o "$dest/$target/$name" ./cmd/coordica
+            go version -m -json "$dest/$target/$name" > "$dest/$target/$name.build.json"
+            (cd "$dest/$target"; sha256sum "$name" "$name.build.json" > SHA256SUMS)
+          done
+          cp LICENSE THIRD_PARTY_NOTICES.md "$dest/linux-amd64/"
+          (cd "$dest/linux-amd64"; sha256sum LICENSE THIRD_PARTY_NOTICES.md >> SHA256SUMS)
+          # Linux runs natively in the disposable Actions workspace; foreign
+          # binaries are not executed. Clean provenance + exact build command
+          # binds their source and ldflags; trimmed Go omits ldflags in info.
+          test "$("$dest/linux-amd64/coordica-update-linux-amd64" version)" = "$RELEASE_TAG"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          d=Path(os.environ['RUNNER_TEMP'])/'p3.3-artifacts'
+          for p in ('linux-amd64','darwin-arm64','windows-amd64'):
+              name='coordica-update-'+p+('.exe' if p.startswith('windows') else '')
+              target=d/p
+              info=json.loads((target/(name+'.build.json')).read_text())
+              s={x['Key']:x['Value'] for x in info['Settings']}
+              assert info['Path']=='coordica/cmd/coordica' and info['Main']['Path']=='coordica'
+              assert s['vcs']=='git' and s['vcs.modified']=='false' and s['vcs.revision']==os.environ['SOURCE_COMMIT'] and s['GOOS']+'-'+s['GOARCH']==p
+              expected={name,name+'.build.json','SHA256SUMS'}
+              if p=='linux-amd64': expected|={'LICENSE','THIRD_PARTY_NOTICES.md'}
+              assert {x.name for x in target.iterdir()}==expected
+              # A 1 MiB margin leaves room for ZIP framing even in the
+              # incompressible case; fail rather than exceed connector cap.
+              assert sum(x.stat().st_size for x in target.iterdir()) < 31*1024*1024
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coordica-p3.3-linux-amd64
+          path: ${{ runner.temp }}/p3.3-artifacts/linux-amd64/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coordica-p3.3-darwin-arm64
+          path: ${{ runner.temp }}/p3.3-artifacts/darwin-arm64/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coordica-p3.3-windows-amd64
+          path: ${{ runner.temp }}/p3.3-artifacts/windows-amd64/
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: false
+  publish:
+    needs: verify_intent
+    if: needs.verify_intent.outputs.stage == 'publish'
+    runs-on: ubuntu-latest
+    # No private signing key in this job. GitHub grants normal release rights
+    # to the ephemeral token only if repo policy allows.
+    permissions:
+      contents: write
+      actions: read
+    env:
+      SOURCE_COMMIT: ${{ needs.verify_intent.outputs.commit }}
+      BUILD_HEAD: ${{ needs.verify_intent.outputs.build_head }}
+      RELEASE_TAG: v0.2.6-p3.3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: staging
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: source
+          ref: ${{ needs.verify_intent.outputs.commit }}
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.2'
+          cache: false
+      - id: artifact
+        name: Locate exactly one successful first-stage run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/5intro/Coordica/actions/workflows/p3.3-release-staging.yml/runs?event=push&head_sha=$BUILD_HEAD&status=success" > "$RUNNER_TEMP/runs.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          runs=json.loads((Path(os.environ['RUNNER_TEMP'])/'runs.json').read_text())
+          assert runs['total_count']==1 and len(runs['workflow_runs'])==1
+          r=runs['workflow_runs'][0]
+          assert r['head_sha']==os.environ['BUILD_HEAD'] and r['head_branch']=='release/p3.3-staging' and r['conclusion']=='success'
+          assert isinstance(r['id'],int)
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f: print('run_id='+str(r['id']),file=f)
+          PY
+      - name: Bind each artifact ID to the same successful run and safely extract
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ steps.artifact.outputs.run_id }}
+        run: |
+          set -euo pipefail
+          gh api "repos/5intro/Coordica/actions/runs/$BUILD_RUN/artifacts" > "$RUNNER_TEMP/artifacts.json"
+          mkdir "$RUNNER_TEMP/p3.3-artifacts"
+          python3 - <<'PY'
+          import hashlib,json,os,re,stat,subprocess,zipfile
+          from pathlib import Path
+          tmp=Path(os.environ['RUNNER_TEMP']);dest=tmp/'p3.3-artifacts'
+          info=json.loads((tmp/'artifacts.json').read_text())
+          platforms=('linux-amd64','darwin-arm64','windows-amd64')
+          expected={'coordica-p3.3-'+p for p in platforms}
+          assert info['total_count']==3 and len(info['artifacts'])==3
+          assert {a['name'] for a in info['artifacts']}==expected
+          assert len({a['id'] for a in info['artifacts']})==3
+          for a in info['artifacts']:
+              ident=a['id']; p=a['name'].removeprefix('coordica-p3.3-')
+              assert isinstance(ident,int) and not a['expired'] and 0<a['size_in_bytes']<32*1024*1024
+              wf=a.get('workflow_run')
+              if wf is not None: assert wf['id']==int(os.environ['BUILD_RUN']) and wf['head_sha']==os.environ['BUILD_HEAD']
+              # Request the immutable artifact ID, not the latest matching name.
+              zpath=tmp/(p+'.zip')
+              with zpath.open('xb') as f:
+                  subprocess.run(['gh','api',f'repos/5intro/Coordica/actions/artifacts/{ident}/zip'],stdout=f,check=True)
+              assert 0<zpath.stat().st_size<32*1024*1024
+              name='coordica-update-'+p+('.exe' if p.startswith('windows') else '')
+              names={name,name+'.build.json','SHA256SUMS'}
+              if p=='linux-amd64': names|={'LICENSE','THIRD_PARTY_NOTICES.md'}
+              with zipfile.ZipFile(zpath) as z:
+                  entries=z.infolist()
+                  assert len(entries)==len(names) and {e.filename for e in entries}==names
+                  assert all(not e.is_dir() and stat.S_IFMT(e.external_attr>>16) in (0,stat.S_IFREG) and 0<e.file_size<32*1024*1024 for e in entries)
+                  assert sum(e.file_size for e in entries)<31*1024*1024
+                  sums={}
+                  for line in z.read('SHA256SUMS').decode('ascii').splitlines():
+                      digest,file=line.split('  ',1)
+                      assert re.fullmatch(r'[0-9a-f]{64}',digest) and file in names-{'SHA256SUMS'} and file not in sums
+                      sums[file]=digest
+                  assert set(sums)==names-{'SHA256SUMS'}
+                  for file,digest in sums.items():
+                      data=z.read(file)
+                      assert hashlib.sha256(data).hexdigest()==digest
+                      # No archive path is trusted, only the exact names above.
+                      with (dest/file).open('xb') as f: f.write(data)
+          PY
+      - name: Verify signature and exact immutable binaries
+        shell: bash
+        working-directory: source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test -z "$(git status --porcelain)"
+          cmp LICENSE "$RUNNER_TEMP/p3.3-artifacts/LICENSE"
+          cmp THIRD_PARTY_NOTICES.md "$RUNNER_TEMP/p3.3-artifacts/THIRD_PARTY_NOTICES.md"
+          mkdir .p3.3-verify
+          cp ../staging/release-staging/verify.go .p3.3-verify/main.go
+          go run ./.p3.3-verify "$RUNNER_TEMP/p3.3-artifacts" ../staging/release-staging/coordica-update-v1.json "$SOURCE_COMMIT"
+      - name: Publish exactly one verified draft by stable ID
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/5intro/Coordica/git/ref/heads/main --jq '.object.sha')" = "$SOURCE_COMMIT"
+          # A by-tag GET returns 404 for drafts. Use the authenticated release
+          # listing so a prior draft is not mistaken for permission to create.
+          gh api 'repos/5intro/Coordica/releases?per_page=100' --paginate --slurp > "$RUNNER_TEMP/p3.3-existing.json"
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          pages=json.loads((Path(os.environ['RUNNER_TEMP'])/'p3.3-existing.json').read_text())
+          assert isinstance(pages,list) and all(isinstance(p,list) for p in pages)
+          assert not any(row.get('tag_name')==os.environ['RELEASE_TAG'] for page in pages for row in page), 'Existing release/draft, stop'
+          PY
+          test "$(gh api "repos/5intro/Coordica/git/matching-refs/tags/$RELEASE_TAG" --jq "[.[] | select(.ref == \"refs/tags/$RELEASE_TAG\")] | length")" = 0
+          dest="$RUNNER_TEMP/p3.3-artifacts"
+          cp staging/release-staging/coordica-update-v1.json "$dest/"
+          DRAFT_URL="$(gh release create "$RELEASE_TAG" --repo 5intro/Coordica --target "$SOURCE_COMMIT" --draft --title "$RELEASE_TAG (Decisions and test execution history)" --notes "Windows-first P1-12 structured human decisions and P2-10 unified historical test evidence. Existing identities, trust and data preserved. Exact source: $SOURCE_COMMIT. [Update and rollback guide](https://github.com/5intro/Coordica/blob/$SOURCE_COMMIT/examples/acceptance/DECISIONS-AND-TEST-HISTORY.md). Original trusted signing channel; all three raw platform executables, signed manifest, license and notices." \
+            "$dest/coordica-update-linux-amd64" "$dest/coordica-update-darwin-arm64" "$dest/coordica-update-windows-amd64.exe" "$dest/coordica-update-v1.json" "$dest/LICENSE" "$dest/THIRD_PARTY_NOTICES.md")"
+          export DRAFT_URL
+          printf 'Created draft: %s\n' "$DRAFT_URL"
+          python3 - <<'PY'
+          import hashlib,json,os,re,subprocess
+          from pathlib import Path
+          e=os.environ; repo='repos/5intro/Coordica/'
+          dest=Path(e['RUNNER_TEMP'])/'p3.3-artifacts'
+          names={'coordica-update-linux-amd64','coordica-update-darwin-arm64','coordica-update-windows-amd64.exe','coordica-update-v1.json','LICENSE','THIRD_PARTY_NOTICES.md'}
+          expected={n:((dest/n).stat().st_size,'sha256:'+hashlib.sha256((dest/n).read_bytes()).hexdigest()) for n in names}
+          assert re.fullmatch(r'https://github\.com/5intro/Coordica/releases/tag/(untagged-[0-9a-f]+|v0\.2\.6-p3\.3)',e['DRAFT_URL'])
+          def api(p,*args):
+              return json.loads(subprocess.check_output(['gh','api',*args,repo+p]))
+          def matches():
+              pages=api('releases?per_page=100','--paginate','--slurp')
+              assert isinstance(pages,list) and all(isinstance(p,list) for p in pages)
+              return [r for page in pages for r in page if r.get('tag_name')==e['RELEASE_TAG'] or r.get('html_url')==e['DRAFT_URL']]
+          def verify(r):
+              assert r['draft'] is True and r['tag_name']==e['RELEASE_TAG'] and r['html_url']==e['DRAFT_URL']
+              assert r['target_commitish']==e['SOURCE_COMMIT'] and isinstance(r['id'],int) and r['id']>0
+              rows=r['assets']
+              assert len(rows)==6 and {a['name'] for a in rows}==names and len({a['id'] for a in rows})==6
+              out={}
+              for a in rows:
+                  n=a['name']; size,digest=expected[n]
+                  assert a['state']=='uploaded' and a['size']==size and a.get('digest')==digest and isinstance(a['id'],int) and a['id']>0
+                  out[n]=(a['id'],size,digest,a.get('updated_at'))
+              return out
+          rows=matches();assert len(rows)==1
+          ident=rows[0]['id'];prior=verify(rows[0])
+          assert verify(api('releases/'+str(ident)))==prior
+          assert api('git/ref/heads/main')['object']['sha']==e['SOURCE_COMMIT']
+          assert not any(x['ref']=='refs/tags/'+e['RELEASE_TAG'] for x in api('git/matching-refs/tags/'+e['RELEASE_TAG']))
+          rows=matches();assert len(rows)==1 and rows[0]['id']==ident and verify(rows[0])==prior
+          assert api('git/ref/heads/main')['object']['sha']==e['SOURCE_COMMIT']
+          payload=json.dumps({'draft':False,'make_latest':'true'}).encode()
+          result=json.loads(subprocess.check_output(['gh','api','--method','PATCH',repo+'releases/'+str(ident),'--input','-'],input=payload))
+          assert result['id']==ident and result['draft'] is False and result['tag_name']==e['RELEASE_TAG']
+          final=api('releases/'+str(ident))
+          assert final['id']==ident and final['draft'] is False and final['tag_name']==e['RELEASE_TAG'] and final['target_commitish']==e['SOURCE_COMMIT']
+          assert len(final['assets'])==6 and {a['name']:(a['id'],a['size'],a.get('digest'),a.get('updated_at')) for a in final['assets']}==prior
+          assert api('git/ref/tags/'+e['RELEASE_TAG'])['object']['sha']==e['SOURCE_COMMIT']
+          print('Published and verified release ID',ident,final['html_url'])
+          PY
