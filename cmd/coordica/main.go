@@ -51,7 +51,7 @@ func main() {
 }
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: coordica serve|pair|runner|ctl|runtime-session|mcp|chat-init|setup|doctor|tls|restore|version")
+		return errors.New("usage: coordica serve|pair|runner|ctl|runtime-session|mcp|chat-init|setup|doctor|tls|restore|version|supervise")
 	}
 	if args[0] == "update-compatibility" {
 		if len(args) != 1 {
@@ -75,6 +75,8 @@ func run(ctx context.Context, args []string) error {
 		defer unlock()
 	}
 	switch args[0] {
+	case "supervise":
+		return selfupdate.SupervisorCLI(ctx, args[1:], domain.APIVersion, os.Stdout, os.Stderr)
 	case "version":
 		build := selfupdate.CurrentBuild()
 		if build.Clean && build.Tag != "" {
@@ -111,6 +113,9 @@ func run(ctx context.Context, args []string) error {
 		return certificate(args[1:])
 	case "restore":
 		return restore(ctx, args[1:])
+	case "maintenance":
+		return maintenance(ctx, args[1:])
+
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}

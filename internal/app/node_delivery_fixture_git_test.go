@@ -89,5 +89,10 @@ func fixtureGitExecutable(t *testing.T, git, repository string) string {
 		t.Fatal(err)
 	}
 	t.Setenv(fixtureGitPathEnv, config)
+	// This test binary is also a short-lived Git wrapper. When the parent
+	// suite is built with -race, every wrapper invocation otherwise incurs
+	// the race runtime's default one-second exit sleep. Only shorten that
+	// child test delay; retain detection, reporting, and all other flags.
+	t.Setenv("GORACE", strings.TrimSpace(os.Getenv("GORACE")+" atexit_sleep_ms=0"))
 	return binary
 }

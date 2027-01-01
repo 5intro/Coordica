@@ -164,3 +164,12 @@ func (r *Runner) UpdateReadiness(phase string) domain.UpdateReadiness {
 func maintenanceBlock(code, msg, action string) error {
 	return &domain.UpdateBlocked{Readiness: domain.UpdateReadiness{Phase: "activation", CheckedAt: time.Now(), Ready: false, Blockers: []domain.UpdateIssue{{Code: code, Kind: "runner", Message: msg, Impact: "保留当前运行与已交付成果；不自动删除回执或重新派发。", Action: action}}, Notices: []domain.UpdateIssue{}}}
 }
+
+// OfflineStoppedDataReadiness inspects only durable records of the already
+// ownership-fenced original local Runner. It constructs no clients, launches
+// no agents and never retires claims. Caller must prove the original process
+// and data lock ownership before trusting it.
+func OfflineStoppedDataReadiness(dir string) error {
+	r := &Runner{config: Config{DataDir: dir}, active: map[string]bool{}}
+	return r.StoppedMaintenanceReady()
+}

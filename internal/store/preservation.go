@@ -4,13 +4,20 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"hash"
 )
 
 // PreservationDigest binds all persisted authoritative records and historical
 // audit/idempotency/outbox receipts at an admission-fenced update boundary.
 // It returns only a digest, never serialized private data or credentials.
-func (t *Tx) PreservationDigest() (string, error) {
+func (t *Tx) PreservationDigest() (string, error) { return t.preservationDigest(false) }
+
+// MaintenanceLiveDigest allows only ordinary observation timestamps to
+// move between live attestation and confirmed shutdown. The final stopped
+// witness still uses the complete PreservationDigest, including these bytes.
+func (t *Tx) MaintenanceLiveDigest() (string, error) { return t.preservationDigest(true) }
+func (t *Tx) preservationDigest(live bool) (string, error) {
 	h := sha256.New()
 	for _, table := range []struct {
 		query   string
@@ -43,6 +50,27 @@ func (t *Tx) PreservationDigest() (string, error) {
 			if e = rows.Scan(targets...); e != nil {
 				rows.Close()
 				return "", e
+			}
+			if live && table.columns == 3 && table.query == "SELECT kind,id,data FROM records ORDER BY kind,id" {
+				var ignore string
+				switch string(values[0]) {
+				case "node":
+					ignore = "last_seen"
+				case "node_claim_presence":
+					ignore = "ObservedAt"
+				}
+				if ignore != "" {
+					var record map[string]json.RawMessage
+					if e = json.Unmarshal(values[2], &record); e != nil {
+						rows.Close()
+						return "", e
+					}
+					delete(record, ignore)
+					if values[2], e = json.Marshal(record); e != nil {
+						rows.Close()
+						return "", e
+					}
+				}
 			}
 			for _, v := range values {
 				preserveBytes(h, v)

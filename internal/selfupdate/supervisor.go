@@ -130,6 +130,13 @@ func Supervise(ctx context.Context, c SupervisorConfig) error {
 	if err = child.awaitReady(ctx); err != nil {
 		return err
 	}
+	return superviseManagedLoop(ctx, c, pendingPath, launch, child, current)
+}
+
+// The installation lease is held by the caller for this entire loop. Offline
+// maintenance can enter it after its already-verified successor is ready.
+func superviseManagedLoop(ctx context.Context, c SupervisorConfig, pendingPath string, launch func(Build) (*managedProcess, error), child *managedProcess, current Build) error {
+	var err error
 	for {
 		select {
 		case <-ctx.Done():
