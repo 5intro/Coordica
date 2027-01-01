@@ -1,5 +1,5 @@
 import { useEffect,useMemo,useState,type FormEvent,type ReactNode } from 'react';
-import type { NodeSnapshot } from '../../api.generated';
+import type { NodeSnapshot, TestExecution, NodeTestExecutionsPage } from '../../api.generated';
 import { messageOf } from '../../api/client';
 import { NodeTestsClient, nodeTestsAllowed, nodeTestsSupported, type NodeTest, type NodeTestDraft, type NodeTestPage, type NodeTestCheckRef } from '../../api/nodeTests';
 import { Empty, Feedback, Field, Status } from '../../components/ui';
@@ -8,6 +8,7 @@ import { useAction } from '../../hooks/useAction';
 import { useRouteField } from '../../hooks/useRouteField';
 import { TestWorkspaceTabs } from './TestWorkspaceTabs';
 import './catalog.css';
+import { TestExecutionList } from './TestExecutionHistory';
 
 function ownTaskIDs(snapshot: NodeSnapshot) {
   return new Set((snapshot.runs??[]).filter(run=>run.node_id===snapshot.node.id).map(run=>run.task_id));
@@ -35,14 +36,43 @@ export function RunnerOwnTests({snapshot,stale,receipts,refresh,client:provided}
   // A compatibility client must keep its existing receipt display, never call
   // a speculative mutation endpoint. On new Center, definitions are primary
   // except for an exact receipt deep link (including an unavailable receipt).
-  const current=supported && !receiptID && tab==='own'?'own':'receipts';
+  const current=supported && !receiptID && (tab==='own'||tab==='executions')?tab:'receipts';
   return <div className="testing-center test-workspace">
-    <TestWorkspaceTabs tabs={([['own','我的测试条目'],['receipts','本机检查回执']] as const)}
-      selected={current} onChange={id=>setTab(id,id==='own'?['id']:[])}/>
+    <TestWorkspaceTabs tabs={([['own','我的测试条目'],['executions','真实执行记录'],['receipts','本机检查回执']] as const)}
+      selected={current} onChange={id=>setTab(id,id!=='receipts'?['id']:[])}/>
     {!supported && <p className="hold" role="status">当前中心尚未声明 Runner 自主管理测试能力；请更新两端。已有检查回执仍可查看。</p>}
     {current==='receipts'?receipts:!allowed?<Empty title="本机测试权限未启用">已配对且有项目时默认启用，Owner 可在中心关闭或恢复。不会读取其他节点测试或创建未批准执行。</Empty>
-      : <OwnTestCatalog key={snapshot.node.id} snapshot={snapshot} stale={stale} refresh={refresh} client={provided}/>}
+      : current==='executions'?<RunnerExecutionHistory key={snapshot.node.id+":"+snapshot.workspace_access?.project_id} snapshot={snapshot} stale={stale} client={provided}/>: <OwnTestCatalog key={snapshot.node.id} snapshot={snapshot} stale={stale} refresh={refresh} client={provided}/>}
   </div>;
+}
+
+function RunnerExecutionHistory({snapshot,stale,client:provided}:{snapshot:NodeSnapshot;stale:boolean;client?:NodeTestsClient}) {
+ const client=useMemo(()=>provided??new NodeTestsClient(),[provided]);
+ const [page,setPage]=useState<NodeTestExecutionsPage>();
+ const [items,setItems]=useState<TestExecution[]>();
+ const [error,setError]=useState('');
+ const [revision,setRevision]=useState(0);
+ const [cursor,setCursor]=useState('');
+ const [loading,setLoading]=useState(false);
+ const allowed=nodeTestsAllowed(snapshot,'read_own_tests');
+ useEffect(()=>{
+   if(stale||!allowed){setPage(undefined);setItems(undefined);setCursor('');return;}
+   const controller=new AbortController();
+   setError('');setLoading(true);
+   if(!cursor){setPage(undefined);setItems(undefined);}
+   void client.readExecutions(snapshot.node.id,cursor,controller.signal).then(value=>{
+     if(controller.signal.aborted)return;
+     setPage(value);
+     setItems(old=>!value.permission.enabled?undefined:[...new Map([...(cursor?old??[]:[]),...(value.executions??[])].map(e=>[e.id,e])).values()]);
+   }).catch(e=>{if(!controller.signal.aborted){setError(messageOf(e));setItems(undefined);setPage(undefined);}})
+   .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+   return ()=>controller.abort();
+ },[client,snapshot.node.id,stale,allowed,revision,cursor]);
+ if(stale||!allowed)return <Empty title="当前权限或连接无法核对">已隐藏历史测试记录。</Empty>;
+ if(page&&!page.permission.enabled)return <Empty title="本机测试权限未启用"/>;
+ const records=items?.filter(e=>e.node_id===snapshot.node.id);
+ return <><TestExecutionList runner records={records} error={error} snapshot={{tasks:snapshot.tasks,nodes:[snapshot.node]}}
+ onRefresh={()=>{setCursor('');setRevision(v=>v+1);}}/>{page?.next_cursor&&<div className="actions"><p>筛选当前已载入的记录。还有更早的历史可读取。</p><button className="secondary" disabled={loading} onClick={()=>setCursor(page.next_cursor!)}>载入更多历史</button></div>}</>;
 }
 
 function OwnTestCatalog({snapshot,stale,refresh,client:provided}:{snapshot:NodeSnapshot;stale:boolean;refresh:()=>void;client?:NodeTestsClient}) {

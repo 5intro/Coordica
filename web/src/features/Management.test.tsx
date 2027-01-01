@@ -8,7 +8,7 @@ import { Requirements } from './Requirements';
 import { Blocks } from './Blocks';
 import { Agents } from './Agents';
 import { Runs } from './Runs';
-import { blockRecords } from './management';
+import { blockRecords, decisionRecords } from './management';
 import type { Candidate, Snapshot } from '../api.generated';
 
 const client = new ApiClient('test-owner');
@@ -75,11 +75,9 @@ describe('management records', () => {
     const navigate = vi.fn();
     expect(blockRecords(snapshot).map((row) => row.id)).toEqual(['task:held-task', `run:${localRun.id}`, 'candidate:candidate-fixed']);
     expect(blockRecords({ ...snapshot, tasks: [localTask], runs: [{ ...localRun, state: 'lost', quiescent: true }], candidates: [{ ...candidate, approved_commit: candidate.commit }] })).toEqual([]);
+    expect(decisionRecords(snapshot).map(row=>row.id)).toEqual(['task:held-task','candidate:candidate-fixed']);
     render(<Blocks client={client} refresh={refresh} snapshot={snapshot} navigate={navigate} />);
-    fireEvent.change(screen.getByLabelText('阻断来源'), { target: { value: '失联 Run' } });
-    expect(within(screen.getByRole('region', { name: '阻断列表' })).getByText('失联 · 未确认静止')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /核对进程/ }));
-    expect(navigate).toHaveBeenCalledWith('runs', localRun.id);
+    expect(within(screen.getByRole('region',{name:'阻断列表'})).queryByText('失联 · 未确认静止')).toBeNull();
     fireEvent.change(screen.getByLabelText('阻断来源'), { target: { value: '固定候选' } });
     fireEvent.click(screen.getByRole('button', { name: /特别批准此 C/ }));
     expect(navigate).toHaveBeenCalledWith('candidates', candidate.id);

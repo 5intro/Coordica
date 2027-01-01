@@ -68,12 +68,46 @@ func TestLocalOwnTestsProxyRejectsMismatchedOrDisabledRecords(t *testing.T) {
 		`{"permission":{"node_id":"foreign","enabled":true,"version":1},"tests":[],"checks":[]}`,
 		`{"permission":{"node_id":"own","enabled":false,"version":2},"tests":[{"id":"test","node_id":"own","task_id":"task","version":1}]}`,
 		`{"permission":{"node_id":"own","enabled":true,"version":1},"tests":[{"id":"test","node_id":"foreign","task_id":"task","version":1}]}`,
+		`{"permission":{"node_id":"own","enabled":true,"version":1},"tests":[],"executions":[{"id":"x","node_id":"foreign","task_id":"t","run_id":"r","checks":[{"name":"check"}]}]}`,
+		`{"permission":{"node_id":"own","enabled":true,"version":1},"tests":[],"executions":[{"id":"x","node_id":"own","task_id":"t","run_id":"r","checks":[{"name":"check","output":"not authorized"}]}]}`,
 	} {
 		h := (&Server{ExpectedNodeID: "own", API: clientFunc(func(context.Context, string, string, string, any) (json.RawMessage, error) { return []byte(body), nil })}).Handler()
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, localRequest("GET", "/api/v1/local/tests", ""))
 		if w.Code != http.StatusBadGateway {
 			t.Fatal("unexpected foreign/disabled records accepted", w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestLocalExecutionPageOnlyOwnProtectedEvidence(t *testing.T) {
+	for _, body := range []string{
+		`{"permission":{"node_id":"own","enabled":true,"version":1},"executions":[{"id":"x","node_id":"own","task_id":"t","run_id":"r","checks":[{"name":"check"}]}]}`,
+		`{"permission":{"node_id":"own","enabled":true,"version":1},"executions":[{"id":"x","node_id":"foreign","task_id":"t","run_id":"r","checks":[{"name":"check"}]}]}`,
+		`{"permission":{"node_id":"own","enabled":true,"version":1},"executions":[{"id":"x","node_id":"own","task_id":"t","run_id":"r","checks":[{"name":"check","output":"not authorized"}]}]}`,
+		`{"permission":{"node_id":"own","enabled":false,"version":2},"executions":[{"id":"x","node_id":"own","task_id":"t","run_id":"r","checks":[{"name":"check"}]}]}`,
+	} {
+		calls := 0
+		h := (&Server{ExpectedNodeID: "own", API: clientFunc(func(_ context.Context, method, path, key string, _ any) (json.RawMessage, error) {
+			calls++
+			if path != "/api/v1/runner/test-executions" || method != "GET" || key != "" {
+				t.Fatal("wrong route", method, path, key)
+			}
+			return []byte(body), nil
+		})}).Handler()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, localRequest("GET", "/api/v1/local/test-executions", ""))
+		want := http.StatusBadGateway
+		if !strings.Contains(body, "foreign") && !strings.Contains(body, "not authorized") && !strings.Contains(body, `"enabled":false`) {
+			want = http.StatusOK
+		}
+		if w.Code != want || calls != 1 {
+			t.Fatal(w.Code, w.Body.String(), calls, want)
+		}
+		w = httptest.NewRecorder()
+		h.ServeHTTP(w, localRequest("GET", "/api/v1/local/test-executions?after=invalid", ""))
+		if w.Code != http.StatusBadRequest || calls != 1 {
+			t.Fatal(w.Code, calls)
 		}
 	}
 }

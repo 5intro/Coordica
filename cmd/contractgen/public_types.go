@@ -24,6 +24,7 @@ func publicTypes() []any {
 		domain.VerificationSpec{},
 		domain.VerificationRequest{},
 		domain.TestReport{},
+		domain.TestExecution{}, domain.DecisionBrief{}, domain.DecisionOption{}, domain.DecisionGroupMember{}, domain.DecisionGroupResolveRequest{},
 		domain.CheckPlan{},
 		domain.TestReadiness{},
 		domain.RequirementLinkRequest{})
@@ -149,7 +150,7 @@ func publicRuntimeTypes() []any {
 		domain.RequirementProposal{},
 		domain.WorkspaceAccess{},
 		domain.NodeSnapshot{},
-		domain.NodeTestsSnapshot{},
+		domain.NodeTestsSnapshot{}, domain.NodeTestExecutionsPage{},
 		domain.NodeTestSave{},
 		domain.NodeTestPermissionSave{},
 		domain.NodeTest{},

@@ -283,6 +283,11 @@ func fakeACP() {
 			if os.Getenv("AGENT_TEST_ACP_CAPS") == "no-mode" {
 				delete(created, "modes")
 			}
+			if os.Getenv("AGENT_TEST_ACP_CAPS") == "malformed-before-valid" {
+				reply, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": created})
+				_, _ = os.Stdout.Write(append([]byte("{\"jsonrpc\":\n"), append(reply, '\n')...))
+				continue
+			}
 			respond(created)
 			if os.Getenv("AGENT_TEST_STALL_STDIN") == "yes" {
 				time.Sleep(time.Minute)
@@ -478,6 +483,30 @@ func TestCancellationAcrossProtocols(t *testing.T) {
 				t.Fatalf("result=%+v err=%v", result, err)
 			}
 		})
+	}
+}
+
+// A malformed frame must close the protocol state machine, not merely
+// request asynchronous process shutdown. A buffered valid response cannot
+// resurrect the handshake, produce output, or launch a prompt.
+func TestACPMalformedFrameFencesBufferedValidReply(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "forbidden-action")
+	t.Setenv("AGENT_TEST_ACP_CAPS", "malformed-before-valid")
+	t.Setenv("AGENT_TEST_FORBIDDEN_ACTION", "prompt")
+	t.Setenv("AGENT_TEST_FORBIDDEN_FILE", file)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	acceptedSession := false
+	r, err := Execute(ctx, fixtureRequest(t, "kimi", "success"), func(e Event) {
+		if e.Type == "acp.message" && strings.Contains(string(e.Data), `"sessionId":"dsh-session"`) {
+			acceptedSession = true
+		}
+	})
+	if !errors.Is(err, ErrProtocol) || !r.TreeStopped || r.SessionID != "" || r.OutputText != "" || acceptedSession {
+		t.Fatalf("fault did not fence buffered reply: %+v %v accepted=%t", r, err, acceptedSession)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("prompt after fault: %v", err)
 	}
 }
 func TestACPRejectsOpaquePermissionAndUnexpectedReply(t *testing.T) {

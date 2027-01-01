@@ -38,6 +38,17 @@ func TestTestingAPIOwnerBoundaryAndStrictContracts(t *testing.T) {
 			t.Fatal("test controls exposed remotely", path, w.Code)
 		}
 	}
+	for _, token := range []string{f.node.Token, chat.Token} {
+		if w := boundaryRequest(f.server.AdminHandler(), "GET", "/api/v1/tests/executions", token, ""); w.Code != http.StatusForbidden {
+			t.Fatal("non-owner read test output", w.Code)
+		}
+		if w := boundaryRequest(f.server.AdminHandler(), "POST", "/api/v1/decisions/group/resolve", token, "{}"); w.Code != http.StatusForbidden {
+			t.Fatal("non-owner group resolve", w.Code)
+		}
+	}
+	if w := boundaryRequest(f.server.AdminHandler(), "GET", "/api/v1/tests/executions", f.owner, ""); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "[]" {
+		t.Fatal("owner history unavailable", w.Code, w.Body.String())
+	}
 	for _, body := range []string{`{"unexpected":true}`, `{"suite":{},"expected_version":0} {}`, `null`} {
 		if w := boundaryRequest(f.server.AdminHandler(), "POST", "/api/v1/tests/suites", f.owner, body); w.Code != 400 {
 			t.Fatal("invalid test input accepted", w.Code, w.Body.String())

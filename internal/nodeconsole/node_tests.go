@@ -5,6 +5,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"coordica/internal/domain"
@@ -26,7 +27,7 @@ func (s *Server) nodeTests(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if result.Permission.NodeID != s.ExpectedNodeID || result.Permission.Version < 0 ||
-		!result.Permission.Enabled && (len(result.Tests) > 0 || len(result.Checks) > 0) {
+		!result.Permission.Enabled && (len(result.Tests) > 0 || len(result.Checks) > 0 || len(result.Executions) > 0) {
 		problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回了不属于本机的测试权限或记录")
 		return
 	}
@@ -43,6 +44,20 @@ func (s *Server) nodeTests(w http.ResponseWriter, r *http.Request) {
 			problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回了不一致的检查回执")
 			return
 		}
+	}
+	seenExecutions := map[string]bool{}
+	for _, execution := range result.Executions {
+		if execution.ID == "" || seenExecutions[execution.ID] || execution.NodeID != s.ExpectedNodeID || execution.TaskID == "" || execution.RunID == "" || execution.Detail != "" || len(execution.Checks) == 0 {
+			problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回了不属于本机的执行记录")
+			return
+		}
+		for _, check := range execution.Checks {
+			if check.Output != "" {
+				problem(w, http.StatusBadGateway, "invalid_center_response", "本机测试回执包含不允许的原始输出")
+				return
+			}
+		}
+		seenExecutions[execution.ID] = true
 	}
 	respond(w, http.StatusOK, result)
 }
@@ -107,4 +122,51 @@ func validNodeTestEvidence(test domain.NodeTest) bool {
 	e := test.Evidence
 	return e != nil && e.RunID == test.RunID && e.CheckName == test.CheckName && test.CheckName != "" &&
 		validTestEvidenceFields(e.State, e.Source, e.Commit, test.DeliveryID)
+}
+
+func (s *Server) nodeTestExecutions(w http.ResponseWriter, r *http.Request) {
+	if s.ExpectedNodeID == "" {
+		problem(w, http.StatusForbidden, "forbidden", "请先完成本机节点配对")
+		return
+	}
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil || r.ContentLength != 0 || len(q) > 1 || len(q) == 1 && len(q["after"]) != 1 {
+		problem(w, http.StatusBadRequest, "invalid_input", "测试历史仅接受单一游标")
+		return
+	}
+	if _, err = domain.ParseTestExecutionCursor(q.Get("after")); err != nil {
+		problem(w, http.StatusBadRequest, "invalid_input", "历史游标无效")
+		return
+	}
+	var result domain.NodeTestExecutionsPage
+	path := "/api/v1/runner/test-executions"
+	if q.Get("after") != "" {
+		path += "/" + q.Get("after")
+	}
+	if !s.call(w, r, http.MethodGet, path, "", nil, &result) {
+		return
+	}
+	raw, _ := json.Marshal(result)
+	_, cursorErr := domain.ParseTestExecutionCursor(result.NextCursor)
+	if result.Permission.NodeID != s.ExpectedNodeID || result.Permission.Version < 0 || len(raw) > domain.MaxNodeTestExecutionPageBytes ||
+		len(result.Executions) > domain.MaxNodeTestExecutions || cursorErr != nil || result.NextCursor != "" && (result.NextCursor == q.Get("after") || len(result.Executions) == 0) ||
+		!result.Permission.Enabled && (len(result.Executions) > 0 || result.NextCursor != "") {
+		problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回的测试历史或权限无效")
+		return
+	}
+	seen := map[string]bool{}
+	for _, e := range result.Executions {
+		if e.ID == "" || seen[e.ID] || e.NodeID != s.ExpectedNodeID || e.TaskID == "" || e.RunID == "" || e.Detail != "" || len(e.Checks) == 0 {
+			problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回了不属于本机的执行记录")
+			return
+		}
+		for _, c := range e.Checks {
+			if c.Output != "" {
+				problem(w, http.StatusBadGateway, "invalid_center_response", "本机测试回执包含不允许的原始输出")
+				return
+			}
+		}
+		seen[e.ID] = true
+	}
+	respond(w, http.StatusOK, result)
 }

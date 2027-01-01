@@ -401,6 +401,9 @@ func requireLeaderFields(raw json.RawMessage, typ reflect.Type) error {
 	if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) || len(raw) == 0 {
 		return domain.Fail("invalid_input", "non-null structured Leader field required")
 	}
+	if typ.Kind() == reflect.Pointer {
+		return requireLeaderFields(raw, typ.Elem())
+	}
 	switch typ.Kind() {
 	case reflect.Struct:
 		var fields map[string]json.RawMessage
@@ -411,6 +414,9 @@ func requireLeaderFields(raw json.RawMessage, typ reflect.Type) error {
 			field := typ.Field(i)
 			name := strings.Split(field.Tag.Get("json"), ",")[0]
 			value, ok := fields[name]
+			if typ == reflect.TypeOf(domain.MajorDecisionProposal{}) && name == "brief" && (!ok || bytes.Equal(bytes.TrimSpace(value), []byte("null"))) {
+				continue
+			}
 			if !ok {
 				// Optional attribution added to v1. Legacy durable Leader receipts
 				// omit it; no authorization or scope is derived from this field.
@@ -440,7 +446,10 @@ func requireLeaderFields(raw json.RawMessage, typ reflect.Type) error {
 	return nil
 }
 func (s *Service) decision(tx *store.Tx, source, id string, ver int64, d domain.PlanningDocument, kind, evidence string, actions []string) error {
-	v := domain.Decision{ID: ID("decision_"), Version: 1, SourceKind: source, SourceID: id, SourceVersion: ver, DocumentVersion: d.Version, AuthorizationVersion: d.AuthorizationVersion, Kind: kind, Evidence: evidence, Actions: actions, Status: "open"}
+	return s.storeDecision(tx, source, id, ver, d, kind, evidence, actions, nil)
+}
+func (s *Service) storeDecision(tx *store.Tx, source, id string, ver int64, d domain.PlanningDocument, kind, evidence string, actions []string, brief *domain.DecisionBrief) error {
+	v := domain.Decision{Brief: brief, ID: ID("decision_"), Version: 1, SourceKind: source, SourceID: id, SourceVersion: ver, DocumentVersion: d.Version, AuthorizationVersion: d.AuthorizationVersion, Kind: kind, Evidence: evidence, Actions: actions, Status: "open"}
 	if e := tx.Put("decision", v.ID, v); e != nil {
 		return e
 	}

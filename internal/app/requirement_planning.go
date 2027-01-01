@@ -400,7 +400,7 @@ func (s *Service) applyRequirementPlan(tx *store.Tx, r *domain.PlanningRun, d do
 			if strings.TrimSpace(decision.Kind) == "" || len(decision.Actions) == 0 || !domain.ChatText(decision.Evidence, 16<<10, true) {
 				return domain.Fail("invalid_plan", "重大决定需要明确证据")
 			}
-			if e = s.decision(tx, "planning_run", r.ID, r.Version, d, decision.Kind, decision.Evidence, decision.Actions); e != nil {
+			if e = s.majorDecision(tx, *r, d, decision); e != nil {
 				return e
 			}
 		}

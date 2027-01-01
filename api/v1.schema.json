@@ -2775,6 +2775,16 @@
         "authorization_version": {
           "type": "integer"
         },
+        "brief": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecisionBrief"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "document_version": {
           "type": "integer"
         },
@@ -2819,6 +2829,116 @@
         "actions",
         "status",
         "resolution"
+      ],
+      "type": "object"
+    },
+    "DecisionBrief": {
+      "additionalProperties": false,
+      "properties": {
+        "options": {
+          "items": {
+            "$ref": "#/$defs/DecisionOption"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "question": {
+          "type": "string"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "recommendation": {
+          "type": "string"
+        },
+        "related_task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "question",
+        "why",
+        "options",
+        "recommendation",
+        "rationale",
+        "related_task_ids"
+      ],
+      "type": "object"
+    },
+    "DecisionGroupMember": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_source_version": {
+          "type": "integer"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "expected_version",
+        "expected_source_version"
+      ],
+      "type": "object"
+    },
+    "DecisionGroupResolveRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "$ref": "#/$defs/DecisionGroupMember"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "members",
+        "action",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "DecisionOption": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "impact": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "label",
+        "impact"
       ],
       "type": "object"
     },
@@ -5160,6 +5280,16 @@
             "null"
           ]
         },
+        "brief": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecisionBrief"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "evidence": {
           "type": "string"
         },
@@ -5666,6 +5796,31 @@
       ],
       "type": "object"
     },
+    "NodeTestExecutionsPage": {
+      "additionalProperties": false,
+      "properties": {
+        "executions": {
+          "items": {
+            "$ref": "#/$defs/TestExecution"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "next_cursor": {
+          "type": "string"
+        },
+        "permission": {
+          "$ref": "#/$defs/NodeTestPermission"
+        }
+      },
+      "required": [
+        "permission",
+        "executions"
+      ],
+      "type": "object"
+    },
     "NodeTestPermission": {
       "additionalProperties": false,
       "properties": {
@@ -5728,6 +5883,15 @@
         "checks": {
           "items": {
             "$ref": "#/$defs/NodeTestCheckRef"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "executions": {
+          "items": {
+            "$ref": "#/$defs/TestExecution"
           },
           "type": [
             "array",
@@ -9480,6 +9644,97 @@
         "id",
         "version",
         "name"
+      ],
+      "type": "object"
+    },
+    "TestExecution": {
+      "additionalProperties": false,
+      "properties": {
+        "candidate_id": {
+          "type": "string"
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/CheckResult"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "commit": {
+          "type": "string"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "detail": {
+          "type": "string"
+        },
+        "execution": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "observed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "suite_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "task_id",
+        "node_id",
+        "commit",
+        "execution",
+        "result",
+        "checks"
       ],
       "type": "object"
     },

@@ -921,6 +921,7 @@ export interface ScopeProposal {
   reason: string;
 }
 export interface MajorDecisionProposal {
+  brief?: DecisionBrief | null;
   kind: string;
   evidence: string;
   actions: (string)[] | null;
@@ -1001,6 +1002,7 @@ export interface ProposalTaskMapping {
   task_id: string;
 }
 export interface Decision {
+  brief?: DecisionBrief | null;
   id: string;
   version: number;
   source_kind: string;
@@ -1157,9 +1159,15 @@ export interface NodeSnapshot {
   requirements: (Requirement)[] | null;
 }
 export interface NodeTestsSnapshot {
+  executions?: (TestExecution)[] | null;
   checks: (NodeTestCheckRef)[] | null;
   permission: NodeTestPermission;
   tests: (NodeTest)[] | null;
+}
+export interface NodeTestExecutionsPage {
+  permission: NodeTestPermission;
+  executions: (TestExecution)[] | null;
+  next_cursor?: string;
 }
 export interface NodeTestSave {
   expected_version: number;
@@ -1944,6 +1952,46 @@ export interface TestReport {
   digest: string;
   platform: string;
   checks: (CheckResult)[] | null;
+}
+export interface TestExecution {
+  id: string;
+  source: string;
+  task_id: string;
+  node_id: string;
+  run_id?: string;
+  candidate_id?: string;
+  commit: string;
+  suite_id?: string;
+  started_at?: string | null;
+  completed_at?: string | null;
+  observed_at?: string | null;
+  execution: string;
+  result: string;
+  detail?: string;
+  checks: (CheckResult)[] | null;
+}
+export interface DecisionBrief {
+  question: string;
+  why: string;
+  options: (DecisionOption)[] | null;
+  recommendation: string;
+  rationale: string;
+  related_task_ids: (string)[] | null;
+}
+export interface DecisionOption {
+  action: string;
+  label: string;
+  impact: string;
+}
+export interface DecisionGroupMember {
+  id: string;
+  expected_version: number;
+  expected_source_version: number;
+}
+export interface DecisionGroupResolveRequest {
+  members: (DecisionGroupMember)[] | null;
+  action: string;
+  evidence: string;
 }
 export interface CheckPlan {
   output_paths?: (string)[] | null;

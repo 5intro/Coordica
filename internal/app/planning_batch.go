@@ -340,7 +340,7 @@ func (s *Service) derivePlan(tx *store.Tx, r *domain.PlanningRun, d *domain.Plan
 		if strings.TrimSpace(q.Kind) == "" || strings.TrimSpace(q.Evidence) == "" || len(q.Actions) == 0 {
 			return domain.Fail("invalid_input", "major decision requires kind, evidence and actions")
 		}
-		if e = s.decision(tx, "planning_run", r.ID, r.Version, *d, q.Kind, q.Evidence, q.Actions); e != nil {
+		if e = s.majorDecision(tx, *r, *d, q); e != nil {
 			return e
 		}
 	}

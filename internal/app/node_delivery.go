@@ -230,6 +230,9 @@ func (s *Service) ReceiveNodeDelivery(ctx context.Context, a Actor, r nodedelive
 		if err := tx.Put("candidate", c.ID, c); err != nil {
 			return err
 		}
+		if b.TestObservedAt.IsZero() && phase == "test" && len(r.Evidence.Checks) > 0 {
+			b.TestObservedAt = s.Now()
+		}
 		b.LastReceipt = &r
 		if err := tx.Put("node_delivery", r.Grant.TaskID, b); err != nil {
 			return err

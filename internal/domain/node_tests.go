@@ -61,7 +61,15 @@ type NodeTestCheckRef struct {
 }
 
 type NodeTestsSnapshot struct {
+	Executions []TestExecution    `json:"executions,omitempty"`
 	Checks     []NodeTestCheckRef `json:"checks"`
 	Permission NodeTestPermission `json:"permission"`
 	Tests      []NodeTest         `json:"tests"`
+}
+
+// NodeTestExecutionsPage is separate from the bounded test definition catalog.
+type NodeTestExecutionsPage struct {
+	Permission NodeTestPermission `json:"permission"`
+	Executions []TestExecution    `json:"executions"`
+	NextCursor string             `json:"next_cursor,omitempty"`
 }

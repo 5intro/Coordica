@@ -2,11 +2,11 @@ import type { NodeSnapshot, Task } from '../api.generated';
 import { NetworkSettings, RepositoryNetworkStatus } from './NetworkSettings';
 import { runnerAllows } from '../api/workspaceAccess';
 import { WorkspaceRecordFacts } from '../components/WorkspaceRecords';
-import { Empty, roleLabel, short, stateLabel, Status } from '../components/ui';
+import { Empty, short, stateLabel, Status } from '../components/ui';
 import { RunnerIdentity } from './RunnerTools';
 import { RunnerPool, type RunnerItem } from './RunnerPool';
 import { RunnerRequirementID } from './RunnerRequirementReceipt';
-import { boundQueue, needsStopReceipt, runnerTaskStatus, taskWait } from './runnerState';
+import { boundQueue, runnerHumanDecision, runnerTaskStatus, taskWait } from './runnerState';
 import type { RunnerPage } from './WorkspaceNavigation';
 
 type Props = {
@@ -56,24 +56,14 @@ function TaskPool(props: Props) {
 
 function BlockPool({ snapshot, navigate, focus }: Props) {
   const tasks = snapshot.tasks ?? [];
-  const items: RunnerItem[] = tasks.filter(task => taskWait(task)).map(task => ({
+  const items: RunnerItem[] = tasks.filter(runnerHumanDecision).map(task => ({
     id: task.id, title: task.title, meta: taskWait(task), detail: <>
       <WorkspaceRecordFacts title={taskWait(task)} body={task.hold_reason || task.requirement_hold_reason ? '请 Owner 核对任务的阻断原因与恢复条件。' : '中心正在等待派发条件满足。'} />
       <button className="secondary" onClick={() => navigate('tasks', task.id)}>查看原任务</button>
     </>,
   }));
-  for (const run of (snapshot.runs ?? []).filter(needsStopReceipt)) {
-    items.unshift({
-      id: run.id, title: tasks.find(t => t.id === run.task_id)?.title ?? '未命名任务',
-      meta: [roleLabel(run.kind), stateLabel(run.state), '未确认静止'].join(' · '),
-      detail: <>
-        <WorkspaceRecordFacts title="原执行尚未确认停止" body="保留本机数据目录，请与 Owner 核对同一 Run 的停止回执。" />
-        <code>{run.id}</code>
-        <button className="secondary" onClick={() => navigate('history', run.task_id)}>查看关联执行记录</button>
-      </>,
-    });
-  }
-  return <RunnerPool items={items} focus={focus} note="仅列出本机任务的暂停、派发等待与未确认停止的执行。" empty="本机暂无已记录阻断" />;
+  return <RunnerPool items={items} focus={focus} note="需要 Owner 或 Leader 决定的本机任务；等待和执行异常在任务池及执行记录查看。" empty="本机暂无需要人工决策的事项" />;
+
 }
 
 function DocumentPool({ snapshot, stale, focus }: Props) {
@@ -156,7 +146,7 @@ export function RunnerPools(input: Props) {
           </>,
         }))} />;
     case 'tasks': return <>{snapshot.repository_network_issue&&<RepositoryNetworkStatus issue={snapshot.repository_network_issue}/>}<TaskPool {...props} /></>;
-    case 'blocks': return <>{snapshot.repository_network_issue&&<RepositoryNetworkStatus issue={snapshot.repository_network_issue}/>}<BlockPool {...props} /></>;
+    case 'blocks': return <BlockPool {...props} />;
     case 'documents': return <DocumentPool {...props} />;
     case 'candidates':
       return <RunnerPool focus={focus} note="仅展示本机实际领取的独立审查与本机开发产生的候选回执。最终审批和合并按项目授权处理。" empty="尚无本机候选回执"

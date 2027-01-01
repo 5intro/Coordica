@@ -95,7 +95,7 @@ it('shows initialization answers and directs runtime decisions to their fenced h
       document_version: 1, authorization_version: 1, kind: 'scope_wait_stop', evidence: '需要确认原运行已停止',
       actions: ['confirm_run_stopped'], status: 'pending', resolution: '' }] }} />);
   expect(screen.getByLabelText('原始回答 / 反馈')).toBeTruthy();
-  expect(screen.getByRole('link', { name: '查看并处理' }).getAttribute('href')).toBe('#blocks?id=decision%3Adecision');
+  expect(screen.getByRole('link', { name: '核对原执行 →' }).getAttribute('href')).toBe('#blocks?id=decision%3Adecision');
   expect(screen.queryByRole('button', { name: /确认停止/ })).toBeNull();
 });
 
