@@ -70,7 +70,7 @@ func executeACP(ctx context.Context, def Definition, req Request, onEvent func(E
 		}
 		cancelInput = nil
 		cancelled = true
-		if result.SessionID != "" && def.Cancel {
+		if protocolErr == nil && result.SessionID != "" && def.Cancel {
 			if err := notify("session/cancel", map[string]string{"sessionId": result.SessionID}); err != nil {
 				protocolErr = errors.Join(protocolErr, err)
 			}
@@ -169,7 +169,10 @@ func executeACP(ctx context.Context, def Definition, req Request, onEvent func(E
 				}
 				return result, errors.Join(rpcFinished(status, waitErr, teardown), protocolErr)
 			}
-			if output.Stream != "stdout" || promptRejected {
+			// A protocol fault is terminal even if the supervisor is still
+			// draining buffered output. Never let a later valid frame advance
+			// configuration, send a prompt, or authorize a permission.
+			if output.Stream != "stdout" || protocolErr != nil || promptRejected {
 				continue
 			}
 			if !json.Valid(output.Line) {

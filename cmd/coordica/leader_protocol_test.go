@@ -76,10 +76,14 @@ func TestLeaderProtocolFixture(t *testing.T) {
 					_, _ = os.Stdout.WriteString("[llm] diagnostic\n")
 				}
 			}
-			if strings.Contains(args, "fixture-malformed") {
-				_, _ = os.Stdout.WriteString("{\"jsonrpc\":\n")
-			}
 			result = map[string]any{"sessionId": "selected-leader", "configOptions": options()}
+			if strings.Contains(args, "fixture-malformed") {
+				// Make the valid response available in the same pipe write as
+				// the fault so a slow asynchronous stop cannot revive it.
+				encoded, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": request.ID, "result": result})
+				_, _ = os.Stdout.Write(append([]byte("{\"jsonrpc\":\n"), append(encoded, '\n')...))
+				continue
+			}
 		case "session/set_config_option":
 			switch request.Params.ConfigID {
 			case "chosen-model":
