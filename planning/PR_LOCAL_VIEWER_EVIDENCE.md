@@ -28,3 +28,12 @@ Old Runner may continue sending receipts without the field.
 
 Tests use simulated local HTTP endpoints only. No live GitHub account, remote
 write, approval, code execution or cross-host credential was exercised.
+
+## UI and freshness
+Runner only shows a viewer ID from its own current scoped observation;
+a failed, expired, paused, superseded or unsupported observation becomes unknown.
+The Owner card displays the latest matching scope flagged by Center and identifies
+shared IDs between distinct nodes in the bounded returned page of history.
+Historical observations are explicitly labeled; they're not claims about current
+credentials. The timestamp is Center's receipt time, not authentication freshness.
+No foreign Owner history is read by Runner. These are local observations only.

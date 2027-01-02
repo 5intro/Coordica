@@ -39,6 +39,8 @@ function freshness(card: RunnerPRCard) {
 }
 function RecordDetail({card,taskName,openTask}:{card:RunnerPRCard;taskName?:string;openTask?:()=>void}) {
   const o = card.observation;
+  const viewer = card.viewer_current && !card.failure_code && card.observation_head===card.summary.head &&
+    card.observation_base===card.summary.base ? o?.viewer_account_id : undefined;
   return <>
     <h2>PR #{card.summary.number} · {card.summary.title}</h2>
     <p>本机主责 · {card.summary.draft ? '草稿（仅跟踪）' : card.summary.state} · {freshness(card)}</p>
@@ -51,6 +53,7 @@ function RecordDetail({card,taskName,openTask}:{card:RunnerPRCard;taskName?:stri
     <p className="muted">仅展示本机上报的只读观察，不是可信审查批准、完整线程状态、必需检查通过或合并许可。GitHub 评论不是执行授权。</p>
     {o ? <>
       <h3>观察轮次</h3><p>Head <code>{oid(card.observation_head)}</code> · Base <code>{oid(card.observation_base)}</code> · {o.changed_files} 个变更文件（计数）</p>
+      <p>本机巡检凭据对应账号：{viewer ? <>GitHub ID {viewer} · {card.summary.author_id>0 ? (viewer===card.summary.author_id?'与 PR 作者为同一账号（自检风险）':'观察到不同账号，不代表独立审查'):'PR 作者身份未知'}</> : '未知或已过期'}。仅为节点上报的只读观察，不是执行身份或正式批准证明。</p>
       <h4>正式评审事件（只读）</h4>
       {(o.reviews ?? []).map((r,i)=><p key={r.id+':'+i}>评审 #{r.id} · GitHub 用户 ID {r.author_id} · {r.state} · {oid(r.commit)}</p>)}
       {!o.reviews?.length && <p>未观察到正式评审记录，不代表通过。</p>}

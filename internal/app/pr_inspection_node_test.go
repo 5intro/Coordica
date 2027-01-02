@@ -100,11 +100,11 @@ func TestPRInspectionNodePatrolScopeReplayAndHistory(t *testing.T) {
 		t.Fatal("lost ack replay", e)
 	}
 	h, e := w.NodePatrolHistory(ctx, owner, card.ID, 0)
-	if e != nil || len(h.Records) != 1 || h.Records[0].Source != "runner_advisory" || h.Records[0].ViewerAuthorRelation != "same_account" || h.Records[0].Receipt.Observation.ViewerAccountID != 11 {
+	if e != nil || len(h.Records) != 1 || h.Records[0].Source != "runner_advisory" || h.Records[0].ViewerAuthorRelation != "same_account" || h.Records[0].Receipt.Observation.ViewerAccountID != 11 || !h.Records[0].ViewerCurrent {
 		t.Fatal("history", e, h)
 	}
 	st, e := w.NodePatrolStatus(ctx, a)
-	if e != nil || len(st.Cards) != 1 || st.Cards[0].Observation == nil || st.Cards[0].ObservationHead != head || st.Cards[0].Observation.ViewerAccountID != 11 {
+	if e != nil || len(st.Cards) != 1 || st.Cards[0].Observation == nil || st.Cards[0].ObservationHead != head || st.Cards[0].Observation.ViewerAccountID != 11 || !st.Cards[0].ViewerCurrent {
 		t.Fatal("status", e, st)
 	}
 	original, e := w.Status(ctx, owner)
@@ -115,6 +115,14 @@ func TestPRInspectionNodePatrolScopeReplayAndHistory(t *testing.T) {
 		t.Fatal("no backoff", e, g)
 	}
 	now = now.Add(time.Minute)
+	expired, e := w.NodePatrolStatus(ctx, a)
+	if e != nil || len(expired.Cards) != 1 || expired.Cards[0].Observation == nil || expired.Cards[0].Observation.ViewerAccountID != 0 || expired.Cards[0].ViewerCurrent {
+		t.Fatal("expired viewer shown as current", e, expired)
+	}
+	historic, e := w.NodePatrolHistory(ctx, owner, card.ID, 0)
+	if e != nil || len(historic.Records) != 1 || historic.Records[0].ViewerCurrent || historic.Records[0].Receipt.Observation.ViewerAccountID != 11 {
+		t.Fatal("history vanished or stale viewer treated current", e, historic)
+	}
 	g, e = w.NextNodePatrol(ctx, a)
 	if e != nil || g == nil {
 		t.Fatal(e, g)

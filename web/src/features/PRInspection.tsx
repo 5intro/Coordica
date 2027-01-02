@@ -1,3 +1,4 @@
+import { PRViewerAdvisory } from './PRViewerAdvisory';
 import { PRFixedCandidateLink } from './PRFixedCandidateLink';
 import { useEffect, useState } from 'react';
 import type { Snapshot } from '../api.generated';
@@ -122,6 +123,7 @@ export function PRInspectionPane({client,snapshot}:{client:ApiClient;snapshot:Sn
         <label>关联原任务（可选） <select value={task} onChange={e=>setTask(e.target.value)}><option value="">无</option>{snapshot.tasks?.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></label>
         <label>确认原因 <input maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/></label>
         <button disabled={!node||!reason.trim()||busy} onClick={()=>void mutate('/pr-inspection/'+encodeURIComponent(current.id)+'/bind',{expected_version:current.version,node_id:node,task_id:task,reason})}>确认归属（不改变任务授权）</button>
+        <PRViewerAdvisory key={current.id+":"+current.version} client={client} cardID={current.id} version={current.version} head={current.summary.head} base={current.summary.base}/>
         <PRReviewAuditPane client={client} cardID={current.id} version={current.version} observedAt={evidenceChanged}/>
         <PRFixedCandidateLink client={client} cardID={current.id} cardVersion={current.version}/>
         {history.card.latest_round&&<RoundView round={history.card.latest_round}/>}

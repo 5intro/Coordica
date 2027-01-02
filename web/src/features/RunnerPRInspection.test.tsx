@@ -41,6 +41,18 @@ describe('Runner own PR inspection',()=>{
     expect(fetch.mock.calls.every(call=>!call[1].method || call[1].method==='GET')).toBe(true);
     expect(screen.queryByRole('button',{name:/合并|审查|返修/})).toBeNull();
   });
+  it('displays only fresh advisory viewer and hides account when stale or unsupported',async()=>{
+    const c=data.cards[0];
+    const fresh={...data,cards:[{...c,viewer_current:true,observation_head:head,failure_code:undefined,observation:{...c.observation!,viewer_account_id:1}}]};
+    const stale={...fresh,cards:[{...fresh.cards[0],viewer_current:false}]};
+    const fetch=vi.fn().mockResolvedValueOnce(mock(fresh)).mockResolvedValueOnce(mock(stale));
+    vi.stubGlobal('fetch',fetch);
+    render(<RunnerPRInspection snapshot={snapshot} stale={false} navigate={vi.fn()}/>);
+    expect(await screen.findByText(/与 PR 作者为同一账号/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'刷新本机 PR 状态'}));
+    expect(await screen.findByText(/本机巡检凭据对应账号：未知或已过期/)).toBeTruthy();
+    expect(screen.queryByText(/与 PR 作者为同一账号/)).toBeNull();
+  });
   it('hides observations after permission failure and disconnect; no foreign scope fallback',async()=>{
     const fetch=vi.fn().mockResolvedValueOnce(mock(data)).mockResolvedValueOnce(mock({code:'forbidden'},403));
     vi.stubGlobal('fetch',fetch);

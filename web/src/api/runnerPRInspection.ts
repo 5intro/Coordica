@@ -10,12 +10,12 @@ type Summary = {
 export type RunnerPRCard = {
   id: string; node_id: string; summary: Summary; task_id?: string;
   last_attempt?: string; last_success?: string; next_check?: string;
-  failure_code?: string; attempts: number; observation_head?: string; observation_base?: string;
+  viewer_current?: boolean; failure_code?: string; attempts: number; observation_head?: string; observation_base?: string;
   observation?: {
     reviews: { id: number; author_id: number; state: string; commit?: string }[] | null;
     comments: { id: number; thread_id: number; author_id: number; kind: string }[] | null;
     checks: { id: number; app_id: number; state: string }[] | null;
-    legacy_statuses: number; changed_files: number;
+    viewer_account_id?: number; legacy_statuses: number; changed_files: number;
   };
 };
 export type RunnerPRStatus = {
@@ -45,14 +45,14 @@ export function validRunnerPRStatus(value: RunnerPRStatus, node: string, project
         !positive(s.number) || typeof s.url !== 'string' || typeof s.title !== 'string' || !commit(s.head) || !commit(s.base) ||
         !nonempty(s.base_branch) || !nonempty(s.head_branch) || !count(s.author_id) || !nonempty(s.state) ||
         typeof s.draft !== 'boolean' || !stamp(s.updated_at) || !optionalText(c.task_id) || !optionalText(c.failure_code) ||
-        !count(c.attempts) || !optionalStamp(c.last_attempt) || !optionalStamp(c.last_success) || !optionalStamp(c.next_check) ||
+        (c.viewer_current !== undefined && typeof c.viewer_current !== "boolean") || !count(c.attempts) || !optionalStamp(c.last_attempt) || !optionalStamp(c.last_success) || !optionalStamp(c.next_check) ||
         (c.observation_head !== undefined && !commit(c.observation_head)) || (c.observation_base !== undefined && !commit(c.observation_base))) return false;
     const key = s.repository_id + ':' + s.number;
     if (prs.has(key)) return false;
     prs.add(key); ids.add(c.id);
     if (!c.observation) return true;
     const o = c.observation;
-    if (!commit(c.observation_head) || !commit(c.observation_base) || !count(o.changed_files) || !count(o.legacy_statuses)) return false;
+    if (!commit(c.observation_head) || !commit(c.observation_base) || (o.viewer_account_id !== undefined && !positive(o.viewer_account_id)) || !count(o.changed_files) || !count(o.legacy_statuses)) return false;
     const reviews = list(o.reviews), comments = list(o.comments), checks = list(o.checks);
     return !!reviews && !!comments && !!checks &&
       reviews.every(r => r && positive(r.id) && count(r.author_id) && nonempty(r.state) && (r.commit === undefined || commit(r.commit))) &&

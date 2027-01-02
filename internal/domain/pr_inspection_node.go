@@ -160,6 +160,7 @@ type PRInspectionNodeCardStatus struct {
 	Attempts        int64                        `json:"attempts"`
 	ObservationHead string                       `json:"observation_head,omitempty"`
 	ObservationBase string                       `json:"observation_base,omitempty"`
+	ViewerCurrent   bool                         `json:"viewer_current,omitempty"`
 	Observation     *PRInspectionNodeObservation `json:"observation,omitempty"`
 }
 type PRInspectionNodeStatus struct {
