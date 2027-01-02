@@ -8,27 +8,6 @@ import (
 	"time"
 )
 
-// Never infer a reused or missing process identity from a PID alone. Any live
-// recorded PID or immediate descendant, even if now unrelated, blocks.
-func verifyMaintenanceProcesses(all []maintenanceProcess, targetBase string, selfPID uint32, oldPIDs []int) error {
-	ids := map[uint32]bool{}
-	for _, pid := range oldPIDs {
-		if pid <= 0 {
-			return errors.New("invalid old child process identity")
-		}
-		ids[uint32(pid)] = true
-	}
-	for _, p := range all {
-		if ids[p.pid] || ids[p.parent] {
-			return errors.New("old child process identity or descendant still present or ambiguous")
-		}
-		if p.pid != selfPID && strings.EqualFold(p.name, targetBase) {
-			return errors.New("a matching old executable name is still running or ambiguous")
-		}
-	}
-	return nil
-}
-
 // Validate the latest matching old supervisor child receipt, rooted directly
 // in the dedicated installation parent. Receipt identity cannot be supplied
 // by a browser or interpreted as process-stop proof.

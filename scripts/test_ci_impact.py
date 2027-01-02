@@ -99,26 +99,38 @@ class CIImpactTests(unittest.TestCase):
                     self.assertEqual(impact.from_git(rename, sibling)["mode"], "full")
 
     def test_windows_maintenance_recipe_scope_is_exact(self):
+        # The production digest pins are intentionally immutable one-time
+        # authorization, so later legitimate source changes must not make
+        # this positive unit test fail. Exercise the verifier with synthetic
+        # pinned bytes without changing any real production allowlist.
         recipe = sorted(impact.MAINTENANCE_RECIPE_SOURCE | impact.MAINTENANCE_RECIPE_DOC)
         planner = sorted(impact.MAINTENANCE_RECIPE_PLANNER)
-        for paths in (recipe, recipe + planner):
-            result = impact.plan(paths, self.rows)
-            self.assertEqual(result["go_packages"], ["./internal/selfupdate"])
-            self.assertEqual(result["go_test_scope"], "maintenance_recipe")
-            self.assertFalse(result["frontend"])
-        for paths in (recipe + ["internal/selfupdate/sign.go"],
-                      recipe + ["internal/selfupdate/maintenance_live_windows.go"],
-                      recipe + ["internal/app/access.go"],
-                      recipe + planner[:1], planner, recipe[:-1]):
-            self.assertEqual(impact.plan(paths, self.rows)["mode"], "full")
-        # Even identical paths are not sufficient if source content differs.
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
+            hashes = {}
             for name in impact.MAINTENANCE_RECIPE_SOURCE:
                 p = root / name
                 p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("unreviewed edit", encoding="utf-8")
-            self.assertFalse(impact.maintenance_recipe_only(recipe, root))
+                p.write_bytes(("reviewed fixture: " + name).encode("utf-8"))
+                hashes[name] = impact.hashlib.sha256(p.read_bytes()).hexdigest()
+            rows = [{**row, "Dir": str(root / Path(row["Dir"]).relative_to(impact.ROOT))}
+                    for row in self.rows]
+            with patch.object(impact, "MAINTENANCE_RECIPE_HASHES", hashes):
+                for paths in (recipe, recipe + planner):
+                    result = impact.plan(paths, rows, root)
+                    self.assertEqual(result["go_packages"], ["./internal/selfupdate"])
+                    self.assertEqual(result["go_test_scope"], "maintenance_recipe")
+                    self.assertFalse(result["frontend"])
+                for paths in (recipe + ["internal/selfupdate/sign.go"],
+                              recipe + ["internal/selfupdate/maintenance_live_windows.go"],
+                              recipe + ["internal/app/access.go"],
+                              recipe + planner[:1], planner, recipe[:-1]):
+                    self.assertEqual(impact.plan(paths, rows, root)["mode"], "full")
+                # Identical paths with different bytes must still select full CI.
+                p = root / sorted(impact.MAINTENANCE_RECIPE_SOURCE)[0]
+                p.write_bytes(b"unreviewed edit")
+                self.assertFalse(impact.maintenance_recipe_only(recipe, root))
+                self.assertEqual(impact.plan(recipe, rows, root)["mode"], "full")
 
     def test_shared_and_unknown_remain_full(self):
         for path in ("unknown.txt", "internal/deleted/new.go", "go.mod", ".github/workflows/ci.yml",
