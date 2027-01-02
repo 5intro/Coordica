@@ -55,6 +55,23 @@ func registerPRInspection(mux *http.ServeMux, s *Server) {
 		out, e := work.HistoryPage(r.Context(), r.Context().Value(actorKey{}).(app.Actor), r.PathValue("id"), round, binding)
 		respond(w, out, e)
 	}))
+	mux.HandleFunc("GET /api/v1/pr-inspection/{id}/node-observations", s.auth("owner", func(w http.ResponseWriter, r *http.Request) {
+		if e := testQueryKeys(r, "before"); e != nil {
+			respond(w, nil, e)
+			return
+		}
+		before := int64(0)
+		if raw := r.URL.Query().Get("before"); raw != "" {
+			n, e := strconv.ParseInt(raw, 10, 64)
+			if e != nil || n < 0 {
+				respond(w, nil, domain.Fail("invalid_input", "历史游标无效"))
+				return
+			}
+			before = n
+		}
+		out, e := work.NodePatrolHistory(r.Context(), r.Context().Value(actorKey{}).(app.Actor), r.PathValue("id"), before)
+		respond(w, out, e)
+	}))
 	mux.HandleFunc("POST /api/v1/pr-inspection/{id}/bind", s.auth("owner", func(w http.ResponseWriter, r *http.Request) {
 		var in domain.PRInspectionBindingRequest
 		if e := decode(r, &in); e != nil {

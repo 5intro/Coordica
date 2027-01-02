@@ -60,6 +60,7 @@ func (s *Server) Handler() http.Handler {
 		}
 	}
 	mux.HandleFunc("GET /api/v1/local/state", s.state)
+	mux.HandleFunc("GET /api/v1/local/pr-inspection/status", s.prInspectionStatus)
 	mux.HandleFunc("GET /api/v1/local/tests", s.nodeTests)
 	mux.HandleFunc("GET /api/v1/local/test-executions", s.nodeTestExecutions)
 	mux.HandleFunc("POST /api/v1/local/tests", s.saveNodeTest)
@@ -118,6 +119,27 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			return b.CreatedAt.Compare(a.CreatedAt)
 		})
 		respond(w, http.StatusOK, snapshot)
+	}
+}
+
+func (s *Server) prInspectionStatus(w http.ResponseWriter, r *http.Request) {
+	if r.URL.RawQuery != "" {
+		problem(w, http.StatusBadRequest, "invalid_input", "巡检状态不接受节点或仓库选择")
+		return
+	}
+	var status domain.PRInspectionNodeStatus
+	if s.call(w, r, http.MethodGet, "/api/v1/runner/pr-inspection/status", "", nil, &status) {
+		valid := status.NodeID != "" && (s.ExpectedNodeID == "" || status.NodeID == s.ExpectedNodeID) && len(status.Cards) <= 500
+		for _, card := range status.Cards {
+			if card.NodeID != status.NodeID || !domain.ChatIdentifier.MatchString(card.ID) || card.Summary.RepositoryID <= 0 || card.Summary.Number <= 0 {
+				valid = false
+			}
+		}
+		if !valid {
+			problem(w, http.StatusBadGateway, "invalid_center_response", "中心返回了无效巡检节点信息")
+			return
+		}
+		respond(w, http.StatusOK, status)
 	}
 }
 
