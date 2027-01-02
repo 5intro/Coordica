@@ -59,6 +59,9 @@ jobs:
           EXPECTED_COMMIT: ${{ github.sha }}
           EXPECTED_PLATFORM: ${{ runner.os == 'Windows' && 'windows-amd64' || runner.os == 'macOS' && 'darwin-arm64' || 'linux-amd64' }}
         run: python scripts/verify_ci_build.py --commit "${{ env.EXPECTED_COMMIT }}" --platform "${{ env.EXPECTED_PLATFORM }}"
+      - name: Native isolated Center/Runner directed smoke
+        timeout-minutes: 3
+        run: python3 examples/acceptance/tools/local-center-runner.py --coordica ./bin/coordica --directed
       # Keep the existing Unix regression filters and supervised cleanup.
       - name: Go race tests (A-F)
         run: python scripts/ci-run-impact.py af

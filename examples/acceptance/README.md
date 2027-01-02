@@ -12,12 +12,12 @@
 
 ## 同机离线 Center 和 Runner 基准
 
-Linux 上可用同一份编译后的 Coordica 启动真实的前台 Center 和 Runner。需要 Git、Node.js 和 Python 3。
+Linux 上可用同一份编译后的 Coordica 启动真实的前台 Center 和 Runner；脚本也开放 macOS POSIX 入口，原生结果需在该平台单独记录。需要 Git、Node.js 和 Python 3.9+。
 执行夹具选择 **Codex**，通过 Center 的开发工具配置生效。样例 `task.json` 中的 dsh 默认项保留。
 
 ```sh
 go build -buildvcs=true -o /absolute/path/coordica ./cmd/coordica
-python3 examples/acceptance/tools/local-center-runner.py --coordica /absolute/path/coordica
+python3 examples/acceptance/tools/local-center-runner.py --coordica /absolute/path/coordica --directed
 ```
 
 脚本用私有临时目录和回环动态端口，复制样例并建立本地 bare 仓库。合成 Codex 只提供目录、初始化、规划和实施所需的协议。
@@ -29,7 +29,9 @@ Center 在固定候选上运行两个样例检查，脚本停止两进程，再�
 默认清理临时目录，成功输出一份脱敏 JSON。加 `--keep` 可保留私有临时数据库和诊断日志。
 该目录包含一次性测试凭据，结果摘要足以作为共享证据。
 
-本基准覆盖旧开发任务的本机执行路径，模型响应来自合成夹具。真实模型、认证和双机部署需另行验收。
+当前主干推荐 `--directed`，使用持久化的开发节点归属，须核对只有指定远端 Runner 领取一次，Center 内置执行节点不得替领，且 Center 重启后仍保留指定节点。合成夹具按实际协商的 schema 回报业务交付，两个注册检查和候选固定版本由 Center 独立核实。旧固定试用版仍可用下节 `--codex-pilot`；不传路由参数只检验旧普通任务路径。模型响应来自合成夹具，不使用模型账号或额度。真实模型、认证和双机部署需另行验收。
+
+2027-01-01 核对：P3.10 正式签名清单覆盖 Linux x64、Apple Silicon macOS、Windows x64，三种原始制品均绑定提交 `e5e6654ced59b1b5d86c3e4d08416c338ca5a26d`。共用功能同一源码，不代表每个系统原生执行、升级或第三方 Harness 已逐一验收。正常升级使用 [可信更新通道](UPDATE-CHANNEL.md)，Windows 历史监督器专用维护入口不适用于 macOS/Linux。当前同机定向样例已在隔离 Linux 成功；macOS 原生样例尚待运行。
 
 ## 默认关闭的 Codex 内测主机选择
 
