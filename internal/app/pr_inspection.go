@@ -368,6 +368,9 @@ func (w *PRInspection) finishScan(ctx context.Context, cfg domain.PRInspectionCo
 					card.Version++
 				}
 				card.LatestRound = &round
+				if e = recordPRReviewIssues(tx, p, card, round); e != nil {
+					return e
+				}
 				card.EvidenceFailure = ""
 				card.EvidenceAttempt = &now
 			} else if code, ok := failures[summary.Number]; ok {
