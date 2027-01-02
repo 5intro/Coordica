@@ -17,8 +17,13 @@ func TestNodePresenceBeforeProjectInitialization(t *testing.T) {
 	handler := f.server.RunnerHandler()
 	body := `{"capabilities":[{"tool":"codex","available":true,"structured":true,"cancel":true}]}`
 	w := boundaryRequest(handler, "POST", "/api/v1/runner/presence", f.node.Token, body)
-	if w.Code != http.StatusOK {
-		t.Fatal("paired node cannot report before initialization", w.Code, w.Body.String())
+	if w.Code != http.StatusOK || w.Header().Get(domain.RuntimeIdentityHeader) != "1" {
+		t.Fatal("paired node cannot report before initialization or negotiate runtime telemetry", w.Code, w.Body.String())
+	}
+	// Keep the old body exactly one field for strict legacy readers.
+	var legacy map[string]int
+	if err := json.Unmarshal(w.Body.Bytes(), &legacy); err != nil || len(legacy) != 1 || legacy["delivery_outcome_version"] != domain.DeliveryOutcomeContractVersion {
+		t.Fatal(legacy, err)
 	}
 	w = boundaryRequest(handler, "GET", "/api/v1/runner/state", f.node.Token, "")
 	var state domain.NodeSnapshot
@@ -27,8 +32,8 @@ func TestNodePresenceBeforeProjectInitialization(t *testing.T) {
 	}
 	before := state.Node
 	for _, body := range []string{`{"capabilities":[],"node_id":"another"}`, `{"capabilities":[{"tool":"../shell"}]}`} {
-		if w := boundaryRequest(handler, "POST", "/api/v1/runner/presence", f.node.Token, body); w.Code != http.StatusBadRequest {
-			t.Fatal("malformed presence accepted", w.Code, w.Body.String())
+		if w := boundaryRequest(handler, "POST", "/api/v1/runner/presence", f.node.Token, body); w.Code != http.StatusBadRequest || w.Header().Get(domain.RuntimeIdentityHeader) != "" {
+			t.Fatal("malformed presence accepted or advertised runtime telemetry", w.Code, w.Body.String())
 		}
 	}
 	w = boundaryRequest(handler, "GET", "/api/v1/runner/state", f.node.Token, "")

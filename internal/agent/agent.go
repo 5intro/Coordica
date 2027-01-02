@@ -33,10 +33,11 @@ type Event struct {
 	Data json.RawMessage `json:"data"`
 }
 type Result struct {
-	SessionID   string `json:"session_id"`
-	OutputText  string `json:"output_text"`
-	ExitCode    int    `json:"exit_code"`
-	TreeStopped bool   `json:"tree_stopped"`
+	SessionID           string `json:"session_id"`
+	OutputText          string `json:"output_text"`
+	ExitCode            int    `json:"exit_code"`
+	TreeStopped         bool   `json:"tree_stopped"`
+	ApprovalObservation string `json:"approval_observation,omitempty"`
 }
 type Capability struct {
 	ExecutableSource     string        `json:"executable_source,omitempty"`
@@ -137,6 +138,9 @@ func (r *Registry) Execute(ctx context.Context, req Request, onEvent func(Event)
 			return Result{ExitCode: -1, TreeStopped: true}, report.executionError()
 		}
 		report := probeWindowsExecutionSandbox(ctx, req, mode)
+		if onEvent != nil {
+			emit(onEvent, "execution.basic_preflight", report)
+		}
 		if !report.Ready {
 			return Result{ExitCode: -1, TreeStopped: report.TreeStopped}, report.executionError()
 		}

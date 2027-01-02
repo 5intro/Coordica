@@ -1586,6 +1586,8 @@ export interface Capability {
   detail: string;
 }
 export interface Node {
+  formal_execution?: (NodeFormalEvidence)[] | null;
+  runtime_identity?: NodeRuntimeIdentity | null;
   fixed_handoff_version?: number;
   local_center?: boolean;
   execution_preflight_version?: number;
@@ -1604,6 +1606,27 @@ export interface Node {
   capacity: number;
   revoked: boolean;
   last_seen: string;
+}
+export interface NodeRuntimeIdentity {
+  tag?: string;
+  commit?: string;
+  platform: string;
+  sha256?: string;
+  size?: number;
+  clean: boolean;
+  signature_match: string;
+  observed_at: string;
+}
+export interface NodeRuntimeReport {
+  identity: NodeRuntimeIdentity;
+  formal?: (NodeFormalEvidence)[] | null;
+  manifest?: string;
+}
+export interface NodeFormalEvidence {
+  role: string;
+  state: string;
+  code?: string;
+  approval_observation?: string;
 }
 export interface ProgressObservation {
   sequence: number;

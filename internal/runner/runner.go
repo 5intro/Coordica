@@ -23,6 +23,7 @@ import (
 	"coordica/internal/gitops"
 	"coordica/internal/localfile"
 	"coordica/internal/nodedelivery"
+	"coordica/internal/selfupdate"
 )
 
 type Config struct {
@@ -45,6 +46,11 @@ type Config struct {
 }
 type Runner struct {
 	reprobeAfterFailure      atomic.Bool
+	formalHoldWriteFailed    atomic.Bool
+	formalRunning            atomic.Bool
+	formalRuntimeDirty       atomic.Bool
+	runtimeIdentitySupported atomic.Bool
+	formalState              formalDiagnosticState
 	deliveryOutcomeSupported atomic.Bool
 	dshCLI                   dshCLIState
 
@@ -58,13 +64,15 @@ type Runner struct {
 	preflightReceipts []domain.ExecutionPreflightReceipt
 	// OnEvent may be set before Run to connect diagnostics to a local UI.
 	// The default emits concise local stderr logs; callbacks must return promptly.
-	OnEvent func(Event)
+	OnEvent           func(Event)
+	ReportRuntimeInfo bool
 	// OnReady is an optional trusted startup permit before ordinary admission.
 	OnReady func(context.Context) error
 	// LocalAdmission is a trusted in-process policy for the embedded Center node only.
 	// Presence and existing receipt recovery must continue while it is false.
 	LocalAdmission func(context.Context) bool
 	maintenance    chan maintenanceRequest
+	formalRequests chan formalDiagnosticRequest
 	// DSHAssignment runs only an explicitly configured DSH implementation
 	// after this Runner has claimed it and prepared its original workspace.
 	DSHAssignment func(context.Context, domain.Assignment, agent.Request) (agent.Result, error)
@@ -162,7 +170,7 @@ func New(config Config) (*Runner, error) {
 	r := &Runner{
 		config: config, http: client, base: base, relayAPI: api,
 		git: gitops.New("git"), registry: registry, execute: registry.Execute,
-		active: map[string]bool{}, lastLog: map[string]string{}, maintenance: make(chan maintenanceRequest),
+		active: map[string]bool{}, lastLog: map[string]string{}, maintenance: make(chan maintenanceRequest), formalRequests: make(chan formalDiagnosticRequest),
 	}
 	r.readReviewInput = r.reviewInput
 	r.fixedMaterialDigest = r.git.MaterializedDigest
@@ -262,13 +270,15 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 	}
 	var workers sync.WaitGroup
-	var nextDeliveryPoll, nextStopPoll time.Time
+	var nextDeliveryPoll, nextStopPoll, nextRuntimeReport time.Time
+	var runtimeReportRunning atomic.Bool
 	var reportPending bool
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
 		cancel()
 		workers.Wait()
 		r.preflightWorkers.Wait()
+		r.formalState.workers.Wait()
 		r.dshCLI.workers.Wait()
 		if r.dshCLI.probing {
 			<-r.dshCLI.done
@@ -297,6 +307,8 @@ func (r *Runner) Run(ctx context.Context) error {
 			}
 		case req := <-r.dshCLI.requests:
 			r.decideDSHCLIChange(req)
+		case req := <-r.formalRequests:
+			r.decideFormalDiagnostic(ctx, req)
 		default:
 		}
 		if unknown := r.flush(ctx); len(unknown) > 0 && time.Now().After(nextStopPoll) {
@@ -339,6 +351,26 @@ func (r *Runner) Run(ctx context.Context) error {
 			r.preflightReceipts = nil
 		}
 		presenceErr := r.presence(ctx, capabilities)
+		// Supplemental telemetry never changes the negotiated presence or
+		// claim digest. Only an authenticated successful presence advertising the
+		// separate endpoint enables it; legacy centers receive no extra calls.
+		if presenceErr == nil && r.ReportRuntimeInfo && r.windowsPreflight && r.runtimeIdentitySupported.Load() && !runtimeReportRunning.Load() && (time.Now().After(nextRuntimeReport) || r.formalRuntimeDirty.Load()) {
+			runtimeReportRunning.Store(true)
+			r.formalRuntimeDirty.Swap(false)
+			nextRuntimeReport = time.Now().Add(5 * time.Minute)
+			workers.Add(1)
+			go func() {
+				defer workers.Done()
+				defer runtimeReportRunning.Store(false)
+				reportCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+				defer cancel()
+				report := selfupdate.RuntimeReport(reportCtx)
+				report.Formal = r.formalEvidence()
+				sendCtx, stop := context.WithTimeout(ctx, 5*time.Second)
+				defer stop()
+				_, _ = r.json(sendCtx, "POST", "/api/v1/runner/runtime-identity", "", report, nil)
+			}()
+		}
 		pendingOnly := reportPending
 		reportPending = presenceErr != nil && (reportPending || r.preflightRunning)
 		if presenceErr != nil {
@@ -429,6 +461,9 @@ func (r *Runner) Run(ctx context.Context) error {
 		case req := <-r.dshCLI.requests:
 			timer.Stop()
 			r.decideDSHCLIChange(req)
+		case req := <-r.formalRequests:
+			timer.Stop()
+			r.decideFormalDiagnostic(ctx, req)
 		case <-timer.C:
 		}
 	}
@@ -470,7 +505,8 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 	}
 	send := func() (bool, error) {
 		var reply deliveryPresenceReply
-		_, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, &reply)
+		clock, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, &reply)
+		r.runtimeIdentitySupported.Store(err == nil && clock.RuntimeIdentitySupported)
 		return err == nil && reply.supported(), err
 	}
 	supported, err := send()

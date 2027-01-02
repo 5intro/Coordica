@@ -29,14 +29,15 @@ type Client interface {
 }
 
 type Server struct {
-	API            Client
-	UI             fs.FS
-	CenterURL      string
-	ExpectedNodeID string
-	DshResults     DshResultsReader
-	DSHCLI         DSHCLIConfigurator
-	Updates        *selfupdate.Manager
-	Network        *networkconfig.Manager
+	API             Client
+	UI              fs.FS
+	CenterURL       string
+	ExpectedNodeID  string
+	DshResults      DshResultsReader
+	DSHCLI          DSHCLIConfigurator
+	Updates         *selfupdate.Manager
+	Network         *networkconfig.Manager
+	FormalExecution localhttp.FormalExecutionDiagnostic
 }
 
 func (s *Server) Handler() http.Handler {
@@ -45,6 +46,9 @@ func (s *Server) Handler() http.Handler {
 		respond(w, http.StatusOK, domain.CenterHealth{Status: "ok", APIVersion: domain.APIVersion})
 	})
 	mux.HandleFunc("GET /api/v1/local/info", s.localInfo)
+	for _, route := range []string{"GET /api/v1/local/formal-execution", "POST /api/v1/local/formal-execution"} {
+		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) { localhttp.FormalExecution(s.FormalExecution, w, r) })
+	}
 	if s.Network != nil {
 		mux.HandleFunc("GET /api/v1/local/network", s.Network.HTTP)
 		mux.HandleFunc("POST /api/v1/local/network", s.Network.HTTP)

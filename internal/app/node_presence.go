@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"coordica/internal/domain"
+	"coordica/internal/selfupdate"
 	"coordica/internal/store"
 )
 
@@ -37,5 +38,53 @@ func (s *Service) ReportNodePresence(ctx context.Context, a Actor, in domain.Cla
 			return err
 		}
 		return tx.Put("node", node.ID, node)
+	})
+}
+
+func (s *Service) ReportNodeRuntime(ctx context.Context, a Actor, in domain.NodeRuntimeReport) error {
+	identity, ok := selfupdate.ValidateRuntimeReport(in, s.Now())
+	seen := map[string]bool{}
+	if len(in.Formal) > 2 {
+		return domain.Fail("invalid_input", "正式执行诊断报告非法")
+	}
+	for _, e := range in.Formal {
+		if (e.Role != "implement" && e.Role != "review") || seen[e.Role] {
+			return domain.Fail("invalid_input", "正式执行诊断角色非法")
+		}
+		seen[e.Role] = true
+		switch e.State {
+		case "blocked":
+			switch e.Code {
+			case "windows_helper_canceled", "windows_helper_init_failed", "windows_command_not_started", "windows_approval_policy_mismatch":
+			default:
+				return domain.Fail("invalid_input", "正式执行诊断分类非法")
+			}
+		case "verified":
+			if e.Code != "ready" {
+				return domain.Fail("invalid_input", "正式执行诊断分类非法")
+			}
+		default:
+			return domain.Fail("invalid_input", "正式执行诊断状态非法")
+		}
+		switch e.ApprovalObservation {
+		case "", "not_reported", "matches", "mismatch":
+		default:
+			return domain.Fail("invalid_input", "审批策略报告非法")
+		}
+	}
+	if !ok {
+		return domain.Fail("invalid_input", "节点运行版本报告不合法")
+	}
+	return s.DB.Update(ctx, func(tx *store.Tx) error {
+		if _, err := nodeConsoleActor(tx, a); err != nil {
+			return err
+		}
+		var n domain.Node
+		if err := tx.Get("node", a.NodeID, &n); err != nil {
+			return err
+		}
+		n.RuntimeIdentity = &identity
+		n.FormalExecution = append([]domain.NodeFormalEvidence(nil), in.Formal...)
+		return tx.Put("node", n.ID, n)
 	})
 }

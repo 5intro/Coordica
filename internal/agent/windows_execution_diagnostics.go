@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -47,4 +48,50 @@ func mergeExecutionDiagnostic(previous, current error) error {
 		return current
 	}
 	return previous
+}
+
+// The negative exit code is the structured command failure signal. The
+// helper tags refine that signal; command stdout alone cannot imply a host
+// error, and ordinary positive exit codes remain ordinary command failures.
+func codexHelperFailure(output string) string {
+	for _, line := range strings.Split(output, "\n") {
+		text := strings.ToLower(strings.TrimSpace(line))
+		switch {
+		case strings.Contains(text, "orchestrator_helper_launch_canceled"):
+			return "windows_helper_canceled"
+		case strings.Contains(text, "orchestrator_helper_exit_nonzero"), strings.Contains(text, "setup helper exited with status"):
+			return "windows_helper_init_failed"
+		}
+	}
+	return ""
+}
+func codexFormalCommandFailure(output string) string {
+	if code := codexHelperFailure(output); code != "" {
+		return code
+	}
+	return "windows_command_not_started"
+}
+
+func codexApprovalObservation(direct, payload json.RawMessage) string {
+	observed := ""
+	if len(payload) > 0 {
+		var fields struct {
+			ApprovalPolicy json.RawMessage `json:"approval_policy"`
+		}
+		if json.Unmarshal(payload, &fields) == nil && len(fields.ApprovalPolicy) > 0 {
+			observed = codexApprovalObservation(fields.ApprovalPolicy, nil)
+		}
+	}
+	var policy string
+	if json.Unmarshal(direct, &policy) == nil {
+		switch policy {
+		case "never":
+			if observed != "mismatch" {
+				observed = "matches"
+			}
+		case "on-request", "on-failure", "untrusted", "unless-trusted":
+			observed = "mismatch"
+		}
+	}
+	return observed
 }

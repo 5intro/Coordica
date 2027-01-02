@@ -81,7 +81,7 @@ func allowed(r *http.Request) bool {
 		return r.Method == http.MethodGet
 	case "/api/v1/runner/node-delivery/next", "/api/v1/runner/node-delivery/authorize", "/api/v1/runner/node-delivery/receipt", "/api/v1/runner/node-delivery/input":
 		return r.Method == http.MethodPost
-	case "/api/v1/runner/register", "/api/v1/runner/claim", "/api/v1/runner/claim-retire", "/api/v1/runner/presence", "/api/v1/runner/requirements":
+	case "/api/v1/runner/register", "/api/v1/runner/claim", "/api/v1/runner/claim-retire", "/api/v1/runner/presence", "/api/v1/runner/runtime-identity", "/api/v1/runner/requirements":
 		return r.Method == http.MethodPost
 	}
 	return false

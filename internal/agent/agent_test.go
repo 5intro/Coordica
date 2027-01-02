@@ -110,8 +110,57 @@ func fakeCodex(scenario string) {
 	if scenario == "incomplete" {
 		return
 	}
+	if strings.HasPrefix(scenario, "Coordica isolated diagnostic.") {
+		mode := os.Getenv("AGENT_TEST_FORMAL_PROBE")
+		_, rest, ok := strings.Cut(scenario, `cmd.exe /d /c "`)
+		path, _, found := strings.Cut(rest, `"`)
+		if !ok || !found || filepath.IsAbs(path) || filepath.Base(path) != windowsProbeScriptName {
+			return
+		}
+		dir := filepath.Dir(path)
+		marker, err := os.ReadFile(filepath.Join(dir, "input.txt"))
+		if err != nil {
+			return
+		}
+		output := string(marker)
+		if slices.Contains(os.Args, "read-only") {
+			output += "COORDICA_CREATE_DENIED\r\nCOORDICA_OVERWRITE_DENIED\r\n"
+		} else {
+			if mode != "no-write" {
+				if os.WriteFile(filepath.Join(dir, "output.txt"), marker, 0600) != nil || os.WriteFile(filepath.Join(dir, "existing.txt"), marker, 0600) != nil {
+					return
+				}
+			}
+			output += "COORDICA_CREATE_OK\r\nCOORDICA_OVERWRITE_OK\r\n"
+		}
+		if mode == "no-command" {
+			printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"type": "agent_message", "text": output}})
+		} else {
+			printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"type": "command_execution", "status": "completed", "exit_code": 0, "command": path, "aggregated_output": output}})
+		}
+		printJSON(map[string]any{"type": "turn.completed"})
+		return
+	}
 	diagnostic := "approval request failed: fixture private detail http://only-test-proxy.invalid:3012"
 	switch scenario {
+	case "formal-helper-canceled", "formal-helper-init", "formal-helper-recovered", "ordinary-negative":
+		output := "orchestrator_helper_launch_canceled: 1223"
+		switch scenario {
+		case "formal-helper-init":
+			output = "orchestrator_helper_exit_nonzero: setup helper exited with status Some(1)"
+		case "ordinary-negative":
+			output = "ordinary command interruption"
+		}
+		printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"id": "cmd1", "type": "command_execution", "status": "failed", "exit_code": -1, "aggregated_output": output}})
+		if scenario == "formal-helper-recovered" {
+			printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"id": "cmd2", "type": "command_execution", "status": "completed", "exit_code": 0, "aggregated_output": "actual successful command"}})
+		}
+	case "formal-policy-mismatch", "formal-policy-match":
+		policy := "never"
+		if scenario == "formal-policy-mismatch" {
+			policy = "on-request"
+		}
+		printJSON(map[string]any{"type": "turn_context", "payload": map[string]any{"approval_policy": policy}})
 	case "approval-denied":
 		// Explicit Codex error event. Even with process and turn success
 		// recorded afterwards, the actual denial is not a successful Run.

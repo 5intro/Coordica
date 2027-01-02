@@ -234,6 +234,7 @@ func runRunner(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	r.ReportRuntimeInfo = true
 	if *dshAssignment {
 		if err := configureDSHAssignment(ctx, r); err != nil {
 			return err
@@ -254,7 +255,7 @@ func runRunner(ctx context.Context, args []string) error {
 		network.SandboxProbe = func(ctx context.Context) networkconfig.ProbeResult {
 			return agent.ProbeNativeSandboxTransport(ctx, cfg.Executables["codex"], cfg.DataDir)
 		}
-		view := &nodeconsole.Server{Network: network, API: api, ExpectedNodeID: r.Config().NodeID, DSHCLI: r, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
+		view := &nodeconsole.Server{FormalExecution: r, Network: network, API: api, ExpectedNodeID: r.Config().NodeID, DSHCLI: r, UI: web.FS(), CenterURL: cfg.CenterURL, Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(cfg.DataDir, "updates"))}
 		if child != nil {
 			view.Updates.SetSupervisedChild(child)
 			view.Updates.SetReadiness(func(_ context.Context, phase string, _ bool) domain.UpdateReadiness { return r.UpdateReadiness(phase) })

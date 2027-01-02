@@ -146,6 +146,8 @@ type Capability struct {
 	Detail     string `json:"detail"`
 }
 type Node struct {
+	FormalExecution           []NodeFormalEvidence        `json:"formal_execution,omitempty"`
+	RuntimeIdentity           *NodeRuntimeIdentity        `json:"runtime_identity,omitempty"`
 	FixedHandoffVersion       int                         `json:"fixed_handoff_version,omitempty"`
 	LocalCenter               bool                        `json:"local_center,omitempty"`
 	ExecutionPreflightVersion int                         `json:"execution_preflight_version,omitempty"`
