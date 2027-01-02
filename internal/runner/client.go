@@ -57,8 +57,9 @@ func (config Config) NodeAPI() (*apiclient.Client, error) {
 }
 
 type responseClock struct {
-	Server         time.Time
-	Sent, Received time.Time
+	Server                   time.Time
+	Sent, Received           time.Time
+	RuntimeIdentitySupported bool
 }
 type apiError struct {
 	Status  int
@@ -166,6 +167,7 @@ func (r *Runner) request(ctx context.Context, method, path, key string, body io.
 		json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&problem)
 		return clock, &apiError{Status: response.StatusCode, Problem: problem}
 	}
+	clock.RuntimeIdentitySupported = response.Header.Get(domain.RuntimeIdentityHeader) == "1"
 	if out == nil {
 		io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 		return clock, nil

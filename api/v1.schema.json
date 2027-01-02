@@ -6537,6 +6537,15 @@
         "fixed_handoff_version": {
           "type": "integer"
         },
+        "formal_execution": {
+          "items": {
+            "$ref": "#/$defs/NodeFormalEvidence"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
@@ -6561,6 +6570,16 @@
         },
         "revoked": {
           "type": "boolean"
+        },
+        "runtime_identity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeRuntimeIdentity"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "scheduling_configured": {
           "type": "boolean"
@@ -6674,6 +6693,89 @@
         "phase",
         "head",
         "self_review"
+      ],
+      "type": "object"
+    },
+    "NodeFormalEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_observation": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role",
+        "state"
+      ],
+      "type": "object"
+    },
+    "NodeRuntimeIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "clean": {
+          "type": "boolean"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "signature_match": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "tag": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "platform",
+        "clean",
+        "signature_match",
+        "observed_at"
+      ],
+      "type": "object"
+    },
+    "NodeRuntimeReport": {
+      "additionalProperties": false,
+      "properties": {
+        "formal": {
+          "items": {
+            "$ref": "#/$defs/NodeFormalEvidence"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "identity": {
+          "$ref": "#/$defs/NodeRuntimeIdentity"
+        },
+        "manifest": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "identity"
       ],
       "type": "object"
     },

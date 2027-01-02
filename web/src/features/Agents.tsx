@@ -8,6 +8,8 @@ import { Empty, SectionTitle, Status, runStatus, roleLabel, platformLabel, durat
 import { NodeManagement, RevokeNode } from './NodeManagement';
 import { NodeConfigure } from './NodeConfigure';
 import { NodeOwnTestPermission } from './NodeOwnTestPermission';
+import { FormalExecutionDiagnostic } from './FormalExecutionDiagnostic';
+import { NodeBuildIdentity } from "./NodeBuildIdentity";
 import { RunnerPreflightStatus } from './RunnerPreflightStatus';
 import { DSHDiscovery } from './DSHDiscovery';
 import { AgentSettings } from './AgentSettings';
@@ -84,7 +86,9 @@ export function Agents({ snapshot, client, refresh, navigate, snapshotReceivedAt
     </tr>))}</tbody></table></div> : <Empty title={archived ? '没有已删除的匹配节点' : allNodes.some((node) => !node.revoked && !removed.has(node.id)) ? '没有匹配 Agent' : '尚无 Agent 节点'}>配对主机后显示实际已探测工具；已删除节点保留在历史中。</Empty>}</section>
     {selection && <PoolInspection title={`${selection.toolId || selection.node.name} 配置`}><section className="panel agent-editor"><div className="subheading"><h2>{selection.toolId || '主机配置'}</h2><button className="text-button" onClick={() => setSelected('none')}>取消选择</button></div><p className="muted">{selection.node.name}{selection.node.local_center && " · Center 内置开发主机"}</p>{selection.node.local_center && <p className="muted">使用本机已安装的 Agent。首次需在主机设置中启用新工作并授权工具；调度仍核验任务及隔离预检。</p>}{selection.toolId && <AgentSettings key={`${selection.node.id}/${selection.toolId}`} node={selection.node} defaults={snapshot.automation} capability={selection.capability} tool={selection.toolId} client={client} refresh={refresh}/>}
       {selection.toolId === 'dsh' && <DSHDiscovery node={selection.node} capability={selection.capability} stale={presence(selection.node) !== 'online'}/>}
+      <NodeBuildIdentity node={selection.node} stale={presence(selection.node)!=="online"}/>
       <RunnerPreflightStatus key={`preflight:${selection.node.id}`} node={selection.node} stale={presence(selection.node) !== 'online'}/>
+      {selection.node.local_center && <FormalExecutionDiagnostic key={selection.node.id} node={selection.node} client={client} refresh={refresh}/>}
       <NodeOwnTestPermission key={`own-tests:${selection.node.id}`} node={selection.node} client={client} refresh={refresh} stale={snapshotStale} supported={(snapshot as typeof snapshot & {node_tests_supported?:boolean}).node_tests_supported}/>
       <details><summary>主机设置</summary><p className="muted">排空、禁用或撤销不表示进程已经停止。</p><NodeConfigure key={`configure:${selection.node.id}`} node={selection.node} client={client} refresh={refresh}/><RevokeNode key={`revoke:${selection.node.id}`} node={selection.node} client={client} refresh={refresh} onRemoved={nodeRemoved}/></details>
       <details><summary>工具能力与技术详情</summary><p><span>执行认证未提供</span>。版本探测通过不代表执行认证；在线指 30 秒内收到节点上报，不代表进程可执行。</p><code>{selection.node.id}</code><p>{selection.capability?.protocol || '协议未报告'} · {selection.capability?.version || '版本未知'}</p>{selection.capability ? <><p>结构化 {selection.capability.structured ? '是' : '否'} · 取消 {selection.capability.cancel ? '是' : '否'} · 评审 {selection.capability.review ? '是' : '否'}</p><p>只读 {selection.capability.read_only ? '是' : '否'} · 恢复 {selection.capability.resume ? '是' : '否'}</p>{selection.toolId !== 'dsh' && <p>{selection.capability.detail}</p>}</> : <p>尚无能力报告</p>}</details>

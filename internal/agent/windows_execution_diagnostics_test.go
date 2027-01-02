@@ -43,3 +43,21 @@ func TestCodexProbeVersionNeverPublishesProxyURL(t *testing.T) {
 		t.Fatal("synthetic proxy value leaked through a version report")
 	}
 }
+
+func TestFormalCodexCommandStartupAndPolicyEvidence(t *testing.T) {
+	for _, tc := range []struct{ scenario, code string }{
+		{"formal-helper-canceled", "windows_helper_canceled"},
+		{"formal-helper-init", "windows_helper_init_failed"},
+		{"ordinary-negative", "windows_command_not_started"},
+		{"formal-helper-recovered", ""},
+		{"formal-policy-mismatch", "windows_approval_policy_mismatch"},
+		{"formal-policy-match", ""},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			res, err := Execute(t.Context(), fixtureRequest(t, "codex", tc.scenario), nil)
+			if ExecutionFailureCode(err) != tc.code || (tc.code == "") != (err == nil) || !res.TreeStopped {
+				t.Fatalf("incorrect formal execution outcome: %+v %v", res, err)
+			}
+		})
+	}
+}

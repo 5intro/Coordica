@@ -27,13 +27,14 @@ type HostLifecycle interface {
 	Status(context.Context) (domain.HostLifecycleStatus, error)
 }
 type Server struct {
-	Host           HostLifecycle
-	Service        *app.Service
-	Integration    *app.Integrator
-	UI             fs.FS
-	ConnectionInfo domain.ConnectionInfo
-	Updates        *selfupdate.Manager
-	Network        *networkconfig.Manager
+	Host            HostLifecycle
+	Service         *app.Service
+	Integration     *app.Integrator
+	UI              fs.FS
+	ConnectionInfo  domain.ConnectionInfo
+	Updates         *selfupdate.Manager
+	Network         *networkconfig.Manager
+	FormalExecution localhttp.FormalExecutionDiagnostic
 }
 
 // Handler combines console and runner operations for a loopback listener.
@@ -55,6 +56,9 @@ func (s *Server) handler(runners, admin bool) http.Handler {
 		respond(w, value, e)
 	})
 	if admin {
+		for _, route := range []string{"GET /api/v1/local/formal-execution", "POST /api/v1/local/formal-execution"} {
+			mux.HandleFunc(route, s.auth("owner", func(w http.ResponseWriter, r *http.Request) { localhttp.FormalExecution(s.FormalExecution, w, r) }))
+		}
 		mux.HandleFunc("GET /api/v1/local/info", func(w http.ResponseWriter, r *http.Request) {
 			respond(w, domain.LocalInfo{Mode: "center", CenterConsoleURL: s.ConnectionInfo.ConsoleURL, UpdateSupported: s.Updates != nil}, nil)
 		})
@@ -139,7 +143,7 @@ func runnerRoute(r *http.Request) bool {
 	if r.Method == http.MethodGet && (path == "runner/tests" || path == "runner/test-executions" || path == "runner/state" || path == "runner/local-entry" || path == "runner/dsh-resume-request") {
 		return true
 	}
-	if r.Method == http.MethodPost && (path == "runner/tests" || path == "runner/register" || path == "runner/claim" || path == "runner/claim-retire" || path == "runner/presence" || path == "runner/requirements" || path == "runner/chat-credentials") {
+	if r.Method == http.MethodPost && (path == "runner/tests" || path == "runner/register" || path == "runner/claim" || path == "runner/claim-retire" || path == "runner/presence" || path == "runner/runtime-identity" || path == "runner/requirements" || path == "runner/chat-credentials") {
 		return true
 	}
 	parts := strings.Split(path, "/")
@@ -817,6 +821,14 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.ApproveCandidate(ctx, a, key, parts[1], in)
 		}
+	case path == "runner/runtime-identity":
+		var in domain.NodeRuntimeReport
+		if err = decode(r, &in); err == nil {
+			err = s.Service.ReportNodeRuntime(ctx, a, in)
+			if err == nil {
+				result = map[string]bool{"recorded": true}
+			}
+		}
 	case path == "runner/presence":
 		var in domain.ClaimRequest
 		if err = decode(r, &in); err == nil {
@@ -825,6 +837,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 				// Existing Runner clients ignore this response. New clients
 				// opt in to the typed outcome only after the authenticated
 				// Center explicitly advertises its accepted contract version.
+				w.Header().Set(domain.RuntimeIdentityHeader, "1")
 				result = map[string]int{"delivery_outcome_version": domain.DeliveryOutcomeContractVersion}
 			}
 		}

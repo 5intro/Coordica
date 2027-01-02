@@ -1,10 +1,15 @@
 import type { Capability, Node } from '../api.generated';
+import { ApiClient } from '../api/client';
+import { NodeBuildIdentity } from "./NodeBuildIdentity";
+import { FormalExecutionDiagnostic } from './FormalExecutionDiagnostic';
 import type { LocalClient } from '../api/localClient';
 import { DSHDiscovery, dshWindows } from './DSHDiscovery';
 import { LocalDSHConfig } from './LocalDSHConfig';
 import { RunnerPreflightStatus, preflightStale } from './RunnerPreflightStatus';
 import { Icon } from '../components/material/icons';
 import { platformLabel, time } from '../components/ui';
+
+const diagnosticClient=new ApiClient('');
 
 type Props = { node: Node; stale: boolean; openTools?: () => void; localClient?: LocalClient; refresh?: () => void };
 
@@ -33,6 +38,7 @@ export function RunnerTools({ node, stale, openTools, localClient, refresh }: Pr
       <h2><Icon name="agents" size={18} />{label} <span>{tools.length ? `${passed} / ${tools.length} 通过` : '未上报'}</span></h2>
       {openTools && <button className="text-button" onClick={openTools}>详情 →</button>}
     </header>
+    {!openTools && <NodeBuildIdentity node={node} stale={reportStale}/>}
     {!openTools && <RunnerPreflightStatus node={node} stale={preflightStale(node, stale)} />}
     {!openTools && <p className="muted">调度和模型配置由 Owner 管理；本机 CLI 路径可在支持的本机 Runner 单独配置。实际执行参数以每次记录为准。</p>}
     {(node.draining || node.disabled_new_work) && <p className="hold">本机已暂停领取新任务，原执行仍需核对停止回执。</p>}
@@ -60,6 +66,7 @@ export function RunnerTools({ node, stale, openTools, localClient, refresh }: Pr
         <strong>{saved.tool}</strong> <small>未收到工具报告</small>
         <ToolSettings node={node} tool={saved.tool} />
       </div>)}
+    {!openTools && localClient && refresh && <FormalExecutionDiagnostic node={node} client={diagnosticClient} refresh={refresh}/>}
     {!openTools && dshWindows(node) && localClient && refresh && <LocalDSHConfig client={localClient} refresh={refresh}/>}
     {!passed && !openTools && <p className="hold">请检查本机工具安装、启动路径和登录状态，再核对最新探测报告。</p>}
     {openTools && tools.length > 4 && <button className="text-button" onClick={openTools}>另有 {tools.length - 4} 个工具 →</button>}

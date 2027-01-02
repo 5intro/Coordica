@@ -430,6 +430,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 			// No credentials/path are emitted and no replacement identity generated.
 			slog.Warn("Center local executor unavailable", "status", "check local identity and tool configuration")
 		} else {
+			api.FormalExecution = embedded.r
 			defer embedded.endpoint.listener.Close()
 			endpoints = append(endpoints, embedded.endpoint)
 			// The embedded host is controlled in Agent Management, not a second viewer.
