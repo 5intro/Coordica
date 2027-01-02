@@ -14,7 +14,7 @@ import (
 	"coordica/internal/process"
 )
 
-func TestCodexWindowsExplicitEffortThroughPATHShim(t *testing.T) {
+func TestCodexWindowsExplicitEffortThroughSelectedShim(t *testing.T) {
 	t.Setenv(windowsLeaderSandboxEnv, "elevated")
 	req := fixtureRequest(t, "codex", "args")
 	req.Model, req.ReasoningEffort = "gpt-6.1-sol", "high"
@@ -37,12 +37,16 @@ func TestCodexWindowsExplicitEffortThroughPATHShim(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	registry := DefaultRegistry()
-	cap := registry.Probe(ctx, "codex", "")
+	registry.codexAppxQuery = func(context.Context) codexPackageObservation { return codexPackageObservation{} }
+	if untrusted := registry.Probe(ctx, "codex", ""); untrusted.Available || untrusted.DiscoveryCode != "codex_source_unverified" {
+		t.Fatalf("unsigned PATH shim must require explicit selection: %+v", untrusted)
+	}
+	cap := registry.Probe(ctx, "codex", shim)
 	if !cap.Available || cap.Executable != shim {
-		t.Fatalf("PATH version probe did not resolve the installed shim: %+v", cap)
+		t.Fatalf("explicitly selected shim was not resolved: %+v", cap)
 	}
 
-	req.Executable = ""
+	req.Executable = shim
 	assertConfig := func(req Request, want string) []string {
 		t.Helper()
 		result, err := registry.Execute(ctx, req, nil)
@@ -60,9 +64,6 @@ func TestCodexWindowsExplicitEffortThroughPATHShim(t *testing.T) {
 			}
 		}
 		expectedMode := "windows.sandbox=" + codexEffortValue(req.Executable, "elevated")
-		if req.Executable == "" {
-			expectedMode = "windows.sandbox='elevated'"
-		}
 		if !slices.Equal(configs, []string{expectedMode, want}) {
 			t.Fatalf("configuration argv = %q, want explicit sandbox %q and reasoning %q", args, expectedMode, want)
 		}
