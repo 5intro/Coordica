@@ -1,3 +1,4 @@
+import { PRInternalHumanReview } from './PRInternalHumanReview';
 import { PRMaterialPreparation, PRPrincipalAssociation } from './PROwnerPreparation';
 import { PRViewerAdvisory } from './PRViewerAdvisory';
 import { PRFixedCandidateLink } from './PRFixedCandidateLink';
@@ -131,6 +132,7 @@ export function PRInspectionPane({client,snapshot}:{client:ApiClient;snapshot:Sn
             files={history.card.latest_round?.changed_files??[]} enabled={cfg.enabled&&!status?.project_paused&&!cfg.failure_code&&!current.evidence_failure&&current.summary.state==='open'&&current.summary.repository_id===cfg.repository_id&&current.summary.head_repository_id===cfg.repository_id&&history.card.version===current.version&&history.card.latest_round?.source==='center'&&history.card.latest_round.head===current.summary.head&&history.card.latest_round.base===current.summary.base}/>
         </>}
         <PRReviewAuditPane client={client} cardID={current.id} version={current.version} observedAt={evidenceChanged}/>
+        {cfg&&cfg.project_id===snapshot.project.id&&cfg.repository_id&&<PRInternalHumanReview client={client} projectID={snapshot.project.id} repositoryID={cfg.repository_id} policyVersion={snapshot.project.policy_version} configVersion={cfg.version} cardID={current.id} cardVersion={current.version} head={current.summary.head} base={current.summary.base} observedAt={evidenceChanged} enabled={cfg.enabled&&!status?.project_paused&&!cfg.failure_code&&!current.evidence_failure&&current.summary.state==='open'&&!current.summary.draft&&current.summary.repository_id===cfg.repository_id&&history.card.version===current.version}/>}
         <PRFixedCandidateLink client={client} cardID={current.id} cardVersion={current.version}/>
         {history.card.latest_round&&<RoundView round={history.card.latest_round}/>}
         {history.card.latest_round&&<PRFilePreview key={current.id} client={client} cardID={current.id} version={current.version} head={current.summary.head} base={current.summary.base} files={history.card.latest_round.changed_files??[]} enabled={!!cfg?.enabled&&!status?.project_paused&&!current.evidence_failure&&history.card.latest_round.head===current.summary.head&&history.card.latest_round.base===current.summary.base}/>}
