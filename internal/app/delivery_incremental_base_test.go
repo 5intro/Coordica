@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"coordica/internal/domain"
@@ -12,7 +13,7 @@ import (
 )
 
 func TestDeliveryResumeFromUnlandedRepairCandidate(t *testing.T) {
-	for _, mode := range []string{"current", "legacy", "main-changed", "wrong-candidate"} {
+	for _, mode := range []string{"current", "legacy", "main-changed", "after-preview", "after-grant", "wrong-candidate"} {
 		t.Run(mode, func(t *testing.T) { testDeliveryResumeFromUnlandedRepairCandidate(t, mode) })
 	}
 }
@@ -87,7 +88,22 @@ func testDeliveryResumeFromUnlandedRepairCandidate(t *testing.T, mode string) {
 		t.Fatal("fixture main changed", main, err)
 	}
 	in := domain.DeliveryResumeRequest{ExpectedVersion: task.Version, SourceRunID: repair.Run.ID, ExpectedHead: string(head), Reason: "Owner verified original host and requests exact partial snapshot"}
-	if mode == "main-changed" {
+	if mode == "main-changed" || mode == "after-preview" || mode == "after-grant" {
+		if mode != "main-changed" {
+			raw, err := f.w.PreviewDeliveryResume(ctx, f.owner, task.ID, in)
+			preview := itDecode[domain.DeliveryResumePreview](t, raw, err)
+			if preview.FrozenMain != prior.Main {
+				t.Fatal("green preview had wrong main", preview)
+			}
+		}
+		if mode == "after-grant" {
+			raw, err := f.w.ResumeDelivery(ctx, f.owner, "granted-before-drift", task.ID, in)
+			granted := itDecode[domain.Task](t, raw, err)
+			if !granted.DeliveryOutcome.ResumeAuthorized {
+				t.Fatal("grant not issued", granted)
+			}
+		}
+
 		other := filepath.Join(t.TempDir(), "other")
 		if err = f.g.Clone(ctx, f.remote, other); err != nil {
 			t.Fatal(err)
@@ -104,6 +120,23 @@ func testDeliveryResumeFromUnlandedRepairCandidate(t *testing.T, mode string) {
 		}
 		if _, err = f.g.Publish(ctx, other, f.remote, "refs/heads/main", f.b, later); err != nil {
 			t.Fatal(err)
+		}
+		if mode == "after-grant" {
+			req := domain.ClaimRequest{AssignmentContextVersion: domain.AssignmentContextVersion, ReviewContractVersion: domain.ReviewContractVersion, FixedHandoffVersion: domain.FixedHandoffVersion, DeliveryOutcomeVersion: domain.DeliveryOutcomeContractVersion, Capabilities: recoveryCapabilities("codex")}
+			raw, err := f.w.Claim(ctx, f.node, "claim-after-main-drift", req)
+			got := itDecode[*domain.Assignment](t, raw, err)
+			if got != nil {
+				t.Fatal("old grant acquired after remote drift", got)
+			}
+			after := f.snapshot(t).Tasks[0]
+			t.Logf("visible: state=%s hold=%q reason=%q resume=%v", after.State, after.HoldReason, after.DeliveryOutcome.Reason, after.DeliveryOutcome.ResumeAuthorized)
+			if after.DeliveryOutcome.Head != string(head) || after.CurrentRunID != "" {
+				t.Fatal("held material lost", after)
+			}
+			if after.DeliveryOutcome.ResumeAuthorized || after.HoldReason == "" || !strings.Contains(after.DeliveryOutcome.Reason, "授权后发现当前主干已变化") || after.Generation != task.Generation || after.Repairs != task.Repairs {
+				t.Fatal("stale grant still advertised as approved/ready", after)
+			}
+			return
 		}
 		if _, err = f.w.PreviewDeliveryResume(ctx, f.owner, task.ID, in); err == nil {
 			t.Fatal("preview accepted moved main")
