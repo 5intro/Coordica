@@ -11,6 +11,9 @@ import (
 // Optional presence response header only; legacy heartbeat/claim unchanged.
 const PRInspectionNodeHeader = "X-Coordica-PR-Inspection"
 
+// Separate feature negotiation keeps old strict receipt decoders compatible.
+const PRInspectionViewerHeader = "X-Coordica-PR-Viewer"
+
 var prInspectionSHA = regexp.MustCompile(`^[a-f0-9]{40}$`)
 
 type PRInspectionNodeGrant struct {
@@ -64,11 +67,13 @@ type PRInspectionNodeCheck struct {
 // Advisory only: bounded stable identifiers, finite states, no raw body/path,
 // credentials, URLs, output, authority or commands.
 type PRInspectionNodeObservation struct {
-	Reviews        []PRInspectionNodeReview  `json:"reviews"`
-	Comments       []PRInspectionNodeComment `json:"comments"`
-	Checks         []PRInspectionNodeCheck   `json:"checks"`
-	LegacyStatuses int                       `json:"legacy_statuses"`
-	ChangedFiles   int                       `json:"changed_files"`
+	// Authenticated node-reported local viewer; advisory, never approval proof.
+	ViewerAccountID int64                     `json:"viewer_account_id,omitempty"`
+	Reviews         []PRInspectionNodeReview  `json:"reviews"`
+	Comments        []PRInspectionNodeComment `json:"comments"`
+	Checks          []PRInspectionNodeCheck   `json:"checks"`
+	LegacyStatuses  int                       `json:"legacy_statuses"`
+	ChangedFiles    int                       `json:"changed_files"`
 }
 
 func ValidPRInspectionNodeFailure(v string) bool {
@@ -93,7 +98,7 @@ func (r PRInspectionNodeReceipt) Valid() bool {
 		return r.Observation == nil && ValidPRInspectionNodeFailure(r.FailureCode)
 	}
 	o := r.Observation
-	if o == nil || len(o.Reviews) > 500 || len(o.Comments) > 1000 || len(o.Checks) > 1000 || o.LegacyStatuses < 0 || o.LegacyStatuses > 1000 || o.ChangedFiles < 0 || o.ChangedFiles > 500 {
+	if o == nil || o.ViewerAccountID < 0 || len(o.Reviews) > 500 || len(o.Comments) > 1000 || len(o.Checks) > 1000 || o.LegacyStatuses < 0 || o.LegacyStatuses > 1000 || o.ChangedFiles < 0 || o.ChangedFiles > 500 {
 		return false
 	}
 	reviews := map[int64]bool{}
@@ -130,6 +135,19 @@ type PRInspectionNodeAck struct {
 	ID       string `json:"id"`
 	Recorded bool   `json:"recorded"`
 }
+
+// PRViewerRelation compares numeric observations only; different IDs cannot
+// establish independent people or proven execution identities. Zero is unknown.
+func PRViewerRelation(a, b int64) string {
+	if a <= 0 || b <= 0 {
+		return "unknown"
+	}
+	if a == b {
+		return "same_account"
+	}
+	return "different_observed_accounts"
+}
+
 type PRInspectionNodeCardStatus struct {
 	ID              string                       `json:"id"`
 	NodeID          string                       `json:"node_id"`

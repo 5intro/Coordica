@@ -40,7 +40,7 @@ func TestPRInspectionNodePatrolScopeReplayAndHistory(t *testing.T) {
 		t.Fatal(e)
 	}
 	head, base := strings.Repeat("a", 40), strings.Repeat("b", 40)
-	host := &inspectionFixtureHost{summary: domain.PRInspectionSummary{RepositoryID: 42, Number: 9, Head: head, Base: base, HeadBranch: "member/ordinary", BaseBranch: "main", State: "open", UpdatedAt: now}, round: domain.PRInspectionRound{Head: head, Base: base, ObservedAt: now}}
+	host := &inspectionFixtureHost{summary: domain.PRInspectionSummary{RepositoryID: 42, Number: 9, Head: head, Base: base, HeadBranch: "member/ordinary", BaseBranch: "main", State: "open", AuthorID: 11, UpdatedAt: now}, round: domain.PRInspectionRound{Head: head, Base: base, ObservedAt: now}}
 	w := &PRInspection{Service: s, Host: host}
 	if _, e = w.Configure(ctx, owner, "enable", domain.PRInspectionSettings{Enabled: true, IntervalSeconds: 60}); e != nil {
 		t.Fatal(e)
@@ -66,7 +66,7 @@ func TestPRInspectionNodePatrolScopeReplayAndHistory(t *testing.T) {
 	if e != nil || g == nil || !g.Valid() || g.TaskAuthorizationVersion != 3 {
 		t.Fatal(e, g)
 	}
-	receipt := domain.PRInspectionNodeReceipt{Grant: *g, Observation: &domain.PRInspectionNodeObservation{Reviews: []domain.PRInspectionNodeReview{{ID: 4, AuthorID: 5, State: "APPROVED", Commit: head}}}}
+	receipt := domain.PRInspectionNodeReceipt{Grant: *g, Observation: &domain.PRInspectionNodeObservation{ViewerAccountID: 11, Reviews: []domain.PRInspectionNodeReview{{ID: 4, AuthorID: 5, State: "APPROVED", Commit: head}}}}
 	if _, e = w.ReceiveNodePatrol(ctx, b, g.ID, receipt); e == nil {
 		t.Fatal("foreign submission")
 	}
@@ -100,11 +100,11 @@ func TestPRInspectionNodePatrolScopeReplayAndHistory(t *testing.T) {
 		t.Fatal("lost ack replay", e)
 	}
 	h, e := w.NodePatrolHistory(ctx, owner, card.ID, 0)
-	if e != nil || len(h.Records) != 1 || h.Records[0].Source != "runner_advisory" {
+	if e != nil || len(h.Records) != 1 || h.Records[0].Source != "runner_advisory" || h.Records[0].ViewerAuthorRelation != "same_account" || h.Records[0].Receipt.Observation.ViewerAccountID != 11 {
 		t.Fatal("history", e, h)
 	}
 	st, e := w.NodePatrolStatus(ctx, a)
-	if e != nil || len(st.Cards) != 1 || st.Cards[0].Observation == nil || st.Cards[0].ObservationHead != head {
+	if e != nil || len(st.Cards) != 1 || st.Cards[0].Observation == nil || st.Cards[0].ObservationHead != head || st.Cards[0].Observation.ViewerAccountID != 11 {
 		t.Fatal("status", e, st)
 	}
 	original, e := w.Status(ctx, owner)

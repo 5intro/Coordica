@@ -16,6 +16,10 @@ import (
 
 const prPatrolOutboxName = "pr-inspection-outbox.json"
 
+type prPatrolViewer interface {
+	AuthenticatedViewerID(context.Context) (int64, error)
+}
+
 type prPatrolReader interface {
 	ReadFixedInspectedPR(context.Context, string, domain.PRInspectionSummary) (domain.PRInspectionSummary, domain.PRInspectionRound, error)
 }
@@ -78,6 +82,11 @@ func (r *Runner) flushPRPatrol(ctx context.Context, repo string) (bool, error) {
 	if !r.prPatrolSupported.Load() {
 		return true, nil
 	}
+	// Do not mutate or resend a new receipt into an older strict decoder. Keep
+	// the exact durable payload until a compatible Center is detected again.
+	if receipt.Observation != nil && receipt.Observation.ViewerAccountID > 0 && !r.prViewerSupported.Load() {
+		return true, nil
+	}
 	var ack domain.PRInspectionNodeAck
 	_, e := r.json(ctx, http.MethodPost, "/api/v1/runner/pr-inspection/receipt", receipt.Grant.ID, receipt, &ack)
 	if e != nil {
@@ -110,9 +119,11 @@ func (r *Runner) prPatrolTick(ctx context.Context, repo string, host prPatrolRea
 		return e
 	}
 	var grant *domain.PRInspectionNodeGrant
-	if _, e := r.json(ctx, http.MethodGet, "/api/v1/runner/pr-inspection", "", nil, &grant); e != nil {
+	clock, e := r.json(ctx, http.MethodGet, "/api/v1/runner/pr-inspection", "", nil, &grant)
+	if e != nil {
 		return errors.New("PR patrol grant unavailable")
 	}
+	r.prViewerSupported.Store(clock.PRViewerSupported)
 	if grant == nil {
 		return nil
 	}
@@ -150,6 +161,16 @@ func (r *Runner) prPatrolTick(ctx context.Context, repo string, host prPatrolRea
 				continue
 			}
 			o.Checks = append(o.Checks, domain.PRInspectionNodeCheck{ID: v.ID, AppID: v.AppID, State: v.State})
+		}
+		if clock.PRViewerSupported {
+			if viewer, ok := host.(prPatrolViewer); ok {
+				if id, err := viewer.AuthenticatedViewerID(ctx); err == nil && id > 0 {
+					o.ViewerAccountID = id
+				}
+			}
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
 		}
 		receipt.Observation = &o
 		if !receipt.Valid() {

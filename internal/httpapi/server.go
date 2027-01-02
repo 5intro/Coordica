@@ -292,6 +292,9 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 				err = domain.ErrNotFound
 			} else {
 				result, err = s.PRInspection.NextNodePatrol(ctx, a)
+				if err == nil {
+					w.Header().Set(domain.PRInspectionViewerHeader, "1")
+				}
 			}
 		case path == "runner/dsh-resume-request":
 			result, err = s.Service.NextDSHResumeRequest(ctx, a)
@@ -862,6 +865,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set(domain.CodexDiagnosticsHeader, "1")
 				if s.PRInspection != nil && s.PRInspection.NodePatrolAdvertised(ctx, a) {
 					w.Header().Set(domain.PRInspectionNodeHeader, "1")
+					w.Header().Set(domain.PRInspectionViewerHeader, "1")
 				}
 				result = map[string]int{"delivery_outcome_version": domain.DeliveryOutcomeContractVersion}
 			}

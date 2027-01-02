@@ -76,3 +76,77 @@ func TestPRInspectionRunnerOutboxLostAckAndLegacy(t *testing.T) {
 		t.Fatal("ack not cleaned", e)
 	}
 }
+
+type viewerPatrolFixture struct {
+	patrolFixture
+	viewerCalls int
+}
+
+func (h *viewerPatrolFixture) AuthenticatedViewerID(context.Context) (int64, error) {
+	h.viewerCalls++
+	return 11, nil
+}
+
+func TestPRViewerReceiptNegotiationAndExactReplay(t *testing.T) {
+	ctx := context.Background()
+	g := domain.PRInspectionNodeGrant{ProjectID: "project_1", ConfigVersion: 1, CardID: "card_1", CardVersion: 1, NodeID: "node_test", Repository: "owner/repo", RepositoryID: 42, Number: 7, Head: strings.Repeat("a", 40), Base: strings.Repeat("b", 40), Attempt: 1}
+	g.ID = g.Key()
+	supported := false
+	fail := false
+	posts := 0
+	var before string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v1/runner/pr-inspection":
+			if supported {
+				w.Header().Set(domain.PRInspectionViewerHeader, "1")
+			}
+			respond(w, g)
+		case "/api/v1/runner/pr-inspection/receipt":
+			posts++
+			var in domain.PRInspectionNodeReceipt
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || !in.Valid() {
+				t.Error("invalid receipt", err)
+			}
+			if !supported && in.Observation.ViewerAccountID != 0 || supported && in.Observation.ViewerAccountID != 11 {
+				t.Error("viewer sent to incompatible Center or absent", in.Observation)
+			}
+			raw, _ := json.Marshal(in)
+			if fail {
+				before = string(raw)
+				http.Error(w, "lost ack", 503)
+				return
+			}
+			if before != "" && before != string(raw) {
+				t.Error("outbox replay changed")
+			}
+			respond(w, domain.PRInspectionNodeAck{ID: g.ID, Recorded: true})
+		default:
+			t.Error("unexpected request")
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	r := testRunner(t, srv)
+	r.prPatrolSupported.Store(true)
+	host := &viewerPatrolFixture{}
+	if err := r.prPatrolTick(ctx, g.Repository, host); err != nil || host.viewerCalls != 0 || posts != 1 {
+		t.Fatal("legacy", err, host.viewerCalls, posts)
+	}
+	supported = true
+	fail = true
+	if err := r.prPatrolTick(ctx, g.Repository, host); err == nil || host.viewerCalls != 1 || posts != 2 {
+		t.Fatal("negotiated lost ack", err, host.viewerCalls, posts)
+	}
+	supported = false
+	r.prViewerSupported.Store(false)
+	if err := r.prPatrolTick(ctx, g.Repository, host); err != nil || posts != 2 {
+		t.Fatal("older Center received new durable receipt", err, posts)
+	}
+	supported = true
+	fail = false
+	r.prViewerSupported.Store(true)
+	if err := r.prPatrolTick(ctx, g.Repository, host); err != nil || posts != 3 || host.viewerCalls != 1 {
+		t.Fatal("replay failed", err, posts, host.viewerCalls)
+	}
+}

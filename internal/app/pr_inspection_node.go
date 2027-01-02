@@ -34,6 +34,8 @@ type PRNodePatrolRecord struct {
 	Source     string                         `json:"source"`
 	ReceivedAt time.Time                      `json:"received_at"`
 	Receipt    domain.PRInspectionNodeReceipt `json:"receipt"`
+	// Compare only the observed account against PR author; never review authority.
+	ViewerAuthorRelation string `json:"viewer_author_relation,omitempty"`
 }
 type PRNodePatrolHistory struct {
 	Records []PRNodePatrolRecord `json:"records"`
@@ -230,7 +232,10 @@ func (w *PRInspection) ReceiveNodePatrol(ctx context.Context, a Actor, key strin
 			interval = min(interval*time.Duration(1<<st.Failures), time.Hour)
 		}
 		st.NextCheck = now.Add(interval)
-		record := PRNodePatrolRecord{CardID: c.ID, NodeID: n.ID, Source: "runner_advisory", ReceivedAt: now, Receipt: in}
+		record := PRNodePatrolRecord{CardID: c.ID, NodeID: n.ID, Source: "runner_advisory", ReceivedAt: now, Receipt: in, ViewerAuthorRelation: "unknown"}
+		if in.Observation != nil {
+			record.ViewerAuthorRelation = domain.PRViewerRelation(in.Observation.ViewerAccountID, c.Summary.AuthorID)
+		}
 		if e = tx.Put(prNodePatrolReceiptKind, g.ID, record); e != nil {
 			return nil, e
 		}
