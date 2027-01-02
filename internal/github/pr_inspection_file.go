@@ -3,7 +3,7 @@ package github
 import (
 	"context"
 	"coordica/internal/domain"
-	"coordica/internal/gitops"
+	"coordica/internal/repopath"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/hex"
@@ -30,7 +30,7 @@ type inspectionFile struct {
 }
 
 func validInspectionFilePath(p string) bool {
-	return len(p) > 0 && len(p) <= 1024 && gitops.ValidatePath(p) == nil && !gitops.ScopeSensitivePath(p) && !strings.ContainsAny(p, "\r\n\t") && len(strings.Split(p, "/")) <= 32
+	return len(p) > 0 && len(p) <= 1024 && repopath.ValidatePath(p) == nil && !repopath.ScopeSensitivePath(p) && !strings.ContainsAny(p, "\r\n\t") && len(strings.Split(p, "/")) <= 32
 }
 
 var hunkHeader = regexp.MustCompile(`^@@ -([0-9]+)(?:,([0-9]+))? \+([0-9]+)(?:,([0-9]+))? @@(?: .*)?$`)
