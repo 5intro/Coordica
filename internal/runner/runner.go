@@ -270,6 +270,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 	var workers sync.WaitGroup
 	var nextDeliveryPoll, nextStopPoll, nextRuntimeReport time.Time
+	var runtimeReportRunning atomic.Bool
 	var reportPending bool
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
@@ -351,11 +352,14 @@ func (r *Runner) Run(ctx context.Context) error {
 		presenceErr := r.presence(ctx, capabilities)
 		// Supplemental telemetry never changes the negotiated presence or
 		// claim digest. Old Center or relay may reject it; work still proceeds.
-		if presenceErr == nil && r.ReportRuntimeInfo && r.windowsPreflight && (time.Now().After(nextRuntimeReport) || r.formalRuntimeDirty.Swap(false)) {
+		if presenceErr == nil && r.ReportRuntimeInfo && r.windowsPreflight && !runtimeReportRunning.Load() && (time.Now().After(nextRuntimeReport) || r.formalRuntimeDirty.Load()) {
+			runtimeReportRunning.Store(true)
+			r.formalRuntimeDirty.Swap(false)
 			nextRuntimeReport = time.Now().Add(5 * time.Minute)
 			workers.Add(1)
 			go func() {
 				defer workers.Done()
+				defer runtimeReportRunning.Store(false)
 				reportCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
 				defer cancel()
 				report := selfupdate.RuntimeReport(reportCtx)

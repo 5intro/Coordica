@@ -27,6 +27,7 @@ type formalDiagnosticRequest struct {
 }
 type formalDiagnosticState struct {
 	mu      sync.RWMutex
+	holdMu  sync.Mutex
 	view    agent.FormalDiagnosticView
 	workers sync.WaitGroup
 }
@@ -89,7 +90,11 @@ func (r *Runner) rememberFormalFailure(run domain.Run, err error) error {
 	}
 	// Keep the refusal across restart and basic preflight successes. A
 	// later explicit formal diagnostic is the only automatic clear path.
-	if err := writePrivateJSON(r.formalHoldPath(run.Kind), formalExecutionHold{Code: code, Model: run.Model, Effort: run.ReasoningEffort, At: time.Now().UTC()}); err != nil {
+	r.formalState.holdMu.Lock()
+	defer r.formalState.holdMu.Unlock()
+	prior, held := r.formalHold(run.Kind)
+	next := formalExecutionHold{Code: code, Model: run.Model, Effort: run.ReasoningEffort, At: time.Now().UTC()}
+	if err := writePrivateJSON(r.formalHoldPath(run.Kind), retainStrongestFormalHold(prior, held, next)); err != nil {
 		return errors.New("formal execution failure could not be durably recorded")
 	}
 	r.formalRuntimeDirty.Store(true)
@@ -215,7 +220,8 @@ func (r *Runner) runFormalDiagnostic(req formalDiagnosticRequest, respond func(a
 			} else if !formalFailureCode(code) {
 				code = "windows_command_not_started"
 			}
-			if err = writePrivateJSON(r.formalHoldPath(req.role), formalExecutionHold{Code: code, Model: req.model, Effort: req.effort, At: time.Now().UTC()}); err != nil {
+			next := formalExecutionHold{Code: code, Model: req.model, Effort: req.effort, At: time.Now().UTC()}
+			if err = writePrivateJSON(r.formalHoldPath(req.role), retainStrongestFormalHold(prior, priorHeld, next)); err != nil {
 				r.formalHoldWriteFailed.Store(true)
 				respond(report, domain.Fail("conflict", "未能保存诊断失败记录"))
 				return
@@ -246,4 +252,14 @@ func preserveApprovalMismatch(prior formalExecutionHold, held bool, report agent
 		report.Code = "formal_approval_unverified"
 	}
 	return report
+}
+
+// A failed repeat (including a separate in-flight Run) is not affirmative
+// proof of an earlier policy mismatch being resolved. Retain the original
+// model/effort and conflict until the explicit diagnostic clears it.
+func retainStrongestFormalHold(prior formalExecutionHold, held bool, next formalExecutionHold) formalExecutionHold {
+	if held && prior.Code == "windows_approval_policy_mismatch" {
+		return prior
+	}
+	return next
 }

@@ -53,3 +53,18 @@ func TestFormalRecoveryRequiresPolicyEvidenceAfterActualMismatch(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func TestFormalPolicyMismatchSurvivesAnInterveningFailure(t *testing.T) {
+	original := formalExecutionHold{Code: "windows_approval_policy_mismatch", Model: "model-a", Effort: "high"}
+	next := formalExecutionHold{Code: "windows_helper_init_failed", Model: "model-b", Effort: "low"}
+	if held := retainStrongestFormalHold(original, true, next); held != original {
+		t.Fatal(held)
+	}
+	if held := retainStrongestFormalHold(original, false, next); held != next {
+		t.Fatal(held)
+	}
+	good := agent.FormalExecutionReport{Ready: true, CommandVerified: true, TreeStopped: true, Code: "ready", ApprovalObservation: "not_reported"}
+	if got := preserveApprovalMismatch(retainStrongestFormalHold(original, true, next), true, good); got.Ready {
+		t.Fatal(got)
+	}
+}
