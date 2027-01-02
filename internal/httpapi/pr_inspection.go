@@ -15,6 +15,7 @@ func registerPRInspection(mux *http.ServeMux, s *Server) {
 	registerPRInspectionFile(mux, s)
 	registerPRReviewAudit(mux, s)
 	registerPRPrincipalLedger(mux, s)
+	registerPRFixedReviewIntent(mux, s)
 	mux.HandleFunc("GET /api/v1/pr-inspection", s.auth("owner", func(w http.ResponseWriter, r *http.Request) {
 		out, e := work.Status(r.Context(), r.Context().Value(actorKey{}).(app.Actor))
 		respond(w, out, e)

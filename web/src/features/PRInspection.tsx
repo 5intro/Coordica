@@ -1,3 +1,4 @@
+import { PRMaterialPreparation, PRPrincipalAssociation } from './PROwnerPreparation';
 import { PRViewerAdvisory } from './PRViewerAdvisory';
 import { PRFixedCandidateLink } from './PRFixedCandidateLink';
 import { useEffect, useState } from 'react';
@@ -12,7 +13,7 @@ type Comment = { id:number; thread_id:number; author_id:number; kind:string; com
 type Check = { id?:number; name:string; state:string; app_id:number; url:string };
 type Round = { head:string; base:string; observed_at:string; source:string; reviews?:Review[]; comments?:Comment[]; checks?:Check[]; changed_files?:string[]; thread_resolution_verified:boolean };
 type Binding = { at:string; actor:string; task_id?:string; node_id?:string; reason:string };
-type Card = { id:string; version:number; summary:{ number:number; url:string; title:string; head:string; base:string; head_branch:string; base_branch:string; author_id:number; state:string; draft:boolean; updated_at:string }; binding?:Binding; latest_round?:Round; evidence_counts?:{ reviews:number; comments:number; checks:number; changed_files:number }; evidence_failure?:string; evidence_attempt?:string };
+type Card = { id:string; version:number; summary:{ repository_id?:number; head_repository_id?:number; number:number; url:string; title:string; head:string; base:string; head_branch:string; base_branch:string; author_id:number; state:string; draft:boolean; updated_at:string }; binding?:Binding; latest_round?:Round; evidence_counts?:{ reviews:number; comments:number; checks:number; changed_files:number }; evidence_failure?:string; evidence_attempt?:string };
 type Inspection = { config:Config; cards:Card[]; adapter_configured:boolean; project_paused:boolean };
 type History = { card:Card; rounds:Round[]; bindings:Binding[]; round_next?:number; binding_next?:number };
 const time = (value?:string) => value ? new Date(value).toLocaleString() : '未记录';
@@ -124,6 +125,11 @@ export function PRInspectionPane({client,snapshot}:{client:ApiClient;snapshot:Sn
         <label>确认原因 <input maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/></label>
         <button disabled={!node||!reason.trim()||busy} onClick={()=>void mutate('/pr-inspection/'+encodeURIComponent(current.id)+'/bind',{expected_version:current.version,node_id:node,task_id:task,reason})}>确认归属（不改变任务授权）</button>
         <PRViewerAdvisory key={current.id+":"+current.version} client={client} cardID={current.id} version={current.version} head={current.summary.head} base={current.summary.base}/>
+        {cfg&&cfg.project_id===snapshot.project.id&&cfg.repository_id&&<>
+          <PRPrincipalAssociation client={client} projectID={snapshot.project.id} projectVersion={snapshot.project.version} policyVersion={snapshot.project.policy_version} configVersion={cfg.version} repositoryID={cfg.repository_id} cardID={current.id} cardVersion={current.version} nodeID={boundNode} previousNodes={history.bindings.map(b=>b.node_id??'')}/>
+          <PRMaterialPreparation client={client} projectID={snapshot.project.id} projectVersion={snapshot.project.version} policyVersion={snapshot.project.policy_version} configVersion={cfg.version} repositoryID={cfg.repository_id} cardID={current.id} cardVersion={current.version} head={current.summary.head} base={current.summary.base}
+            files={history.card.latest_round?.changed_files??[]} enabled={cfg.enabled&&!status?.project_paused&&!cfg.failure_code&&!current.evidence_failure&&current.summary.state==='open'&&current.summary.repository_id===cfg.repository_id&&current.summary.head_repository_id===cfg.repository_id&&history.card.version===current.version&&history.card.latest_round?.source==='center'&&history.card.latest_round.head===current.summary.head&&history.card.latest_round.base===current.summary.base}/>
+        </>}
         <PRReviewAuditPane client={client} cardID={current.id} version={current.version} observedAt={evidenceChanged}/>
         <PRFixedCandidateLink client={client} cardID={current.id} cardVersion={current.version}/>
         {history.card.latest_round&&<RoundView round={history.card.latest_round}/>}
