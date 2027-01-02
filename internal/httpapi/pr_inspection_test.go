@@ -57,7 +57,7 @@ func TestPRInspectionOwnerConsoleAndRunnerBoundary(t *testing.T) {
 		handler.ServeHTTP(w, r)
 		return w
 	}
-	for _, route := range []string{"/api/v1/pr-inspection", "/api/v1/pr-inspection/pr_1"} {
+	for _, route := range []string{"/api/v1/pr-inspection", "/api/v1/pr-inspection/pr_1", "/api/v1/pr-inspection/pr_1/file?path=foo&head=bad&base=bad&version=1"} {
 		if got := request(runner, "GET", route, token, ""); got.Code != 404 {
 			t.Fatal("owner inspection exposed on runner listener", got.Code)
 		}

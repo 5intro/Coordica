@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Snapshot } from '../api.generated';
 import type { ApiClient } from '../api/client';
+import { PRFilePreview } from './PRFilePreview';
 
 type Config = { project_id:string; version:number; enabled:boolean; interval_seconds:number; repository:string; repository_id?:number; last_attempt?:string; last_success?:string; next_check?:string; failure_code?:string };
 type Review = { id:number; author_id:number; state:string; commit?:string; url:string };
@@ -120,6 +121,7 @@ export function PRInspectionPane({client,snapshot}:{client:ApiClient;snapshot:Sn
         <label>确认原因 <input maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/></label>
         <button disabled={!node||!reason.trim()||busy} onClick={()=>void mutate('/pr-inspection/'+encodeURIComponent(current.id)+'/bind',{expected_version:current.version,node_id:node,task_id:task,reason})}>确认归属（不改变任务授权）</button>
         {history.card.latest_round&&<RoundView round={history.card.latest_round}/>}
+        {history.card.latest_round&&<PRFilePreview key={current.id} client={client} cardID={current.id} version={current.version} head={current.summary.head} base={current.summary.base} files={history.card.latest_round.changed_files??[]} enabled={!!cfg?.enabled&&!status?.project_paused&&!current.evidence_failure&&history.card.latest_round.head===current.summary.head&&history.card.latest_round.base===current.summary.base}/>}
         <details><summary>各轮历史（含提交变化与证据变化）</summary>{history.rounds.map((round,index)=><details key={index}><summary>{oid(round.head)} / {oid(round.base)} · {time(round.observed_at)}</summary><RoundView round={round}/></details>)}
         {history.round_next&&<button onClick={()=>{void client.read<History>('/pr-inspection/'+encodeURIComponent(current.id)+'?round_before='+history.round_next).then(page=>setHistory(old=>old?.card.id===current.id?{...old,rounds:[...old.rounds,...page.rounds],round_next:page.round_next}:old)).catch(e=>setError(e instanceof Error?e.message:'读取历史失败'));}}>载入更早审查轮次</button>}</details>
         <details><summary>归属历史</summary>{history.bindings.map((b,index)=><p key={index}>{time(b.at)} · {b.node_id} · {b.task_id??'无任务'} · {b.reason}</p>)}
