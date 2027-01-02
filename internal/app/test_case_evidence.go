@@ -121,6 +121,8 @@ func reportedCaseState(v domain.TestCase, task domain.Task, run domain.Run, suit
 	state := "unreported"
 	if v.ReportFormat == "go-json" {
 		state = testreport.GoCase(check.Output, v.ExternalID)
+	} else if v.ReportFormat == "junit" {
+		state = testreport.JUnitCaseState(check.Output, v.SourcePath, v.ExternalID)
 	}
 	if run.State == "failed" {
 		if state == "passed" {

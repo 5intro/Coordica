@@ -10783,6 +10783,38 @@
       ],
       "type": "object"
     },
+    "SourceCaseVerificationRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "check_name": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "suite_id": {
+          "type": "string"
+        },
+        "suite_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "commit",
+        "path",
+        "case_id",
+        "suite_id",
+        "suite_version",
+        "check_name"
+      ],
+      "type": "object"
+    },
     "StopConfirmation": {
       "additionalProperties": false,
       "properties": {
@@ -11447,6 +11479,9 @@
         "report_format": {
           "type": "string"
         },
+        "source_path": {
+          "type": "string"
+        },
         "steps": {
           "items": {
             "type": "string"
@@ -11792,6 +11827,160 @@
         "digest",
         "platform",
         "checks"
+      ],
+      "type": "object"
+    },
+    "TestSourceEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "end_line": {
+          "type": "integer"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TestSourceEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "external_id": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path",
+        "language",
+        "kind",
+        "line",
+        "end_line",
+        "state"
+      ],
+      "type": "object"
+    },
+    "TestSourceEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "check_name": {
+          "type": "string"
+        },
+        "completed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "execution_id": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "execution_id",
+        "task_id",
+        "node_id",
+        "check_name",
+        "state"
+      ],
+      "type": "object"
+    },
+    "TestSourceFile": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "language": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "redacted": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "commit",
+        "path",
+        "language",
+        "digest",
+        "text",
+        "redacted"
+      ],
+      "type": "object"
+    },
+    "TestSourceIndex": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/TestSourceEntry"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "omitted_files": {
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "commit",
+        "entries",
+        "omitted_files",
+        "truncated"
       ],
       "type": "object"
     },

@@ -22,7 +22,7 @@ export const gapActionLabel = (action: string) => ({
 
 export function isTestCase(v: unknown): v is TestCase {
   return object(v) && ['id', 'name', 'purpose', 'suite_id', 'check_name', 'report_format', 'external_id'].every((k) => text(v[k]))
-    && integer(v.version) && typeof v.enabled === 'boolean' && typeof v.implemented === 'boolean'
+    && (v.source_path===undefined||text(v.source_path)) && integer(v.version) && typeof v.enabled === 'boolean' && typeof v.implemented === 'boolean'
     && strings(v.categories) && strings(v.steps) && strings(v.assertions)
     && (v.coverage === null || Array.isArray(v.coverage) && v.coverage.length <= 32
       && v.coverage.every((ref) => object(ref) && text(ref.requirement_id) && integer(ref.revision)

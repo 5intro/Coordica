@@ -246,13 +246,26 @@ func (w *VerificationWorker) finish(ctx context.Context, r domain.Run, results [
 		if !quiet {
 			current.State = "lost"
 		}
+		caseFailure := ""
+		if valid && runErr == nil && domain.ChecksPassed(t.Verification.Suite.Checks, results) {
+			caseFailure, e = sourceCaseCompletion(tx, t, results)
+			if e != nil {
+				return e
+			}
+			if caseFailure != "" {
+				current.Detail = caseFailure
+				current.FailureKind = "check_configuration"
+			}
+		}
 		if owns && valid {
 			t.CurrentRunID = ""
-			if runErr == nil && domain.ChecksPassed(t.Verification.Suite.Checks, results) {
+			if runErr == nil && caseFailure == "" && domain.ChecksPassed(t.Verification.Suite.Checks, results) {
 				current.State, t.State = "succeeded", "verified"
 			} else {
 				current.State, t.HoldReason = "failed", "tests_failed"
-				if t.Verification.HeldDelivery != nil && (checkConfigurationFailure(current.FailureKind) || current.FailureKind == "check_inputs" || current.FailureKind == "check_environment") {
+				if caseFailure != "" {
+					t.HoldReason = "check_configuration"
+				} else if t.Verification.HeldDelivery != nil && (checkConfigurationFailure(current.FailureKind) || current.FailureKind == "check_inputs" || current.FailureKind == "check_environment") {
 					t.HoldReason = "check_configuration"
 				}
 			}

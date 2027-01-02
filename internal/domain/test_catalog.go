@@ -10,6 +10,7 @@ type CriterionRef struct {
 }
 
 type TestCase struct {
+	SourcePath   string         `json:"source_path,omitempty"`
 	ID           string         `json:"id"`
 	Version      int64          `json:"version"`
 	Name         string         `json:"name"`

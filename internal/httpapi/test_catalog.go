@@ -13,6 +13,33 @@ import (
 func registerTestCatalog(mux *http.ServeMux, s *Server) {
 	registerAcceptanceSignoffs(mux, s)
 	catalog := app.TestCatalog{Service: s.Service}
+	mux.HandleFunc("GET /api/v1/tests/source-index", s.auth("owner", func(w http.ResponseWriter, r *http.Request) {
+		if err := testQueryKeys(r, "commit"); err != nil {
+			respond(w, nil, err)
+			return
+		}
+		value, err := catalog.SourceIndex(r.Context(), r.Context().Value(actorKey{}).(app.Actor), r.URL.Query().Get("commit"))
+		w.Header().Set("Cache-Control", "no-store")
+		respond(w, value, err)
+	}))
+	mux.HandleFunc("POST /api/v1/tests/source-case/run", s.auth("owner", func(w http.ResponseWriter, r *http.Request) {
+		var in domain.SourceCaseVerificationRequest
+		if err := decode(r, &in); err != nil {
+			respond(w, nil, err)
+			return
+		}
+		value, err := catalog.StartSourceCase(r.Context(), r.Context().Value(actorKey{}).(app.Actor), r.Header.Get("Idempotency-Key"), in)
+		respond(w, value, err)
+	}))
+	mux.HandleFunc("GET /api/v1/tests/source-file", s.auth("owner", func(w http.ResponseWriter, r *http.Request) {
+		if err := testQueryKeys(r, "commit", "path"); err != nil {
+			respond(w, nil, err)
+			return
+		}
+		value, err := catalog.SourceFile(r.Context(), r.Context().Value(actorKey{}).(app.Actor), r.URL.Query().Get("commit"), r.URL.Query().Get("path"))
+		w.Header().Set("Cache-Control", "no-store")
+		respond(w, value, err)
+	}))
 	mux.HandleFunc("GET /api/v1/tests/acceptance/plan", s.auth("owner", func(w http.ResponseWriter, r *http.Request) {
 		if err := testQueryKeys(r, "requirement_id"); err != nil {
 			respond(w, nil, err)

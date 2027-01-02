@@ -14,62 +14,109 @@ type goEvent struct {
 	Test    string
 }
 
-// GoCase requires a complete package terminal event and an actual test run.
-// Skips, repeated failures and clipped/malformed output cannot become green.
-func GoCase(output, externalID string) string {
-	parts := strings.Split(externalID, "#")
-	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || len(output) >= 256<<10 {
-		return "unreported"
+type goCaseCounts struct {
+	started, passed int
+	bad             string
+}
+type goPackageResults struct {
+	finished, packageFailed bool
+	cases                   map[string]*goCaseCounts
+}
+
+// goReport reads the whole report once. Malformed, oversized, or truncated
+// streams cannot be represented as successful cases.
+func goReport(output string) map[string]*goPackageResults {
+	if len(output) >= 256<<10 {
+		return nil
 	}
-	scanner := bufio.NewScanner(strings.NewReader(output))
-	scanner.Buffer(make([]byte, 4096), 256<<10)
-	started, passed, bad, finished, packageFailed := 0, 0, "", false, false
-	for scanner.Scan() {
+	packages := map[string]*goPackageResults{}
+	scan := bufio.NewScanner(strings.NewReader(output))
+	scan.Buffer(make([]byte, 4096), 256<<10)
+	for scan.Scan() {
 		var event goEvent
-		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil || event.Action == "" || event.Package == "" {
-			return "unreported"
+		if json.Unmarshal(scan.Bytes(), &event) != nil || event.Action == "" || event.Package == "" {
+			return nil
 		}
-		if event.Package != parts[0] {
-			continue
+		p := packages[event.Package]
+		if p == nil {
+			p = &goPackageResults{cases: map[string]*goCaseCounts{}}
+			packages[event.Package] = p
 		}
 		if event.Test == "" {
 			if event.Action == "start" {
-				finished = false
+				p.finished = false
 			}
-			finished = finished || event.Action == "pass" || event.Action == "fail" || event.Action == "skip"
-			packageFailed = packageFailed || event.Action == "fail" || event.Action == "skip"
-		} else {
-			// Another stream/test invalidates the prior package terminal,
-			// including activity for other tests in this package.
-			finished = false
-			if event.Test != parts[1] {
-				continue
-			}
-			switch event.Action {
-			case "run":
-				started++
-			case "pass":
-				passed++
-			case "fail":
-				bad = "failed"
-			case "skip":
-				if bad == "" {
-					bad = "skipped"
-				}
+			p.finished = p.finished || event.Action == "pass" || event.Action == "fail" || event.Action == "skip"
+			p.packageFailed = p.packageFailed || event.Action == "fail" || event.Action == "skip"
+			continue
+		}
+		p.finished = false
+		c := p.cases[event.Test]
+		if c == nil {
+			c = &goCaseCounts{}
+			p.cases[event.Test] = c
+		}
+		switch event.Action {
+		case "run":
+			c.started++
+		case "pass":
+			c.passed++
+		case "fail":
+			c.bad = "failed"
+		case "skip":
+			if c.bad == "" {
+				c.bad = "skipped"
 			}
 		}
 	}
-	if scanner.Err() != nil || !finished || started != passed && bad == "" || started == 0 && passed > 0 {
+	if scan.Err() != nil {
+		return nil
+	}
+	return packages
+}
+func (p *goPackageResults) state(test string) string {
+	if p == nil || !p.finished {
 		return "unreported"
 	}
-	if started == 0 {
+	c := p.cases[test]
+	if c == nil {
 		return "unrun"
 	}
-	if bad != "" {
-		return bad
+	if c.started != c.passed && c.bad == "" || c.started == 0 && c.passed > 0 {
+		return "unreported"
 	}
-	if packageFailed {
+	if c.started == 0 {
+		return "unrun"
+	}
+	if c.bad != "" {
+		return c.bad
+	}
+	if p.packageFailed {
 		return "incomplete_suite"
 	}
 	return "passed"
+}
+
+// GoCase requires a complete package terminal event and an actual test run.
+func GoCase(output, externalID string) string {
+	parts := strings.Split(externalID, "#")
+	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
+		return "unreported"
+	}
+	return goReport(output)[parts[0]].state(parts[1])
+}
+
+// GoCases returns only observed cases, with the same parser used by GoCase.
+// The map excludes unknown and unrun tests rather than inventing results.
+func GoCases(output string) map[string]string {
+	out := map[string]string{}
+	for name, p := range goReport(output) {
+		for test := range p.cases {
+			state := p.state(test)
+			if state != "unreported" && state != "unrun" {
+				out[name+"#"+test] = state
+			}
+		}
+	}
+	return out
 }

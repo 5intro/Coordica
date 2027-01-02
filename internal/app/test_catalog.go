@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"coordica/internal/domain"
+	"coordica/internal/gitops"
 	"coordica/internal/store"
 )
 
@@ -39,8 +40,15 @@ func (c TestCatalog) Save(ctx context.Context, a Actor, key string, in domain.Te
 		return nil, err
 	}
 	return c.Service.mutate(ctx, a, key, "tests.case.save", in, func(tx *store.Tx) (any, error) {
-		if _, err := getProject(tx); err != nil {
+		p, err := getProject(tx)
+		if err != nil {
 			return nil, err
+		}
+		if in.Case.SourcePath != "" {
+			scope, err := gitops.NewScope([]string{"**"}, p.ProtectedPaths)
+			if err != nil || !testSourceAllowed(scope, in.Case.SourcePath) || testSourceLanguage(in.Case.SourcePath) == "" {
+				return nil, domain.Fail("invalid_input", "关联源码需要非受保护的仓库相对测试文件")
+			}
 		}
 		var old domain.TestCase
 		if err := tx.Get("test_case", in.Case.ID, &old); err != nil && !errors.Is(err, domain.ErrNotFound) {

@@ -5,6 +5,7 @@ import { categories, testCasePage } from '../../api/testCatalog';
 import { Feedback, Field } from '../../components/ui';
 import type { TestingProps } from '../Testing';
 import { TestCaseEditor } from './TestCaseEditor';
+import { useRouteField } from '../../hooks/useRouteField';
 
 export function TestCases({ snapshot, client, refresh, active = true }: TestingProps & { active?: boolean }) {
   const [category, setCategory] = useState('');
@@ -14,6 +15,15 @@ export function TestCases({ snapshot, client, refresh, active = true }: TestingP
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [sourcePath,setSourcePath]=useRouteField('testing','sourcePath');
+  const [sourceName]=useRouteField('testing','sourceName');
+  const [sourceExternal]=useRouteField('testing','sourceExternal');
+  const [sourceReport]=useRouteField('testing','sourceReport');
+  useEffect(()=>{
+    if(!active||!sourcePath)return;
+    setSelected({id:`case_${crypto.randomUUID().replaceAll('-','')}`,version:0,name:sourceName,purpose:'',categories:['regression'],steps:[''],assertions:[''],enabled:true,implemented:false,suite_id:'',check_name:'',report_format:sourceExternal&&sourceReport==='junit'?'junit':sourceExternal?'go-json':'',external_id:sourceExternal,coverage:[],source_path:sourcePath});
+    setSourcePath('', ['sourceName','sourceExternal','sourceReport'],'replace');
+  },[active,sourcePath,sourceName,sourceExternal,sourceReport]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true); setError(''); setPage(undefined);
@@ -43,7 +53,7 @@ export function TestCases({ snapshot, client, refresh, active = true }: TestingP
           {page?.items?.map((item) => <li key={item.id}>
             <button className="catalog-item" aria-pressed={selected?.id === item.id} onClick={() => setSelected(item)}>
               <strong>{item.name}</strong><span>{item.purpose}</span>
-              <small>{item.categories?.map((id) => categories[id as keyof typeof categories] ?? id).join(' · ')}
+              <small>{item.source_path&&item.source_path+' · '}{item.categories?.map((id) => categories[id as keyof typeof categories] ?? id).join(' · ')}
                 {' · '}{!item.enabled ? '已停用' : item.implemented ? '已实现' : '待实现'}</small>
             </button>
           </li>)}

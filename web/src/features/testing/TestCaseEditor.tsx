@@ -23,6 +23,8 @@ export function TestCaseEditor({ original, snapshot, client, onSaved, active = t
   return <form className="panel catalog-detail testing-form" onSubmit={save}>
     <h2>{original.version ? '测试详情' : '新增测试条目'}</h2>
     <Field label="名称"><input required maxLength={200} value={draft.name} onChange={(e) => change({ name: e.target.value })} /></Field>
+    <Field label="关联测试源码（仓库相对路径，可选）"><input value={draft.source_path??''} onChange={e=>change({source_path:e.target.value||undefined})} placeholder="tests/example.test.ts"/></Field>
+    {draft.source_path&&<a href={'#testing?section=source&sourceFilter='+encodeURIComponent(draft.source_path)}>在固定版本源码中查看 →</a>}
     <Field label="验证目的"><textarea required rows={2} value={draft.purpose} onChange={(e) => change({ purpose: e.target.value })} /></Field>
     <fieldset><legend>分类</legend><div className="actions">{Object.entries(categories).map(([id, label]) =>
       <label key={id}><input type="checkbox" checked={draft.categories?.includes(id) ?? false} onChange={(e) => change({
@@ -53,9 +55,9 @@ function CaseExecution({ draft, snapshot, change }: { draft: TestCase; snapshot:
       <option value="">选择检查</option>{suite?.checks?.map((v) => <option key={v.name}>{v.name}</option>)}
     </select></Field>
     <Field label="条目报告"><select value={draft.report_format} onChange={(e) => change({ report_format: e.target.value })}>
-      <option value="">仅有命令结果</option><option value="go-json">Go test JSON</option>
+      <option value="">仅有命令结果</option><option value="go-json">Go test JSON</option><option value="junit">JUnit XML（检查输出）</option>
     </select></Field>
-    {draft.report_format === 'go-json' ? <Field label="报告测试标识"><input required value={draft.external_id} placeholder="package#TestName"
+    {draft.report_format === 'go-json' || draft.report_format === 'junit' ? <Field label="报告测试标识"><input required value={draft.external_id} placeholder={draft.report_format==='junit'?'classname#name':'package#TestName'}
       onChange={(e) => change({ external_id: e.target.value.trim() })} /></Field> : <small>命令结果不代表这个条目已通过。</small>}
   </fieldset>;
 }
