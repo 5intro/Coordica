@@ -839,6 +839,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 				// Center explicitly advertises its accepted contract version.
 				w.Header().Set(domain.RuntimeIdentityHeader, "1")
 				w.Header().Set(domain.CodexDiagnosticsHeader, "1")
+				w.Header().Set(domain.FormalHistoryHeader, "1")
 				result = map[string]int{"delivery_outcome_version": domain.DeliveryOutcomeContractVersion}
 			}
 		}

@@ -300,8 +300,7 @@ func launchArgs(def Definition, req Request) []string {
 			if mode == "" {
 				mode = windowsLeaderSandbox()
 			}
-			args = append(args, "--config", "windows.sandbox="+codexEffortValue(req.Executable, mode))
-			args = append(args, req.nativeShellProxyArgs...)
+			args = append(args, windowsNativeConfigArgs(req, mode)...)
 		}
 		if req.ReasoningEffort != "" {
 			args = append(args, "--config", "model_reasoning_effort="+codexEffortValue(req.Executable, req.ReasoningEffort))
@@ -346,6 +345,16 @@ func launchArgs(def Definition, req Request) []string {
 		}
 	}
 	return args
+}
+
+// The root --ask-for-approval flag is retained for compatibility, but some
+// Codex exec dispatchers do not forward it to the subcommand. Explicit CLI
+// config is still subject to upstream managed constraints; never changes the
+// existing noninteractive, sandbox-limited contract.
+func windowsNativeConfigArgs(req Request, mode string) []string {
+	args := []string{"--config", "windows.sandbox=" + codexEffortValue(req.Executable, mode),
+		"--config", "approval_policy=" + codexEffortValue(req.Executable, "never")}
+	return append(args, req.nativeShellProxyArgs...)
 }
 
 func codexEffortValue(executable, effort string) string {

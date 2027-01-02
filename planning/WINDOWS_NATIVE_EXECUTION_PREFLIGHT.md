@@ -11,3 +11,49 @@ The standalone native sandbox command may perform the installed implementation's
 References checked: official OpenAI Codex rust-v0.180.0 codex-rs/cli/src/lib.rs (WindowsCommand: explicit named profile, include-managed-config), codex-rs/cli/src/debug_sandbox.rs (native Windows session receives cwd, permission profile, env, includes managed config; :workspace example). T3 Code fixed 66cc44d75b95b76933443b6864054a5354d52c27 apps/server/src/orchestration-v2/Adapters/CodexAdapterV2.ts (distinct approval/sandbox runtime policy); Orca ADE 387ffc7012111f829e79d22b80f17fad5786cdc5 src/main/codex/app-server/shared-servers/codex-shared-server-writer-stop.ts (bounded terminal/stop proof). No external code copied. No real model, credentials readout, firewall changes, or actual user installation touched.
 
 Tests: synthetic random marker/overwrite/create/read-only negative controls, proxy missing/redaction, zero-exit structured approval failure. Native Windows synthetic EXE/CMD fixtures exercise argv and receipt handling; synthetic Runner completion and asynchronous cancellation verify original task and stop fences; cross-compilation is not Windows execution proof. Real installed native Codex sandbox and actual integration under the user's Windows policies remain distinct acceptance gates.
+
+## P1-15 follow-up: effective approval and immutable network snapshot
+
+Pinned official Codex rust-v0.180.0-alpha.5.1 source identifies a concrete
+launch-contract issue: in `cli/src/main.rs` (Exec dispatch), root interactive
+approval is not forwarded with the shared exec options; root config overrides
+are forwarded. In `exec/src/lib.rs`, explicit CLI config is used by
+ConfigBuilder. Therefore the old root `--ask-for-approval never` may be accepted
+yet not become the formal execution policy. The Windows adapter now retains the
+compatibility flag and pins the same existing noninteractive intent explicitly
+as `approval_policy="never"` in its shared native configuration args. This is
+not a mechanism for disabling managed approvals: `core/src/config/mod.rs`
+(`apply_requirement_constrained_value`) constrains the value and falls back to
+the required policy if the requested value is disallowed. Existing observed
+policy mismatch handling must still reject a non-never effective policy.
+No policy files, UAC, ACLs, firewall, authentication, or proxy endpoints are
+altered. The sandbox role modes remain workspace-write/read-only.
+
+The basic standalone command still keeps `--include-managed-config`: it is
+not equivalent to formal `--ignore-user-config`, which ignores user config but
+retains managed requirements. Neither flag is removed. Named profile and legacy
+formal sandbox selection are distinct upstream runtime paths; identical config
+arguments alone do not prove their effective policy or helper initialization is
+identical. A fresh formal diagnostic remains necessary, and helper launch
+cancelled/1223 or initialization exit 1 cannot be attributed to one specific
+upstream cause from this source comparison alone.
+
+A second local bug was model-profile re-resolution after capture of the actual
+child environment. The same validated model profile now supplies both the
+child environment and the computed shell proxy overrides, with the separately
+selected sandbox profile fixed for the paired probe/formal launch. Invalid
+profile aborts before launch. No proxy values, environment dumps or credential
+data are added to diagnostics.
+
+Official version-pinned source references:
+- https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/cli/src/main.rs
+- https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/exec/src/lib.rs
+- https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/core/src/config/mod.rs
+- https://github.com/openai/codex/blob/rust-v0.180.0-alpha.5.1/codex-rs/cli/src/debug_sandbox.rs
+
+Synthetic tests cover captured profile drift, independent updater/Git/model/
+sandbox profile, approval and explicit sandbox argv, direct shell exclusion,
+and rejection of credential-bearing shell override. The Windows native
+synthetic command fixture now requires the explicit approval override. This
+does not test real UAC/helper initialization, desktop package updates,
+system-managed proxy selection, nor actual model-backed Codex commands.

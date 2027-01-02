@@ -33,6 +33,10 @@ func (s *Service) ReportNodePresence(ctx context.Context, a Actor, in domain.Cla
 		node.LastSeen = s.Now()
 		node.Capabilities = in.Capabilities
 		copyPreflightReceipt(&node, in)
+		if err := observeFormalGatePresence(tx, &node, in); err != nil {
+			return err
+		}
+
 		node.NodeDeliveryRepository = validDeliveryRepository(in.NodeDeliveryRepository)
 		node.NodeCenterMergeVersion = validNodeCenterMergeVersion(in.NodeCenterMergeVersion)
 		node.FixedHandoffVersion = in.FixedHandoffVersion
@@ -59,9 +63,7 @@ func (s *Service) ReportNodeRuntime(ctx context.Context, a Actor, in domain.Node
 		seen[e.Role] = true
 		switch e.State {
 		case "blocked":
-			switch e.Code {
-			case "windows_helper_canceled", "windows_helper_init_failed", "windows_command_not_started", "windows_approval_policy_mismatch":
-			default:
+			if !windowsFormalFailureCode(e.Code) {
 				return domain.Fail("invalid_input", "正式执行诊断分类非法")
 			}
 		case "verified":
@@ -89,10 +91,18 @@ func (s *Service) ReportNodeRuntime(ctx context.Context, a Actor, in domain.Node
 			return err
 		}
 		n.RuntimeIdentity = &identity
+		if err := mergeNodeFormalHistory(tx, &n, in.FormalHistory, s.Now()); err != nil {
+			return err
+		}
 		if in.CodexDiagnostics != nil {
 			n.CodexDiagnostics = in.CodexDiagnostics
 		}
-		n.FormalExecution = append([]domain.NodeFormalEvidence(nil), in.Formal...)
+		if err := mergeFormalRuntimeEvidence(tx, &n, in.Formal); err != nil {
+			return err
+		}
+		if err := observeFormalGateDiagnostic(tx, &n, in.FormalHistory, s.Now()); err != nil {
+			return err
+		}
 		return tx.Put("node", n.ID, n)
 	})
 }

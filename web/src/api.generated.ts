@@ -1588,6 +1588,7 @@ export interface Capability {
 export interface Node {
   codex_diagnostics?: NodeCodexDiagnostics | null;
   formal_execution?: (NodeFormalEvidence)[] | null;
+  formal_history?: (NodeFormalHistory)[] | null;
   runtime_identity?: NodeRuntimeIdentity | null;
   fixed_handoff_version?: number;
   local_center?: boolean;
@@ -1621,6 +1622,7 @@ export interface NodeRuntimeIdentity {
 export interface NodeRuntimeReport {
   identity: NodeRuntimeIdentity;
   formal?: (NodeFormalEvidence)[] | null;
+  formal_history?: (NodeFormalHistory)[] | null;
   manifest?: string;
   codex_diagnostics?: NodeCodexDiagnostics | null;
 }
@@ -1629,6 +1631,26 @@ export interface NodeFormalEvidence {
   state: string;
   code?: string;
   approval_observation?: string;
+}
+export interface NodeFormalObservation {
+  source: string;
+  stage: string;
+  evidence_source: string;
+  code: string;
+  observed_at: string;
+  run_id?: string;
+  recovery_run_id?: string;
+  command_verified: boolean;
+  internal_exit?: number | null;
+  process_exit?: number | null;
+  tree_stopped: boolean;
+  approval_observation?: string;
+  ready: boolean;
+}
+export interface NodeFormalHistory {
+  role: string;
+  last_task_failure?: NodeFormalObservation | null;
+  last_diagnostic?: NodeFormalObservation | null;
 }
 export interface NodeCodexDiagnostics {
   source?: string;

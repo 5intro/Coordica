@@ -100,6 +100,11 @@ func executionPreflightReady(n domain.Node, tool, role string) bool {
 	if n.ExecutionPreflightVersion != domain.ExecutionPreflightVersion {
 		return false
 	}
+	for _, f := range n.FormalExecution {
+		if f.Role == role && f.State == "blocked" {
+			return false
+		}
+	}
 	for _, r := range n.ExecutionPreflights {
 		if r.Tool == tool && r.Role == role && r.Ready && r.Code == "ready" {
 			return true
@@ -108,7 +113,7 @@ func executionPreflightReady(n domain.Node, tool, role string) bool {
 	return false
 }
 func validExecutionFailureCode(code string) bool {
-	if code == "" {
+	if code == "" || windowsFormalFailureCode(code) {
 		return true
 	}
 	if validPreflightCode(code) && code != "ready" {
@@ -133,6 +138,9 @@ func launchEnvironmentFailure(code string) bool {
 func invalidateLaunchPreflight(tx *store.Tx, n domain.Node, run domain.Run, code string) error {
 	if !requiresPreflight(n, run.Tool) || !launchEnvironmentFailure(code) {
 		return nil
+	}
+	if windowsFormalFailureCode(code) {
+		return markFormalLaunchGate(tx, n, run, code)
 	}
 	for i, r := range n.ExecutionPreflights {
 		if r.Tool == run.Tool && r.Role == run.Kind && r.Ready {
@@ -173,6 +181,13 @@ func explicitPreflightFailure(n domain.Node, tool, role string) bool {
 }
 
 func requirePreflightResume(tx *store.Tx, t domain.Task, now time.Time) error {
+	runs, err := store.List[domain.Run](tx, "run")
+	if err != nil {
+		return err
+	}
+	if prior := latestFormalFailedRun(t, runs); prior != nil {
+		return requireFormalFailedRunResume(tx, t, *prior, now)
+	}
 	if t.HoldReason != "execution_preflight_failed" && t.HoldReason != "human_decision" {
 		return nil
 	}
@@ -192,7 +207,7 @@ func requirePreflightResume(tx *store.Tx, t domain.Task, now time.Time) error {
 	if err = tx.Get("node", id, &n); err != nil {
 		return err
 	}
-	if !executionPreflightReady(n, t.Tool, "implement") || requiresPreflight(n, t.Tool) && (n.LastSeen.IsZero() || now.Sub(n.LastSeen) > 30*time.Second) {
+	if !executionPreflightReady(n, t.Tool, "implement") || requiresPreflight(n, t.Tool) && (n.LastSeen.IsZero() || now.Sub(n.LastSeen) < 0 || now.Sub(n.LastSeen) > 30*time.Second) {
 		return domain.Fail("conflict", "原开发节点需要通过最新预检后再确认恢复")
 	}
 	return nil
@@ -219,7 +234,7 @@ func requireFailedRolePreflight(tx *store.Tx, t domain.Task, now time.Time) erro
 			return err
 		}
 		if requiresPreflight(node, run.Tool) && (!executionPreflightReady(node, run.Tool, run.Kind) || node.Revoked ||
-			node.LastSeen.IsZero() || now.Sub(node.LastSeen) > 30*time.Second) {
+			node.LastSeen.IsZero() || now.Sub(node.LastSeen) < 0 || now.Sub(node.LastSeen) > 30*time.Second) {
 			return domain.Fail("conflict", "请先在原执行节点完成对应角色的隔离复检")
 		}
 	}

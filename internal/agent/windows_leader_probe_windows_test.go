@@ -113,6 +113,7 @@ func verifyWindowsLeaderFixtureLaunch(t *testing.T, registry *Registry, req Requ
 		{"--ask-for-approval", "never"},
 		{"--model", req.Model},
 		{"--config", "windows.sandbox=" + codexEffortValue(req.Executable, mode)},
+		{"--config", "approval_policy=" + codexEffortValue(req.Executable, "never")},
 		{"--config", "model_reasoning_effort=" + codexEffortValue(req.Executable, req.ReasoningEffort)},
 		{"--sandbox", "read-only"},
 	}

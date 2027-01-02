@@ -6572,6 +6572,15 @@
             "null"
           ]
         },
+        "formal_history": {
+          "items": {
+            "$ref": "#/$defs/NodeFormalHistory"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "id": {
           "type": "string"
         },
@@ -6817,6 +6826,108 @@
       ],
       "type": "object"
     },
+    "NodeFormalHistory": {
+      "additionalProperties": false,
+      "properties": {
+        "last_diagnostic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeFormalObservation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_task_failure": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeFormalObservation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role"
+      ],
+      "type": "object"
+    },
+    "NodeFormalObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_observation": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "command_verified": {
+          "type": "boolean"
+        },
+        "evidence_source": {
+          "type": "string"
+        },
+        "internal_exit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "process_exit": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "recovery_run_id": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "tree_stopped": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "source",
+        "stage",
+        "evidence_source",
+        "code",
+        "observed_at",
+        "command_verified",
+        "tree_stopped",
+        "ready"
+      ],
+      "type": "object"
+    },
     "NodeRuntimeIdentity": {
       "additionalProperties": false,
       "properties": {
@@ -6870,6 +6981,15 @@
         "formal": {
           "items": {
             "$ref": "#/$defs/NodeFormalEvidence"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "formal_history": {
+          "items": {
+            "$ref": "#/$defs/NodeFormalHistory"
           },
           "type": [
             "array",

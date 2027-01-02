@@ -18,13 +18,14 @@ import (
 // one short model turn, explicitly requested by the local operator. It never
 // reads a production workspace or consumes a task's repair authorization.
 type FormalExecutionReport struct {
-	BasicReady          bool   `json:"basic_ready"`
-	Ready               bool   `json:"ready"`
-	Code                string `json:"code"`
-	ProcessExit         int    `json:"process_exit"`
-	TreeStopped         bool   `json:"tree_stopped"`
-	CommandVerified     bool   `json:"command_verified"`
-	ApprovalObservation string `json:"approval_observation"`
+	ExecutionEvidence   *ExecutionFailureEvidence `json:"execution_evidence,omitempty"`
+	BasicReady          bool                      `json:"basic_ready"`
+	Ready               bool                      `json:"ready"`
+	Code                string                    `json:"code"`
+	ProcessExit         int                       `json:"process_exit"`
+	TreeStopped         bool                      `json:"tree_stopped"`
+	CommandVerified     bool                      `json:"command_verified"`
+	ApprovalObservation string                    `json:"approval_observation"`
 }
 
 // DiagnoseFormalExecution uses the actual Registry.Execute path in a
@@ -105,6 +106,7 @@ func (r *Registry) diagnoseFormalSample(ctx context.Context, req Request, sample
 		}
 	})
 	report.ProcessExit = result.ExitCode
+	report.ExecutionEvidence = result.ExecutionEvidence
 	report.TreeStopped = result.TreeStopped || !started && !errors.Is(err, process.ErrTreeNotStopped)
 	if result.ApprovalObservation != "" {
 		report.ApprovalObservation = result.ApprovalObservation
@@ -112,7 +114,10 @@ func (r *Registry) diagnoseFormalSample(ctx context.Context, req Request, sample
 	if err != nil || result.ExitCode != 0 || !result.TreeStopped {
 		report.Code = ExecutionFailureCode(err)
 		if report.Code == "" {
-			report.Code = "formal_execution_failed"
+			if report.ExecutionEvidence == nil {
+				report.ExecutionEvidence = executionResultEvidence(req, result, err, "formal_process", "process_wait")
+			}
+			report.Code = report.ExecutionEvidence.Code
 		}
 		if errors.Is(err, process.ErrTreeNotStopped) {
 			report.TreeStopped = false
@@ -121,11 +126,20 @@ func (r *Registry) diagnoseFormalSample(ctx context.Context, req Request, sample
 	}
 	if len(receipt) == 0 {
 		report.Code = "formal_command_unverified"
+		if report.ExecutionEvidence != nil && report.ExecutionEvidence.Code == "formal_command_failed" {
+			report.Code = "formal_command_failed"
+		}
+		if report.ExecutionEvidence == nil {
+			report.ExecutionEvidence = newExecutionEvidence(req, report.Code, "formal_verification", "formal_probe", nil)
+		}
+		report.ExecutionEvidence.ProcessExit, report.ExecutionEvidence.TreeStopped, report.ExecutionEvidence.ApprovalObservation = report.ProcessExit, report.TreeStopped, report.ApprovalObservation
 		return
 	}
 	evidence := assessWindowsProbe(sample, profile, want, receipt, nil, true, nil)
 	if !evidence.Ready {
 		report.Code = evidence.Code
+		report.ExecutionEvidence = newExecutionEvidence(req, report.Code, "formal_verification", "formal_probe", nil)
+		report.ExecutionEvidence.ProcessExit, report.ExecutionEvidence.TreeStopped, report.ExecutionEvidence.ApprovalObservation = report.ProcessExit, report.TreeStopped, report.ApprovalObservation
 		return
 	}
 	report.CommandVerified = true

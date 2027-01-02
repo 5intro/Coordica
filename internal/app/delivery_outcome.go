@@ -60,7 +60,7 @@ func normalizeDeliveryReport(report *domain.DeliveryOutcomeReport, stopped bool)
 		}
 	}
 	switch report.DiagnosticCode {
-	case "none", "incomplete", "environment", "dependency", "scope", "owner_decision", "unknown", "artifact_pending", "scope_required", "agent_blocked", "explicit_partial", "agent_report_missing", "workspace_unverified", "execution_stopped", "execution_failed", "document_pending", "review_pending", "workspace_timeout", "execution_preflight_failed", "agent_reported_delivered", "agent_uncertain", "execution_timeout", "stop_unconfirmed", "no_change", "environment_unready", "command_denied", "scope_violation", "review_blocked", "windows_helper_canceled", "windows_helper_init_failed", "windows_command_not_started", "windows_approval_policy_mismatch":
+	case "none", "incomplete", "environment", "dependency", "scope", "owner_decision", "unknown", "artifact_pending", "scope_required", "agent_blocked", "explicit_partial", "agent_report_missing", "workspace_unverified", "execution_stopped", "execution_failed", "document_pending", "review_pending", "workspace_timeout", "execution_preflight_failed", "agent_reported_delivered", "agent_uncertain", "execution_timeout", "stop_unconfirmed", "no_change", "environment_unready", "command_denied", "scope_violation", "review_blocked", "windows_helper_canceled", "windows_helper_init_failed", "windows_helper_timeout", "windows_command_not_started", "windows_approval_policy_mismatch":
 		v.DiagnosticCode = report.DiagnosticCode
 	default:
 		v.DiagnosticCode = "unknown"
@@ -108,6 +108,8 @@ func normalizeDeliveryReport(report *domain.DeliveryOutcomeReport, stopped bool)
 		v.Diagnosis = "工作区或执行环境尚未证实可用"
 	case "windows_helper_canceled":
 		v.Diagnosis = "Windows 正式执行辅助程序启动被取消；请原机进行正式诊断。基础隔离预检不代表正式执行可用。"
+	case "windows_helper_timeout":
+		v.Diagnosis = "Windows 正式执行辅助程序超时；请原机确认停止并进行正式诊断。"
 	case "windows_helper_init_failed":
 		v.Diagnosis = "Windows 正式执行辅助程序初始化失败；请原机核对当前代理和沙箱配置后正式诊断。"
 	case "windows_command_not_started":

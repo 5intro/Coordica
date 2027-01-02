@@ -190,6 +190,10 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 			}
 			kind := "implement"
 			tool := t.Tool
+			priorFormal := latestFormalFailedRun(t, runs)
+			if priorFormal != nil && (priorFormal.NodeID != n.ID || !receiptMatchesTask(*priorFormal, t, p)) {
+				continue
+			}
 			// Explicit negative evidence from the designated host leaves no
 			// Run and holds the exact task until fresh proof, with the narrow first-claim
 			// automatic recovery above or explicit Owner resume.
@@ -236,6 +240,9 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 				candidate = &c
 				tool = ""
 				for _, capability := range req.Capabilities {
+					if priorFormal != nil && capability.Tool != priorFormal.Tool {
+						continue
+					}
 					_, _, optionsValid := taskExecution(n, capability.Tool, settings)
 					if optionsValid && capability.Tool != t.Tool && nodeAllows(n, capability.Tool, "review") && capability.Review && available(req.Capabilities, capability.Tool) && executionPreflightReady(n, capability.Tool, "review") {
 						tool = capability.Tool
@@ -244,6 +251,9 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 				}
 				if tool == "" {
 					for _, capability := range req.Capabilities {
+						if priorFormal != nil && capability.Tool != priorFormal.Tool {
+							continue
+						}
 						_, _, optionsValid := taskExecution(n, capability.Tool, settings)
 						if optionsValid && capability.Tool == t.Tool && nodeAllows(n, capability.Tool, "review") && capability.Review && available(req.Capabilities, t.Tool) && executionPreflightReady(n, capability.Tool, "review") {
 							tool = t.Tool
@@ -331,6 +341,11 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 			}
 			if !nodeAllows(n, tool, kind) || !available(req.Capabilities, tool) || !executionPreflightReady(n, tool, kind) || runBase == "" {
 				continue
+			}
+			if priorFormal != nil {
+				if !formalRetryMatches(t, p, *priorFormal, n, tool, kind, runBase, candidate, deliveryResume) {
+					continue
+				}
 			}
 			if kind == "implement" && t.ScopeContinuation != nil {
 				if req.ScopeContinuationVersion != 1 {
@@ -616,6 +631,9 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 		if r.NodeID != a.NodeID || r.Generation != req.Generation {
 			return nil, domain.Fail("stale_run", "执行归属不匹配")
 		}
+		if windowsFormalFailureCode(req.ExecutionFailureCode) && (!requiresPreflight(n, r.Tool) || (r.Kind != "implement" && r.Kind != "review")) {
+			return nil, domain.Fail("invalid_input", "正式执行失败只属于已授权的 Windows Codex 开发或审查运行")
+		}
 		var t domain.Task
 		if e := tx.Get("task", r.TaskID, &t); e != nil {
 			return nil, e
@@ -699,7 +717,9 @@ func (s *Service) Complete(ctx context.Context, a Actor, key, id string, req dom
 		}
 		r.Quiescent = req.Quiescent
 		r.Detail = req.Detail
-		r.FailureKind = req.ExecutionFailureCode
+		if !windowsFormalFailureCode(r.FailureKind) || req.ExecutionFailureCode != "" {
+			r.FailureKind = req.ExecutionFailureCode
+		}
 		if e = invalidateLaunchPreflight(tx, n, r, req.ExecutionFailureCode); e != nil {
 			return nil, e
 		}

@@ -112,6 +112,12 @@ func fakeCodex(scenario string) {
 	}
 	if strings.HasPrefix(scenario, "Coordica isolated diagnostic.") {
 		mode := os.Getenv("AGENT_TEST_FORMAL_PROBE")
+		if mode == "helper-then-generic" {
+			printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"type": "command_execution", "status": "failed", "exit_code": -1, "aggregated_output": "orchestrator_helper_exit_nonzero: setup helper exited with status Some(1)"}})
+			printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"type": "command_execution", "status": "failed", "exit_code": -1, "aggregated_output": "ordinary command interruption"}})
+			printJSON(map[string]any{"type": "turn.completed"})
+			return
+		}
 		_, rest, ok := strings.Cut(scenario, `cmd.exe /d /c "`)
 		path, _, found := strings.Cut(rest, `"`)
 		if !ok || !found || filepath.IsAbs(path) || filepath.Base(path) != windowsProbeScriptName {
@@ -143,15 +149,26 @@ func fakeCodex(scenario string) {
 	}
 	diagnostic := "approval request failed: fixture private detail http://only-test-proxy.invalid:3012"
 	switch scenario {
-	case "formal-helper-canceled", "formal-helper-init", "formal-helper-recovered", "ordinary-negative":
+	case "formal-helper-canceled", "formal-helper-init", "formal-helper-recovered", "ordinary-negative", "formal-helper-then-generic", "formal-helper-timeout", "formal-positive":
 		output := "orchestrator_helper_launch_canceled: 1223"
 		switch scenario {
 		case "formal-helper-init":
 			output = "orchestrator_helper_exit_nonzero: setup helper exited with status Some(1)"
 		case "ordinary-negative":
 			output = "ordinary command interruption"
+		case "formal-helper-timeout":
+			output = "orchestrator_helper_timeout: setup helper timed out"
+		case "formal-positive":
+			output = "ordinary assertion failed"
 		}
-		printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"id": "cmd1", "type": "command_execution", "status": "failed", "exit_code": -1, "aggregated_output": output}})
+		exitCode := -1
+		if scenario == "formal-positive" {
+			exitCode = 1
+		}
+		printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"id": "cmd1", "type": "command_execution", "status": "failed", "exit_code": exitCode, "aggregated_output": output}})
+		if scenario == "formal-helper-then-generic" {
+			printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"id": "cmd2", "type": "command_execution", "status": "failed", "exit_code": -1, "aggregated_output": "ordinary command interruption"}})
+		}
 		if scenario == "formal-helper-recovered" {
 			printJSON(map[string]any{"type": "item.completed", "item": map[string]any{"id": "cmd2", "type": "command_execution", "status": "completed", "exit_code": 0, "aggregated_output": "actual successful command"}})
 		}

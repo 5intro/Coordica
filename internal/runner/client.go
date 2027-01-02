@@ -61,6 +61,7 @@ type responseClock struct {
 	Sent, Received            time.Time
 	RuntimeIdentitySupported  bool
 	CodexDiagnosticsSupported bool
+	FormalHistorySupported    bool
 }
 type apiError struct {
 	Status  int
@@ -170,6 +171,7 @@ func (r *Runner) request(ctx context.Context, method, path, key string, body io.
 	}
 	clock.RuntimeIdentitySupported = response.Header.Get(domain.RuntimeIdentityHeader) == "1"
 	clock.CodexDiagnosticsSupported = clock.RuntimeIdentitySupported && response.Header.Get(domain.CodexDiagnosticsHeader) == "1"
+	clock.FormalHistorySupported = clock.RuntimeIdentitySupported && response.Header.Get(domain.FormalHistoryHeader) == "1"
 	if out == nil {
 		io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
 		return clock, nil

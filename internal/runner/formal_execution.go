@@ -14,6 +14,7 @@ import (
 )
 
 type formalExecutionHold struct {
+	RunID  string    `json:"run_id,omitempty"`
 	Code   string    `json:"code"`
 	Model  string    `json:"model"`
 	Effort string    `json:"effort"`
@@ -26,10 +27,11 @@ type formalDiagnosticRequest struct {
 	result              chan formalDiagnosticResult
 }
 type formalDiagnosticState struct {
-	mu      sync.RWMutex
-	holdMu  sync.Mutex
-	view    agent.FormalDiagnosticView
-	workers sync.WaitGroup
+	mu        sync.RWMutex
+	holdMu    sync.Mutex
+	historyMu sync.Mutex
+	view      agent.FormalDiagnosticView
+	workers   sync.WaitGroup
 }
 
 func (r *Runner) FormalDiagnosticStatus() agent.FormalDiagnosticView {
@@ -54,7 +56,7 @@ type formalDiagnosticResult struct {
 
 func formalFailureCode(code string) bool {
 	switch code {
-	case "windows_helper_canceled", "windows_helper_init_failed", "windows_command_not_started", "windows_approval_policy_mismatch":
+	case "windows_helper_timeout", "windows_helper_canceled", "windows_helper_init_failed", "windows_command_not_started", "windows_approval_policy_mismatch":
 		return true
 	}
 	return false
@@ -83,7 +85,7 @@ func (r *Runner) formalHold(role string) (formalExecutionHold, bool) {
 	return hold, true
 }
 
-func (r *Runner) rememberFormalFailure(run domain.Run, err error) error {
+func (r *Runner) rememberFormalFailure(run domain.Run, err error, result ...agent.Result) error {
 	code := agent.ExecutionFailureCode(err)
 	if !r.windowsPreflight || run.Tool != "codex" || !formalFailureCode(code) || r.formalHoldPath(run.Kind) == "" {
 		return nil
@@ -93,10 +95,11 @@ func (r *Runner) rememberFormalFailure(run domain.Run, err error) error {
 	r.formalState.holdMu.Lock()
 	defer r.formalState.holdMu.Unlock()
 	prior, held := r.formalHold(run.Kind)
-	next := formalExecutionHold{Code: code, Model: run.Model, Effort: run.ReasoningEffort, At: time.Now().UTC()}
+	next := formalExecutionHold{RunID: run.ID, Code: code, Model: run.Model, Effort: run.ReasoningEffort, At: time.Now().UTC()}
 	if err := writePrivateJSON(r.formalHoldPath(run.Kind), retainStrongestFormalHold(prior, held, next)); err != nil {
 		return errors.New("formal execution failure could not be durably recorded")
 	}
+	r.recordTaskFormalFailure(run, code, result)
 	r.formalRuntimeDirty.Store(true)
 	return nil
 }
@@ -129,12 +132,14 @@ func (r *Runner) decideFormalDiagnostic(parentCtx context.Context, req formalDia
 		respond(agent.FormalExecutionReport{}, domain.Fail("conflict", "本机执行或回执尚未静止，请空闲后重新检测"))
 		return
 	}
+	var recoveryRunID string
 	if hold, ok := r.formalHold(req.role); ok {
 		if req.model != "" && req.model != hold.Model || req.effort != "" && req.effort != hold.Effort {
 			respond(agent.FormalExecutionReport{}, domain.Fail("conflict", "请沿用失败执行的原模型与推理强度"))
 			return
 		}
 		req.model, req.effort = hold.Model, hold.Effort
+		recoveryRunID = hold.RunID
 	}
 	r.formalRunning.Store(true)
 	r.publishFormalDiagnostic(agent.FormalDiagnosticView{State: "running", Role: req.role})
@@ -147,6 +152,11 @@ func (r *Runner) decideFormalDiagnostic(parentCtx context.Context, req formalDia
 		defer cancel()
 		req.ctx = probeCtx
 		r.runFormalDiagnostic(req, func(report agent.FormalExecutionReport, err error) {
+			if err != nil || !report.Ready {
+				if historyErr := r.recordFormalDiagnostic(req.role, recoveryRunID, report, err); historyErr != nil && err == nil {
+					err = historyErr
+				}
+			}
 			view := agent.FormalDiagnosticView{State: "complete", Role: req.role, Report: report}
 			if err != nil {
 				view.Code = "diagnostic_unavailable"
@@ -206,8 +216,10 @@ func (r *Runner) runFormalDiagnostic(req formalDiagnosticRequest, respond func(a
 			return
 		}
 		if report.Ready {
-			if err = os.Remove(r.formalHoldPath(req.role)); err != nil && !errors.Is(err, os.ErrNotExist) {
-				respond(report, domain.Fail("conflict", "未能保存本机正式诊断恢复结果"))
+			if err = r.commitFormalRecovery(req.role, prior, priorHeld, report, os.Remove); err != nil {
+				report.Ready = false
+				report.Code = "diagnostic_unavailable"
+				respond(report, domain.Fail("conflict", "未能保存本机正式诊断恢复结果，原角色拒绝记录仍保留"))
 				return
 			}
 			// Publish pending to retire any old positive or negative cached
@@ -221,7 +233,13 @@ func (r *Runner) runFormalDiagnostic(req formalDiagnosticRequest, respond func(a
 			} else if !formalFailureCode(code) {
 				code = "windows_command_not_started"
 			}
-			next := formalExecutionHold{Code: code, Model: req.model, Effort: req.effort, At: time.Now().UTC()}
+			next := formalExecutionHold{Code: code, Model: req.model, Effort: req.effort, At: time.Now().UTC(), RunID: prior.RunID}
+			// Retain the original formal refusal across a failed synthetic check.
+			// Only an affirmative stronger approval-policy conflict may replace
+			// its hold category; the original Run history remains separate.
+			if priorHeld && next.Code != "windows_approval_policy_mismatch" {
+				next = prior
+			}
 			if err = writePrivateJSON(r.formalHoldPath(req.role), retainStrongestFormalHold(prior, priorHeld, next)); err != nil {
 				r.formalHoldWriteFailed.Store(true)
 				respond(report, domain.Fail("conflict", "未能保存诊断失败记录"))
@@ -263,4 +281,31 @@ func retainStrongestFormalHold(prior formalExecutionHold, held bool, next formal
 		return prior
 	}
 	return next
+}
+
+// Persist the exact successful stopped readback before removing the old local
+// refusal. A crash at either side of this ordering cannot lose the RunID or
+// fabricate recovery. The still-held role masks any pending proof in reports.
+func (r *Runner) commitFormalRecovery(role string, prior formalExecutionHold, priorHeld bool, report agent.FormalExecutionReport, remove func(string) error) error {
+	r.formalState.holdMu.Lock()
+	defer r.formalState.holdMu.Unlock()
+	current, held := r.formalHold(role)
+	if held != priorHeld || held && current != prior {
+		return errors.New("formal hold changed during diagnostic")
+	}
+	if held && prior.RunID != "" && !domain.ChatIdentifier.MatchString(prior.RunID) {
+		return errors.New("formal hold recovery identity invalid")
+	}
+	if !report.Ready || report.Code != "ready" || !report.TreeStopped || !report.CommandVerified || report.ProcessExit != 0 || report.ApprovalObservation == "mismatch" || held && prior.Code == "windows_approval_policy_mismatch" && report.ApprovalObservation != "matches" {
+		return errors.New("formal recovery proof incomplete")
+	}
+	if e := r.recordFormalDiagnostic(role, prior.RunID, report, nil); e != nil {
+		return e
+	}
+	if held {
+		if e := remove(r.formalHoldPath(role)); e != nil {
+			return e
+		}
+	}
+	return nil
 }

@@ -30,6 +30,7 @@ type NodeFormalEvidence struct {
 type NodeRuntimeReport struct {
 	Identity         NodeRuntimeIdentity   `json:"identity"`
 	Formal           []NodeFormalEvidence  `json:"formal,omitempty"`
+	FormalHistory    []NodeFormalHistory   `json:"formal_history,omitempty"`
 	Manifest         string                `json:"manifest,omitempty"`
 	CodexDiagnostics *NodeCodexDiagnostics `json:"codex_diagnostics,omitempty"`
 }
