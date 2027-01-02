@@ -670,6 +670,8 @@
       "additionalProperties": false,
       "properties": {
         "budget_seconds": {
+          "maximum": 31536000,
+          "minimum": 0,
           "type": "integer"
         },
         "clear_time_limit": {
@@ -679,9 +681,15 @@
           "type": "integer"
         },
         "max_repairs": {
+          "description": "Explicit versioned Owner amendment only; must not be below used count. Trial single-run tasks permit only zero. Omission preserves the stored limit.",
+          "maximum": 100,
+          "minimum": 0,
           "type": "integer"
         },
         "max_retries": {
+          "description": "Explicit versioned Owner amendment only; must not be below used count. Trial single-run tasks permit only zero. Omission preserves the stored limit.",
+          "maximum": 100,
+          "minimum": 0,
           "type": "integer"
         },
         "reason": {
@@ -1511,6 +1519,16 @@
         "summary": {
           "type": "string"
         },
+        "task_budget": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChatTaskBudget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "text": {
           "type": "string"
         },
@@ -1907,6 +1925,58 @@
       "required": [
         "session_id",
         "message_id"
+      ],
+      "type": "object"
+    },
+    "ChatTaskBudget": {
+      "additionalProperties": false,
+      "properties": {
+        "initial_repair_limit": {
+          "type": "integer"
+        },
+        "initial_retry_limit": {
+          "type": "integer"
+        },
+        "max_repairs": {
+          "type": "integer"
+        },
+        "max_retries": {
+          "type": "integer"
+        },
+        "owner_repair_limit": {
+          "type": "integer"
+        },
+        "owner_retry_limit": {
+          "type": "integer"
+        },
+        "repairs_remaining": {
+          "type": "integer"
+        },
+        "repairs_used": {
+          "type": "integer"
+        },
+        "retries_remaining": {
+          "type": "integer"
+        },
+        "retries_used": {
+          "type": "integer"
+        },
+        "trial_single_run": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "max_repairs",
+        "repairs_used",
+        "repairs_remaining",
+        "max_retries",
+        "retries_used",
+        "retries_remaining",
+        "initial_repair_limit",
+        "initial_retry_limit",
+        "owner_repair_limit",
+        "owner_retry_limit",
+        "trial_single_run"
       ],
       "type": "object"
     },
@@ -11220,12 +11290,14 @@
           ]
         },
         "max_repairs": {
-          "maximum": 2,
+          "description": "Stored limit. POST /tasks initial limit 0–2; a separate versioned Owner budget amendment after settlement may increase it to 100; trial single-run tasks only zero.",
+          "maximum": 100,
           "minimum": 0,
           "type": "integer"
         },
         "max_retries": {
-          "maximum": 2,
+          "description": "Stored limit. POST /tasks initial limit 0–2; a separate versioned Owner budget amendment after settlement may increase it to 100; trial single-run tasks only zero.",
+          "maximum": 100,
           "minimum": 0,
           "type": "integer"
         },

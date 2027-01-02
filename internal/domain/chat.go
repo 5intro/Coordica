@@ -130,7 +130,39 @@ type ChatAgentCapability struct {
 	ReadOnly   bool   `json:"read_only"`
 	Review     bool   `json:"review"`
 }
+
+// ChatTaskBudget is informational; requesting a higher limit still requires
+// the authenticated Owner's versioned budget action, never a chat request.
+type ChatTaskBudget struct {
+	MaxRepairs         int  `json:"max_repairs"`
+	RepairsUsed        int  `json:"repairs_used"`
+	RepairsRemaining   int  `json:"repairs_remaining"`
+	MaxRetries         int  `json:"max_retries"`
+	RetriesUsed        int  `json:"retries_used"`
+	RetriesRemaining   int  `json:"retries_remaining"`
+	InitialRepairLimit int  `json:"initial_repair_limit"`
+	InitialRetryLimit  int  `json:"initial_retry_limit"`
+	OwnerRepairLimit   int  `json:"owner_repair_limit"`
+	OwnerRetryLimit    int  `json:"owner_retry_limit"`
+	TrialSingleRun     bool `json:"trial_single_run"`
+}
+
+func TaskBudgetFacts(t Task) ChatTaskBudget {
+	facts := ChatTaskBudget{
+		MaxRepairs: t.MaxRepairs, RepairsUsed: t.Repairs, RepairsRemaining: max(0, t.MaxRepairs-t.Repairs),
+		MaxRetries: t.MaxRetries, RetriesUsed: t.Retries, RetriesRemaining: max(0, t.MaxRetries-t.Retries),
+		InitialRepairLimit: MaxTaskRepairs, InitialRetryLimit: MaxTaskRetries,
+		OwnerRepairLimit: MaxOwnerTaskRepairs, OwnerRetryLimit: MaxOwnerTaskRetries,
+		TrialSingleRun: t.CodexPilotNodeID != "",
+	}
+	if facts.TrialSingleRun {
+		facts.InitialRepairLimit, facts.InitialRetryLimit, facts.OwnerRepairLimit, facts.OwnerRetryLimit = 0, 0, 0, 0
+	}
+	return facts
+}
+
 type ChatItem struct {
+	TaskBudget   *ChatTaskBudget       `json:"task_budget,omitempty"`
 	RelatedIDs   []string              `json:"related_ids,omitempty"`
 	SourceNodeID string                `json:"source_node_id,omitempty"`
 	Runs         []ChatRun             `json:"runs,omitempty"`

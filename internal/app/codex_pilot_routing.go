@@ -15,7 +15,7 @@ func validateCodexPilotTask(enabled bool, task domain.Task) error {
 		return domain.Fail("forbidden", "当前中心未启用 Codex 内测节点选择")
 	}
 	if task.Tool != "codex" || task.MaxRepairs != 0 || task.MaxRetries != 0 {
-		return domain.Fail("invalid_input", "固定节点仅支持 Codex 且只能领取一次实现任务")
+		return domain.Fail("invalid_input", "固定节点内测仅支持 Codex 且只能领取一次实现任务；max_repairs（修复轮数）及 max_retries（重试次数）只允许 0")
 	}
 	return nil
 }

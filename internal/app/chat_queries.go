@@ -57,7 +57,8 @@ func chatItems(tx *store.Tx, kind string, a Actor) ([]domain.ChatItem, error) {
 			return nil, e
 		}
 		for _, v := range all {
-			out = append(out, domain.ChatItem{ID: v.ID, Version: v.Version, Kind: kind, Title: redacted(v.Title), Text: redacted(v.Description), Summary: redacted(v.Acceptance), Status: v.State, GoalVersion: v.GoalVersion, RequirementIDs: safeIdentifiers(v.RequirementIDs), Dependencies: safeIdentifiers(v.Dependencies), AllowedPaths: safeRelativePaths(v.AllowedPaths), Tool: v.Tool, ApprovedVersion: v.ApprovedVersion, AuthorizationVersion: v.AuthorizationVersion, BudgetSeconds: v.BudgetSeconds, UsedSeconds: v.UsedSeconds, ReservedSeconds: v.ReservedSeconds, Truncated: len(v.Title) > 16<<10 || len(v.Description) > 16<<10 || len(v.Acceptance) > 16<<10 || len(v.AllowedPaths) > 128 || len(v.RequirementIDs) > 128 || len(v.Dependencies) > 128})
+			facts := domain.TaskBudgetFacts(v)
+			out = append(out, domain.ChatItem{TaskBudget: &facts, ID: v.ID, Version: v.Version, Kind: kind, Title: redacted(v.Title), Text: redacted(v.Description), Summary: redacted(v.Acceptance), Status: v.State, GoalVersion: v.GoalVersion, RequirementIDs: safeIdentifiers(v.RequirementIDs), Dependencies: safeIdentifiers(v.Dependencies), AllowedPaths: safeRelativePaths(v.AllowedPaths), Tool: v.Tool, ApprovedVersion: v.ApprovedVersion, AuthorizationVersion: v.AuthorizationVersion, BudgetSeconds: v.BudgetSeconds, UsedSeconds: v.UsedSeconds, ReservedSeconds: v.ReservedSeconds, Truncated: len(v.Title) > 16<<10 || len(v.Description) > 16<<10 || len(v.Acceptance) > 16<<10 || len(v.AllowedPaths) > 128 || len(v.RequirementIDs) > 128 || len(v.Dependencies) > 128})
 		}
 	case "agents":
 		all, e := store.List[domain.Node](tx, "node")

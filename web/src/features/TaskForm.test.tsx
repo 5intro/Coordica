@@ -196,3 +196,41 @@ describe('explicit task artifact type',()=>{
     expect(write.mock.calls[0][1]).not.toHaveProperty('artifact_type');
   });
 });
+
+
+describe('initial finite task budget', () => {
+  it.each(['0', '2'])('permits initial repair and retry limit %s', async limit => {
+    const client = new ApiClient('fixture');
+    const write = vi.spyOn(client, 'write').mockResolvedValue({id: 'draft'});
+    const { container } = form(mixedNodes, client);
+    fillDraft(container);
+    const repairs = screen.getByLabelText(/^自动修复轮数/) as HTMLInputElement;
+    const retries = screen.getByLabelText(/^瞬态重试次数/) as HTMLInputElement;
+    expect(repairs.max).toBe('2');
+    expect(retries.max).toBe('2');
+    fireEvent.change(repairs, {target: {value: limit}});
+    fireEvent.change(retries, {target: {value: limit}});
+    fireEvent.click(screen.getByRole('button', { name: '保存草稿'}));
+    await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks', expect.objectContaining({max_repairs: Number(limit), max_retries: Number(limit)})));
+  });
+
+  it('explains the initial limit and Owner adjustment before rejecting six repairs or retries', () => {
+    const client = new ApiClient('fixture');
+    const write = vi.spyOn(client, 'write').mockResolvedValue({id: 'draft'});
+    const { container } = form(mixedNodes, client);
+    fillDraft(container);
+    const repairs = screen.getByLabelText(/^自动修复轮数/) as HTMLInputElement;
+    const retries = screen.getByLabelText(/^瞬态重试次数/) as HTMLInputElement;
+    const button = screen.getByRole('button', {name:'保存草稿'}) as HTMLButtonElement;
+    expect(screen.getAllByText(/保存草稿后可在任务详情「调整预算」/)).toHaveLength(2);
+    fireEvent.change(repairs, {target: {value:'6'}});
+    expect(screen.getByText(/自动修复轮数超出新建范围/)).toBeTruthy();
+    expect(button.disabled).toBe(true);
+    fireEvent.change(repairs, {target: {value:'2'}});
+    fireEvent.change(retries, {target: {value:'6'}});
+    expect(screen.getByText(/瞬态重试次数超出新建范围/)).toBeTruthy();
+    expect(button.disabled).toBe(true);
+    fireEvent.submit(container.querySelector('form')!);
+    expect(write).not.toHaveBeenCalled();
+  });
+});
