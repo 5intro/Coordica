@@ -274,19 +274,25 @@ func deliverySourceGate(tx *store.Tx, p domain.Project, t domain.Task, now time.
 	if err := tx.Get("run", o.SourceRunID, &r); err != nil {
 		return r, err
 	}
-	if r.TaskID != t.ID || r.Kind != "implement" || r.NodeID != o.OriginalNodeID || !r.Quiescent || active(r) || r.State == "lost" || r.Generation != t.Generation || r.AuthorizationVersion != t.AuthorizationVersion || r.PolicyVersion != p.PolicyVersion || r.BaselineVersion != t.BaselineVersion || r.BaselineDigest != t.BaselineDigest || r.GoalVersion != t.GoalVersion || r.GoalAuthorizationVersion != t.GoalAuthorizationVersion || !maps.Equal(r.RequirementRevisions, t.RequirementRevisions) || r.Base != o.Base || r.Head != o.Head {
+	if !r.Quiescent || active(r) || r.State == "lost" || r.FinishedAt == nil {
+		return r, domain.Fail("quiescence", "缺少本次原执行的可靠停止回执；保留原快照")
+	}
+	if r.TaskID != t.ID || r.Kind != "implement" || r.NodeID != o.OriginalNodeID || r.Generation != t.Generation || r.AuthorizationVersion != t.AuthorizationVersion || r.PolicyVersion != p.PolicyVersion || r.BaselineVersion != t.BaselineVersion || r.BaselineDigest != t.BaselineDigest || r.GoalVersion != t.GoalVersion || r.GoalAuthorizationVersion != t.GoalAuthorizationVersion || !maps.Equal(r.RequirementRevisions, t.RequirementRevisions) || r.Base != o.Base || r.Head != o.Head {
 		return deny("原执行停止、授权、主机、目标或固定材料已变化")
 	}
 	var history domain.DeliveryOutcomeStatus
 	if err := tx.Get("delivery_outcome_history", r.ID, &history); err != nil {
-		return deny("缺少原交付回执")
+		if errors.Is(err, domain.ErrNotFound) {
+			return r, domain.Fail("source_evidence_missing", "缺少本次已停止交付的归档回执；保留原快照")
+		}
+		return r, err
 	}
 	if !history.Holding || history.Outcome != o.Outcome || history.SourceRunID != o.SourceRunID || history.OriginalNodeID != o.OriginalNodeID ||
 		history.ArtifactID != o.ArtifactID || history.ArtifactState != o.ArtifactState || history.Base != o.Base || history.Head != o.Head || history.OriginalBase != o.OriginalBase || history.FrozenMain != o.FrozenMain || !reflect.DeepEqual(history.Report, o.Report) {
 		return deny("原交付回执已变化")
 	}
 	if _, ok := deliveryFrozenMain(tx, r, *o); !ok {
-		return deny("原工作输入、候选来源或冻结主干证据不一致")
+		return r, deliveryFrozenMainFailure(tx, r)
 	}
 	if err := requireQuiescence(tx, t.ID); err != nil {
 		return r, err
@@ -303,10 +309,13 @@ func deliverySourceGate(tx *store.Tx, p domain.Project, t domain.Task, now time.
 	if o.ArtifactState == "accepted" {
 		var ar domain.Artifact
 		if err := tx.Get("artifact", o.ArtifactID, &ar); err != nil {
+			if errors.Is(err, domain.ErrNotFound) {
+				return r, domain.Fail("source_evidence_missing", "缺少本次已签收快照的原材料记录；保留原快照")
+			}
 			return r, err
 		}
 		if !updateArtifactIdentityValid(ar, r.ID) {
-			return deny("快照不属于原执行或材料标识不一致")
+			return r, domain.Fail("candidate_changed", "本次快照归属或材料摘要不一致")
 		}
 	} else if o.Head != r.Base || !((o.Report != nil && o.Report.ProcessState == "not_started") || (r.ScopePreservation != nil && r.ScopePreservation.State == "clean" && r.ScopePreservation.Base == r.Base)) {
 		return deny("缺少原快照或已知空工作区证明；禁止从主线重新开发")
@@ -462,8 +471,11 @@ func (w *Integrator) prepareDeliveryResume(ctx context.Context, a Actor, key, id
 	}
 	if ar.ID != "" {
 		m, err := w.Git.ImportBundle(ctx, w.repo(), filepath.Join(w.Service.Dir, "artifacts", ar.ID), gitops.OID(r.Base), gitops.OID(in.ExpectedHead))
+		if errors.Is(err, gitops.ErrNotAncestor) {
+			return nil, domain.Fail("candidate_changed", "本次交付提交并非基于已授权的原工作输入；保留原包")
+		}
 		if err != nil || m.SHA256 != ar.SHA256 || m.Bytes != ar.Size {
-			return nil, domain.Fail("candidate_changed", "原快照内容摘要或材料验证失败")
+			return nil, domain.Fail("candidate_changed", "原快照内容摘要或材料验证失败；保留原包")
 		}
 	}
 	scope, err := gitops.NewScope(t.AllowedPaths, p.ProtectedPaths)

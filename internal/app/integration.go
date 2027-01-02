@@ -196,6 +196,8 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 	var material domain.Artifact
 	var goalScope *gitops.Scope
 	var negotiated bool
+	var revisedInput bool
+	importBase := c.Base
 	e := s.DB.View(ctx, func(tx *store.Tx) error {
 		if e := tx.Get("task", c.TaskID, &t); e != nil {
 			return e
@@ -218,12 +220,23 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 		var producer domain.Run
 		if err := tx.Get("run", c.SourceRunID, &producer); err == nil {
 			negotiated = producer.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion
+			input, revised, proofErr := revisedAcceptancePreparationInput(tx, producer, c)
+			revisedInput = revised
+			if proofErr != nil {
+				return proofErr
+			}
+			importBase = input
 		} else if !errors.Is(err, domain.ErrNotFound) {
 			return err
 		}
 		return tx.Get("candidate_artifact", c.ID, &material)
 	})
 	if e != nil {
+		if revisedInput && isContinuousDomainError(e) {
+			// Retain the accepted material for the existing, explicitly
+			// authorized preparation retry after genuine evidence is restored.
+			return w.reject(ctx, c, e, false)
+		}
 		return e
 	}
 	main, e := w.repositoryBase(ctx, "candidate_prepare", false)
@@ -240,8 +253,11 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 		return w.reject(ctx, c, e, false)
 	}
 	w.mu.Lock()
-	imported, importErr := w.Git.ImportBundle(ctx, w.repo(), filepath.Join(s.Dir, "artifacts", material.ID), gitops.OID(c.Base), gitops.OID(c.Head))
+	imported, importErr := w.Git.ImportBundle(ctx, w.repo(), filepath.Join(s.Dir, "artifacts", material.ID), gitops.OID(importBase), gitops.OID(c.Head))
 	e = importErr
+	if revisedInput && errors.Is(e, gitops.ErrNotAncestor) {
+		e = domain.Fail("candidate_changed", "本次交付提交并非基于验收修订授权的原工作输入；保留原包")
+	}
 	if e == nil && (imported.SHA256 != material.SHA256 || imported.Bytes != material.Size) {
 		e = errors.New("代码材料摘要与持久记录不一致")
 	}
@@ -305,6 +321,19 @@ func (w *Integrator) prepare(ctx context.Context, c domain.Candidate) error {
 		}
 		if latestProject.TestPolicyVersion != c.CheckPlan.PolicyVersion {
 			return nil
+		}
+		if revisedInput {
+			var producer domain.Run
+			if err := tx.Get("run", c.SourceRunID, &producer); err != nil {
+				return err
+			}
+			input, revised, err := revisedAcceptancePreparationInput(tx, producer, c)
+			if err != nil {
+				return err
+			}
+			if !revised || input != importBase {
+				return domain.Fail("candidate_changed", "验收修订来源在验证期间已变化，保留原候选")
+			}
 		}
 		if e := tx.Put("candidate", c.ID, c); e != nil {
 			return e
