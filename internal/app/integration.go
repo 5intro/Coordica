@@ -62,6 +62,12 @@ func (w *Integrator) InputBundle(ctx context.Context, r domain.Run) (string, err
 	return path, e
 }
 func (w *Integrator) Tick(ctx context.Context) error {
+	if err := w.tickPublication(ctx); err != nil {
+		return err
+	}
+	return w.tickAutomaticDeliveryResume(ctx)
+}
+func (w *Integrator) tickPublication(ctx context.Context) error {
 	w.publicationMu.Lock()
 	defer w.publicationMu.Unlock()
 	s := w.Service
