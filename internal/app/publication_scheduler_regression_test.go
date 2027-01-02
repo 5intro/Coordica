@@ -18,6 +18,11 @@ import (
 // reviewed; second has a fixed candidate but has not received local checks.
 func publicationFairnessFixture(t *testing.T) (*itFixture, domain.Candidate, domain.Candidate) {
 	t.Helper()
+	return acceptedPublicationFairnessFixture(t, true)
+}
+
+func acceptedPublicationFairnessFixture(t *testing.T, prepare bool) (*itFixture, domain.Candidate, domain.Candidate) {
+	t.Helper()
 	f := newITFixture(t)
 	firstSource := f.implement(t, "src/feature.txt")
 	f.reviewAndValidate(t)
@@ -29,11 +34,13 @@ func publicationFairnessFixture(t *testing.T) (*itFixture, domain.Candidate, dom
 	}
 	other := f.implementUntilHandoff(t, "src/second.txt", false)
 	second := f.candidateForTask(t, other.Task.ID)
-	if err = f.w.prepare(context.Background(), second); err != nil {
-		t.Fatal(err)
+	if prepare {
+		if err = f.w.prepare(context.Background(), second); err != nil {
+			t.Fatal(err)
+		}
+		second = f.candidateForTask(t, other.Task.ID)
 	}
-	second = f.candidateForTask(t, other.Task.ID)
-	if first.State != "ready_to_land" || second.State != "prechecking" {
+	if first.State != "ready_to_land" || prepare && second.State != "prechecking" || !prepare && second.State != "accepted" {
 		t.Fatal(first.State, second.State)
 	}
 	return f, first, second

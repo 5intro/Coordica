@@ -786,6 +786,11 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 			}
 		}
 		if !domain.GitHubPublication(project) {
+			if dependency, err := integrationDependency(tx, t); err != nil {
+				return err
+			} else if dependency != "" {
+				return &integrationStageError{stage: "pre_intent_gate", code: "publication_dependency", message: "候选的显式前置任务尚未集成或验证；不能发布。", dependencyTaskID: dependency}
+			}
 			if pending, err := migratedRemotePhasePending(tx); err != nil {
 				return err
 			} else if pending {
@@ -869,12 +874,27 @@ func (w *Integrator) land(ctx context.Context, c domain.Candidate) error {
 		var result gitops.PublishResult
 		result, e = w.Git.Publish(ctx, w.repo(), p.RepositoryURL, "refs/heads/"+p.TargetBranch, gitops.OID(in.Expected), gitops.OID(in.Desired))
 		w.mu.Unlock()
+		if ctx.Err() == nil {
+			attempts := 0
+			if result.WriteAttempted {
+				attempts = 1
+			}
+			if err := w.recordPublicationObservation(ctx, &in, func(o *domain.PublicationObservation) {
+				o.PushAttempts = &attempts
+				if result.Observed != "" {
+					now := s.Now()
+					o.ObservedCommit, o.ObservedAt = string(result.Observed), &now
+				}
+			}); err != nil {
+				return err
+			}
+		}
 		if e != nil && !result.WriteAttempted {
 			return w.directPublishNotSent(ctx, in, e, false)
 		}
-		if e != nil && result.WriteAttempted && errors.Is(e, gitops.ErrCAS) && !errors.Is(e, gitops.ErrUnknown) && !errors.Is(e, process.ErrTreeNotStopped) {
+		if e != nil && result.WriteAttempted && (errors.Is(e, gitops.ErrCAS) || errors.Is(e, gitops.ErrRemoteRejected)) && !errors.Is(e, gitops.ErrUnknown) && !errors.Is(e, process.ErrTreeNotStopped) {
 			// Publish returns typed ErrCAS after launching push only for
-			// explicit lease rejection plus a successful remote read.
+			// explicit lease/remote rejection plus a successful remote read.
 			return w.directPublishNotSent(ctx, in, e, true)
 		}
 	}
@@ -903,7 +923,22 @@ func (w *Integrator) reconcile(ctx context.Context, in domain.Intent) error {
 	if in.PublicationMode == "github" {
 		actual, e = w.Git.Query(ctx, p.RepositoryURL, "refs/heads/"+p.TargetBranch)
 	} else {
+		if err := w.recordPublicationObservation(ctx, &in, func(o *domain.PublicationObservation) {
+			now := s.Now()
+			o.LastReconcileAt = &now
+			o.ReconcileAttempts++
+		}); err != nil {
+			return err
+		}
 		actual, e = w.repositoryQuery(ctx, p, "remote_write_unknown")
+		if e == nil {
+			if err := w.recordPublicationObservation(ctx, &in, func(o *domain.PublicationObservation) {
+				now := s.Now()
+				o.ObservedCommit, o.ObservedAt = string(actual), &now
+			}); err != nil {
+				return err
+			}
+		}
 	}
 	if e != nil {
 		return e
@@ -923,6 +958,14 @@ func (w *Integrator) reconcile(ctx context.Context, in domain.Intent) error {
 			return err
 		}
 		actual = gitops.OID(latest)
+		if in.PublicationMode != "github" {
+			if err := w.recordPublicationObservation(ctx, &in, func(o *domain.PublicationObservation) {
+				now := s.Now()
+				o.ObservedCommit, o.ObservedAt = string(actual), &now
+			}); err != nil {
+				return err
+			}
+		}
 		contains, e = w.Git.IsAncestor(ctx, w.repo(), gitops.OID(in.Desired), actual)
 		if e != nil {
 			return e

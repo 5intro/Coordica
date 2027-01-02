@@ -6,12 +6,16 @@ import (
 	"time"
 
 	"coordica/internal/domain"
+	"coordica/internal/gitops"
 	"coordica/internal/store"
 )
 
 type integrationStageError struct {
+	publication          *domain.PublicationObservation
 	stage, code, message string
 	cause                error
+	blockingCandidateID  string
+	dependencyTaskID     string
 }
 
 func (e *integrationStageError) Error() string {
@@ -31,8 +35,8 @@ func exactIntegrationHold(c domain.Candidate) *domain.IntegrationHold {
 }
 
 // The existing publication mutex provides one writer. A durable unresolved
-// intent is a stronger fence than candidate-local holds: only local validation
-// may advance behind it. No new preparation or publication is started.
+// intent is a stronger fence than candidate-local holds. Independent read-only
+// preparation and local validation may advance behind it. No new publication is started.
 func (w *Integrator) tickDirect(ctx context.Context, candidates []domain.Candidate, intents []domain.Intent) error {
 	s := w.Service
 	var pending *domain.Intent
@@ -82,7 +86,7 @@ func (w *Integrator) tickDirect(ctx context.Context, candidates []domain.Candida
 			if err := w.holdUnknownIntegration(ctx, *pending, e); err != nil {
 				return err
 			}
-			firstErr = errors.New("远端写入结果尚未核对；仅处理独立本地验证")
+			firstErr = errors.New("远端写入结果尚未核对；仅处理独立准备与本地验证")
 		}
 	}
 	for _, c := range candidates {
@@ -108,24 +112,48 @@ func (w *Integrator) tickDirect(ctx context.Context, candidates []domain.Candida
 			continue
 		}
 		h := exactIntegrationHold(c)
-		if hadPending && c.State != "prechecking" && c.State != "validating" {
-			// Explain why a candidate waiting behind the global write fence
-			// cannot proceed. This is not an intent for that candidate.
-			if c.State == "ready_to_land" || c.State == "accepted" {
-				if h == nil || h.Code != "publication_barrier" {
-					stage := "pre_intent_gate"
-					if c.State == "accepted" {
-						stage = "prepare"
-					}
-					wait := &integrationStageError{stage: stage, code: "publication_barrier", message: "另一个远端写入意图结果未知；必须先核对原意图，不能发起新的写入。"}
-					if e := w.recordIntegrationHold(ctx, c, stage, wait, ""); e != nil {
-						return e
-					}
+		if hadPending && c.State == "ready_to_land" {
+			// This is a waiting candidate, not a new remote write grant.
+			if h == nil || h.Code != "publication_barrier" || h.BlockingCandidateID != pending.CandidateID {
+				wait := &integrationStageError{stage: "pre_intent_gate", code: "publication_barrier", message: "另一个远端写入意图结果未知；必须先核对原意图，不能发起新的写入。", blockingCandidateID: pending.CandidateID}
+				if e := w.recordIntegrationHold(ctx, c, "pre_intent_gate", wait, ""); e != nil {
+					return e
 				}
 			}
 			continue
 		}
-		if h != nil && h.Code != "publication_barrier" && s.Now().Before(h.RetryAt) {
+		if c.State == "accepted" || c.State == "prechecking" || c.State == "validating" || c.State == "ready_to_land" {
+			// Read the same explicit dependency facts used by task dispatch.
+			// The artifact alone cannot establish an upstream acceptance.
+			var dependency string
+			if e := s.DB.View(ctx, func(tx *store.Tx) error {
+				var task domain.Task
+				if err := tx.Get("task", c.TaskID, &task); err != nil {
+					return err
+				}
+				var err error
+				dependency, err = integrationDependency(tx, task)
+				return err
+			}); e != nil {
+				return e
+			}
+			if dependency != "" {
+				if h == nil || h.Code != "publication_dependency" || h.DependencyTaskID != dependency {
+					stage := "validate"
+					if c.State == "accepted" {
+						stage = "prepare"
+					} else if c.State == "ready_to_land" {
+						stage = "pre_intent_gate"
+					}
+					wait := &integrationStageError{stage: stage, code: "publication_dependency", message: "候选的显式前置任务尚未集成或验证；独立准备暂不可执行。", dependencyTaskID: dependency}
+					if e := w.recordIntegrationHold(ctx, c, stage, wait, ""); e != nil {
+						return e
+					}
+				}
+				continue
+			}
+		}
+		if h != nil && h.Code != "publication_barrier" && h.Code != "publication_dependency" && s.Now().Before(h.RetryAt) {
 			if !h.SharedRepository {
 				// A critical test may have been replaced by matching
 				// positive evidence without bumping the candidate version.
@@ -264,6 +292,7 @@ func (w *Integrator) recordIntegrationHold(ctx context.Context, c domain.Candida
 		if current.ID != c.ID || current.Version != c.Version || current.State != c.State || current.Commit != c.Commit {
 			return nil
 		}
+		var observation *domain.PublicationObservation
 		if intentID != "" {
 			var in domain.Intent
 			if e := tx.Get("intent", intentID, &in); e != nil {
@@ -273,6 +302,10 @@ func (w *Integrator) recordIntegrationHold(ctx context.Context, c domain.Candida
 				return nil
 			}
 			in.State = "unknown"
+			if in.Publication == nil {
+				in.Publication = &domain.PublicationObservation{ExpectedCommit: in.Expected, DesiredCommit: in.Desired}
+			}
+			observation = in.Publication
 			if current.State == "landing" {
 				current.State = "reconciling"
 				current.Version++
@@ -282,10 +315,15 @@ func (w *Integrator) recordIntegrationHold(ctx context.Context, c domain.Candida
 				return e
 			}
 		}
-		h := domain.IntegrationHold{CandidateID: c.ID, CandidateVersion: current.Version, Commit: c.Commit, Stage: stage, Code: "operational_failure", Message: "集成阶段读取或检查失败；保留固定候选，等待重新核对。", LastAttempt: s.Now(), Failures: 1, IntentID: intentID}
+		h := domain.IntegrationHold{CandidateID: c.ID, CandidateVersion: current.Version, Commit: c.Commit, Stage: stage, Code: "operational_failure", Message: "集成阶段读取或检查失败；保留固定候选，等待重新核对。", LastAttempt: s.Now(), Failures: 1, IntentID: intentID, Publication: observation}
 		var st *integrationStageError
 		if errors.As(cause, &st) {
 			h.Stage = st.stage
+			h.BlockingCandidateID = st.blockingCandidateID
+			h.DependencyTaskID = st.dependencyTaskID
+			if h.Publication == nil {
+				h.Publication = st.publication
+			}
 			if st.code != "" {
 				h.Code = st.code
 				h.Message = st.message
@@ -341,7 +379,7 @@ func (w *Integrator) recordIntegrationHold(ctx context.Context, c domain.Candida
 }
 
 // Publish returned positive proof that it never launched git push, or that a
-// launched push was explicitly rejected by the expected-OID lease. Resolve
+// launched push received explicit rejection for the exact ref. Resolve
 // only this exact durable intent. All ambiguous responses remain fenced.
 func (w *Integrator) directPublishNotSent(ctx context.Context, in domain.Intent, cause error, rejected bool) error {
 	s := w.Service
@@ -366,7 +404,7 @@ func (w *Integrator) directPublishNotSent(ctx context.Context, in domain.Intent,
 		current.State = "not_applied"
 		current.Detail = "Git 推送尚未启动；保留原候选重新核对。"
 		if rejected {
-			current.Detail = "Git 远端已明确拒绝当前租约；保留原候选重新核对。"
+			current.Detail = "Git 已明确拒绝当前目标引用的推送；保留原候选重新核对。"
 		}
 		next.State = "ready_to_land"
 		next.Detail = current.Detail
@@ -385,7 +423,13 @@ func (w *Integrator) directPublishNotSent(ctx context.Context, in domain.Intent,
 	stage := "pre_intent_gate"
 	if rejected {
 		stage = "remote_write_rejected"
-		cause = &integrationStageError{stage: stage, code: "lease_rejected", message: "Git 远端明确拒绝当前租约；原写入未应用。重新读取主线与候选门禁后才允许继续。"}
+		code := "lease_rejected"
+		message := "Git 明确拒绝当前租约；本次写入未应用。重新读取主线与候选门禁后才允许继续。"
+		if errors.Is(cause, gitops.ErrRemoteRejected) {
+			code = "remote_rejected"
+			message = "Git 远端明确拒绝目标引用；本次写入未应用。核对最新主线、仓库规则与候选门禁后才允许继续。"
+		}
+		cause = &integrationStageError{stage: stage, code: code, message: message, publication: in.Publication}
 	} else if _, _, ok := safeRepositoryFailure(cause); ok {
 		stage = "pre_intent_query"
 		w.mu.Lock()
@@ -398,5 +442,41 @@ func (w *Integrator) directPublishNotSent(ctx context.Context, in domain.Intent,
 		}
 		w.mu.Unlock()
 	}
+	if !rejected {
+		cause = &integrationStageError{stage: stage, code: "push_not_launched", message: "本次 Git 推送尚未启动；重新核对最新主线和门禁。", cause: cause, publication: in.Publication}
+	}
 	return w.recordIntegrationHold(ctx, next, stage, cause, "")
+}
+
+// Persist direct publication facts independently of candidate phase. A crash
+// before recording the push result leaves PushAttempts nil, never zero.
+func (w *Integrator) recordPublicationObservation(ctx context.Context, in *domain.Intent, update func(*domain.PublicationObservation)) error {
+	return w.Service.DB.Update(ctx, func(tx *store.Tx) error {
+		var current domain.Intent
+		if err := tx.Get("intent", in.ID, &current); err != nil {
+			return err
+		}
+		if current.CandidateID != in.CandidateID || current.Expected != in.Expected || current.Desired != in.Desired || (current.State != "dispatching" && current.State != "unknown") {
+			return domain.Fail("conflict", "发布意图已变化")
+		}
+		if current.Publication == nil {
+			current.Publication = &domain.PublicationObservation{ExpectedCommit: current.Expected, DesiredCommit: current.Desired}
+		}
+		update(current.Publication)
+		*in = current
+		return tx.Put("intent", current.ID, current)
+	})
+}
+
+func integrationDependency(tx *store.Tx, task domain.Task) (string, error) {
+	for _, id := range task.Dependencies {
+		var dep domain.Task
+		if err := tx.Get("task", id, &dep); err != nil {
+			return "", err
+		}
+		if dep.State != "integrated" && dep.State != "verified" {
+			return id, nil
+		}
+	}
+	return "", nil
 }

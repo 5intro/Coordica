@@ -5863,6 +5863,9 @@
     "IntegrationHold": {
       "additionalProperties": false,
       "properties": {
+        "blocking_candidate_id": {
+          "type": "string"
+        },
         "candidate_id": {
           "type": "string"
         },
@@ -5873,6 +5876,9 @@
           "type": "string"
         },
         "commit": {
+          "type": "string"
+        },
+        "dependency_task_id": {
           "type": "string"
         },
         "failures": {
@@ -5887,6 +5893,16 @@
         },
         "message": {
           "type": "string"
+        },
+        "publication": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PublicationObservation"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "retry_at": {
           "format": "date-time",
@@ -8046,6 +8062,61 @@
         "currently_eligible",
         "requested_eligible",
         "issues"
+      ],
+      "type": "object"
+    },
+    "PublicationObservation": {
+      "additionalProperties": false,
+      "properties": {
+        "desired_commit": {
+          "type": "string"
+        },
+        "expected_commit": {
+          "type": "string"
+        },
+        "last_reconcile_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_commit": {
+          "type": "string"
+        },
+        "push_attempts": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reconcile_attempts": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_commit",
+        "desired_commit",
+        "reconcile_attempts"
       ],
       "type": "object"
     },

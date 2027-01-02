@@ -2130,6 +2130,18 @@ export interface IntegrationHold {
   failures: number;
   shared_repository?: boolean;
   intent_id?: string;
+  blocking_candidate_id?: string;
+  dependency_task_id?: string;
+  publication?: PublicationObservation | null;
+}
+export interface PublicationObservation {
+  expected_commit: string;
+  desired_commit: string;
+  observed_commit?: string;
+  observed_at?: string | null;
+  last_reconcile_at?: string | null;
+  reconcile_attempts: number;
+  push_attempts?: number | null;
 }
 export interface PublicationTransitionRequest {
   expected_version: number;
