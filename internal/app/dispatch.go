@@ -25,6 +25,7 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 		return nil, err
 	}
 	var readyTask *domain.Task
+	var reviewWaiting bool
 	e := w.Service.DB.View(ctx, func(tx *store.Tx) error {
 		p, e := getProject(tx)
 		if e != nil {
@@ -77,6 +78,9 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 			return e
 		}
 		for _, t := range tasks {
+			if readyTask != nil && t.State != "awaiting_integration" {
+				continue
+			}
 			shareOK, shareErr := shareClaimEligible(tx, t, n)
 			if shareErr != nil {
 				return shareErr
@@ -86,6 +90,20 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 			}
 
 			if !assignmentContextCompatible(req, t) || !codexPilotClaimEligible(w.Service.CodexPilotRouting, t, n.ID) {
+				continue
+			}
+			// A fixed review uses a locally prepared immutable commit and must
+			// not wait for a different implementation's remote baseline.
+			if t.State == "awaiting_integration" && t.ApprovedVersion > 0 && t.HoldReason == "" && t.CurrentRunID == "" && t.CurrentCandidateID != "" {
+				var c domain.Candidate
+				if e = tx.Get("candidate", t.CurrentCandidateID, &c); e != nil {
+					return e
+				}
+				if c.State == "reviewing" && c.Review == nil {
+					reviewWaiting = true
+				}
+			}
+			if readyTask != nil {
 				continue
 			}
 			_, _, optionsValid := taskExecution(n, t.Tool, settings)
@@ -108,13 +126,20 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 					continue
 				}
 				readyTask = &t
-				break
 			}
 		}
 		return nil
 	})
 	if e != nil {
 		return nil, e
+	}
+	if reviewWaiting {
+		// Reuse the full transactional claim gates. A failed speculative
+		// review leaves the request key free for the ordinary claim below.
+		raw, err := w.Service.claim(ctx, a, key, req, "", true)
+		if !errors.Is(err, errNoFixedReview) {
+			return raw, err
+		}
 	}
 	var base string
 	if readyTask != nil {

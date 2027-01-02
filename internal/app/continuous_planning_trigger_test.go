@@ -84,6 +84,7 @@ func TestContinuousPlanningDurableOnceAndDraftOnly(t *testing.T) {
 		t.Run(string(rune('0'+hosts)), func(t *testing.T) {
 			ctx := context.Background()
 			f, g := continuousFixture(t)
+			setLeaderTaskApproval(t, f, "manual-continuous", false)
 			var others []Actor
 			for i := 1; i < hosts; i++ {
 				others = append(others, f.recoveryNode(t, "extra-host-"+string(rune('0'+i)), 1))
@@ -358,7 +359,7 @@ func TestContinuousPlanningPredecessorCompletionRetainsEdge(t *testing.T) {
 	if err = f.s.DB.View(ctx, func(tx *store.Tx) error { return tx.Get("task", runs[0].TaskIDs[0], &task) }); err != nil {
 		t.Fatal(err)
 	}
-	if len(task.Dependencies) != 1 || task.Dependencies[0] != predecessor.ID || task.ApprovedVersion != 0 || task.DevelopmentNodeID != g.NodeID {
+	if len(task.Dependencies) != 1 || task.Dependencies[0] != predecessor.ID || task.State != "ready" || task.ApprovedVersion != task.Version || task.LeaderApproval == nil || task.DevelopmentNodeID != g.NodeID {
 		t.Fatal(task)
 	}
 }
@@ -438,6 +439,7 @@ func TestContinuousPlanningFormalAcceptanceIsNotMergeSuccess(t *testing.T) {
 
 func TestContinuousPlanningMultipleStagesRecordPreviousTaskDependency(t *testing.T) {
 	f, g := continuousFixtureRequirements(t, 2)
+	setLeaderTaskApproval(t, f, "manual-continuous", false)
 	ctx := context.Background()
 	next := fixtureContinuousStatus(t, f, g)
 	if next.Status != "ready" || len(next.RemainingRequirementIDs) != 2 {

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"coordica/internal/domain"
+	"coordica/internal/gitops"
 	"coordica/internal/store"
 )
 
@@ -82,10 +83,51 @@ func applyCandidateReview(tx *store.Tx, s *Service, t *domain.Task, r domain.Run
 		queueRepair(t, c, true)
 		return nil
 	}
+	// A concrete, structured product defect wholly inside the existing
+	// approved write scope does not need another Leader consultation.
+	// Queue the original fixed candidate, never a broader follow-up task.
+	if settings.Enabled {
+		scoped, err := scopedProductDefect(tx, *t, review)
+		if err != nil {
+			return err
+		}
+		if scoped && t.Repairs < t.MaxRepairs && !taskTimeExhausted(tx, *t) {
+			queueRepair(t, c, true)
+			return nil
+		}
+	}
 	if review.Recovery != nil && t.GoalVersion != 0 && settings.Enabled {
 		t.HoldReason, t.CurrentRunID = "failure_assessment", ""
 	} else {
 		queueRepair(t, c, review.Verdict == "changes_requested")
 	}
 	return nil
+}
+
+// A hint by itself is not a repair diagnosis. Every structured finding must
+// identify a concrete, currently authorized, unprotected repository path.
+// Missing evidence, test/contract errors and uncertain locations retain the
+// existing Leader assessment path.
+func scopedProductDefect(tx *store.Tx, t domain.Task, v domain.Review) (bool, error) {
+	if v.Verdict != "changes_requested" || v.Recovery == nil || v.Recovery.Category != "product_defect" || v.RulesDigest == "" || len(v.Issues) == 0 {
+		return false, nil
+	}
+	scope, err := gitops.NewScope(t.AllowedPaths, nil)
+	if err != nil {
+		return false, nil
+	}
+	for _, finding := range v.Issues {
+		path := finding.Path
+		if gitops.ValidatePath(path) != nil || strings.ContainsAny(path, "*?[") || !scope.Check([]string{path}).Allowed {
+			return false, nil
+		}
+		if err := validateTaskScope(tx, []string{path}); err != nil {
+			var problem *domain.Error
+			if errors.As(err, &problem) {
+				return false, nil
+			}
+			return false, err
+		}
+	}
+	return true, nil
 }
