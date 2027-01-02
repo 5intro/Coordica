@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"testing"
 
 	"coordica/internal/domain"
@@ -53,5 +54,33 @@ func TestTaskProposalNativeLimitsMatchAdmission(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestStoredTaskAndOwnerBudgetSchemaAllowAuditedExtensions(t *testing.T) {
+	raw, err := os.ReadFile("../../api/v1.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Defs map[string]struct {
+			Properties map[string]struct {
+				Minimum     int    `json:"minimum"`
+				Maximum     int    `json:"maximum"`
+				Description string `json:"description"`
+			} `json:"properties"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Task", "BudgetRequest"} {
+		p := schema.Defs[name].Properties
+		if p["max_repairs"].Minimum != 0 || p["max_repairs"].Maximum != domain.MaxOwnerTaskRepairs || p["max_retries"].Maximum != domain.MaxOwnerTaskRetries || p["max_repairs"].Description == "" {
+			t.Fatalf("%s has inconsistent Owner amendment range: %+v", name, p["max_repairs"])
+		}
+	}
+	if p := schema.Defs["TaskProposal"].Properties; p["max_repairs"].Maximum != domain.MaxTaskRepairs || p["max_retries"].Maximum != domain.MaxTaskRetries {
+		t.Fatal("native proposal admission cap drift")
 	}
 }

@@ -18,8 +18,12 @@ const SourceVersion = "0.2.5-dev"
 // Optional explicit time limits; cumulative spending is telemetry by default.
 const MaxTaskBudgetSeconds int64 = 31536000 // 365 days, including manual extensions
 const MaxRunDurationSeconds int64 = 604800  // 7 days; leases renew independently
+// Initial task/Leader proposal limits are intentionally distinct from a
+// versioned Owner budget amendment after quiescence and settlement.
 const MaxTaskRepairs = 2
 const MaxTaskRetries = 2
+const MaxOwnerTaskRepairs = 100
+const MaxOwnerTaskRetries = 100
 
 type Check struct {
 	Runtime        string   `json:"runtime,omitempty"`
@@ -564,7 +568,19 @@ func ValidateProject(p Project) error {
 	}
 	return nil
 }
+
+// ValidateTask applies the initial draft/Leader proposal admission envelope.
 func ValidateTask(t Task) error {
+	return validateTask(t, false)
+}
+
+// ValidateStoredTaskBudget preserves an existing task's Owner-approved limits
+// when a separate, versioned operation changes its scope but not its budget.
+func ValidateStoredTaskBudget(t Task) error {
+	return validateTask(t, true)
+}
+
+func validateTask(t Task, preserveBudget bool) error {
 	if !ValidDeliveryArtifactType(t.ArtifactType) {
 		return Fail("invalid_input", "任务成果类型无效")
 	}
@@ -581,15 +597,45 @@ func ValidateTask(t Task) error {
 		}
 		seenRequirements[id] = true
 	}
-	if t.BudgetSeconds < 0 || t.BudgetSeconds > MaxTaskBudgetSeconds || t.MaxRunSeconds < 0 ||
-		t.MaxRunSeconds > MaxRunDurationSeconds || t.BudgetSeconds > 0 && t.MaxRunSeconds > t.BudgetSeconds ||
-		t.MaxRepairs < 0 || t.MaxRepairs > MaxTaskRepairs || t.MaxRetries < 0 || t.MaxRetries > MaxTaskRetries {
-		return Fail("invalid_input", "无效的任务预算或次数限制")
+	if t.BudgetSeconds < 0 || t.BudgetSeconds > MaxTaskBudgetSeconds {
+		return Fail("invalid_input", fmt.Sprintf("budget_seconds（累计时限）须为 0 至 %d 秒；0 表示未设累计时限", MaxTaskBudgetSeconds))
+	}
+	if t.MaxRunSeconds < 0 || t.MaxRunSeconds > MaxRunDurationSeconds {
+		return Fail("invalid_input", fmt.Sprintf("max_run_seconds（单 Run 限时）须为 0 至 %d 秒；0 使用默认值", MaxRunDurationSeconds))
+	}
+	if t.BudgetSeconds > 0 && t.MaxRunSeconds > t.BudgetSeconds {
+		return Fail("invalid_input", "max_run_seconds（单 Run 限时）不得超过正数 budget_seconds（累计时限）")
+	}
+	initialRepairs, initialRetries := MaxTaskRepairs, MaxTaskRetries
+	if preserveBudget {
+		initialRepairs, initialRetries = MaxOwnerTaskRepairs, MaxOwnerTaskRetries
+	}
+	if t.MaxRepairs < 0 || t.MaxRepairs > initialRepairs {
+		return taskInitialCountError("max_repairs", "自动修复轮数", initialRepairs, MaxOwnerTaskRepairs, preserveBudget)
+	}
+	if t.MaxRetries < 0 || t.MaxRetries > initialRetries {
+		return taskInitialCountError("max_retries", "瞬态重试次数", initialRetries, MaxOwnerTaskRetries, preserveBudget)
 	}
 	for _, p := range t.AllowedPaths {
 		if p == "" || strings.HasPrefix(p, "/") || strings.Contains(p, "\\") || strings.Contains(p, "..") {
 			return Fail("invalid_input", fmt.Sprintf("无效路径模式: %s", p))
 		}
+	}
+	return nil
+}
+
+func taskInitialCountError(field, label string, maximum, ownerMaximum int, preserveBudget bool) error {
+	if preserveBudget {
+		return Fail("invalid_input", fmt.Sprintf("%s（%s）已保存上限须为 0 至 %d", field, label, maximum))
+	}
+	return Fail("invalid_input", fmt.Sprintf("%s（%s）新建上限须为 0 至 %d；初始有限额度适用于新建任务和 Leader 提案。保存草稿后，Owner 可在任务详情「调整预算」单独批准最多 %d 次，且须核对当前版本及执行停止结算", field, label, maximum, ownerMaximum))
+}
+
+// ValidateOwnerTaskCount applies a single explicitly supplied budget field.
+// Missing fields are never revalidated or changed by a partial amendment.
+func ValidateOwnerTaskCount(field, label string, limit, used, maximum int) error {
+	if limit < 0 || limit < used || limit > maximum {
+		return Fail("invalid_input", fmt.Sprintf("%s（%s）须为 %d 至 %d 的整数，且不得低于已使用次数 %d", field, label, max(0, used), maximum, used))
 	}
 	return nil
 }

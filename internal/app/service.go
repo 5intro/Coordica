@@ -760,7 +760,7 @@ func (s *Service) Scope(ctx context.Context, a Actor, key, id string, req domain
 		if _, e := gitops.NewScope(t.AllowedPaths, nil); e != nil {
 			return nil, domain.Fail("invalid_input", e.Error())
 		}
-		if e := domain.ValidateTask(t); e != nil {
+		if e := domain.ValidateStoredTaskBudget(t); e != nil {
 			return nil, e
 		}
 		if req.Reason == "" {

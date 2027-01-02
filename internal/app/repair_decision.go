@@ -226,7 +226,7 @@ func repairDecision(tx *store.Tx, t domain.Task, p domain.Project, now time.Time
 		return finish("repair_limit_zero", "原任务的自动修复上限为零，现有批准没有返修额度。审查 Run 成功仅表示提交了回执。", budget)
 	}
 	if d.RemainingRepairs == 0 {
-		if d.MaxRepairs >= 100 {
+		if d.MaxRepairs >= domain.MaxOwnerTaskRepairs {
 			return finish("repair_budget_exhausted", "已达到允许的修复轮数上限，不能继续加额。", inspectTask)
 		}
 		return finish("repair_budget_exhausted", "原候选需要实际代码修改，但现有有限修复次数已用尽。", budget)

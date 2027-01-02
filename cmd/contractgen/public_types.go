@@ -101,6 +101,7 @@ func publicPreparationTypes() []any {
 		domain.ChatAgentCapability{},
 		domain.ChatRun{},
 		domain.ChatItem{},
+		domain.ChatTaskBudget{},
 		domain.ChatPage{},
 		domain.ChatDetail{},
 	}

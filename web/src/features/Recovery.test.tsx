@@ -159,3 +159,29 @@ describe('explicit recovery actions', () => {
     expect(view.container.querySelector('tr[aria-current=true]')?.textContent).toContain(run.id);
   });
 });
+
+describe('explicit Owner task budget limits', () => {
+  it('allows a finite six-repair amendment, reports used and remaining; rejects the upper bound overflow', async () => {
+    const client = new ApiClient('fixture');
+    const write = vi.spyOn(client, 'write').mockResolvedValue(task);
+    render(<BudgetEditor task={task} client={client} refresh={() => undefined} onClose={() => undefined} />);
+    const input = screen.getByLabelText('修复轮数上限') as HTMLInputElement;
+    const button = screen.getByRole('button', {name:'批准预算调整'}) as HTMLButtonElement;
+    fireEvent.change(screen.getByLabelText('预算调整理由'), {target:{value:'Owner 单独批准'}});
+    fireEvent.change(input, {target:{value:'101'}});
+    expect(button.disabled).toBe(true);
+    fireEvent.change(input, {target:{value:'6'}});
+    expect(button.disabled).toBe(false);
+    expect(screen.getByLabelText('预算变更对比').textContent).toContain('已用 1 / 剩余 5');
+    fireEvent.click(button);
+    await waitFor(() => expect(write).toHaveBeenCalledWith('/tasks/task-1/budget', {expected_version:7,max_repairs:6,reason:'Owner 单独批准'}));
+  });
+
+  it('keeps trial single-run repair and retry at zero', () => {
+    const pilot = {...task, codex_pilot_node_id:'fixture', max_repairs:0, repairs:0, max_retries:0, retries:0};
+    render(<BudgetEditor task={pilot} client={new ApiClient('fixture')} refresh={() => undefined} onClose={() => undefined} />);
+    expect((screen.getByLabelText('修复轮数上限') as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByLabelText('瞬态重试次数上限') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.getByText(/无扩额权限/)).toBeTruthy();
+  });
+});
