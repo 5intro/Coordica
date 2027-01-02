@@ -830,3 +830,43 @@ func TestExplicitLeaseRejectionRequiresExactStructuredStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestPublishExplicitRemoteRejectionIsNotUnknown(t *testing.T) {
+	ctx := context.Background()
+	g := gitClient(t)
+	repo, base := newRepo(t, g)
+	writeFile(t, repo, "src/new.txt", "change\n")
+	head := commit(t, g, repo, "change")
+	remote := filepath.Join(t.TempDir(), "remote.git")
+	if e := g.Init(ctx, remote, true); e != nil {
+		t.Fatal(e)
+	}
+	mustRun(t, g, repo, "push", "--", remote, string(base)+":refs/heads/main")
+	if e := os.MkdirAll(filepath.Join(remote, "hooks"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.WriteFile(filepath.Join(remote, "hooks", "pre-receive"), []byte("#!/bin/sh\nexit 1\n"), 0700); e != nil {
+		t.Fatal(e)
+	}
+	result, e := g.Publish(ctx, repo, remote, "refs/heads/main", base, head)
+	if !errors.Is(e, ErrRemoteRejected) || errors.Is(e, ErrUnknown) || !result.WriteAttempted || result.Observed != base {
+		t.Fatalf("incorrect remote rejection classification %+v / %v", result, e)
+	}
+}
+
+func TestExplicitRemoteRejectionRequiresExactStructuredStatus(t *testing.T) {
+	ref := "refs/heads/main"
+	for _, tc := range []struct {
+		out  string
+		want bool
+	}{
+		{"!\tHEAD:refs/heads/main\t[remote rejected] (pre-receive hook declined)\n", true},
+		{"!\tHEAD:refs/heads/other\t[remote rejected] (pre-receive hook declined)\n", false},
+		{"remote: [remote rejected] (pre-receive hook declined)", false},
+		{"!\tHEAD:refs/heads/main\t[remote failure] (device failure)", false},
+	} {
+		if got := explicitRemoteRejection([]byte(tc.out), ref); got != tc.want {
+			t.Fatalf("incorrect evidence %q: %v", tc.out, got)
+		}
+	}
+}

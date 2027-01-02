@@ -15,6 +15,17 @@ export interface IntegrationHoldProjection {
   failures: number;
   shared_repository?: boolean;
   intent_id?: string;
+  blocking_candidate_id?: string;
+  dependency_task_id?: string;
+  publication?: {
+    expected_commit: string;
+    desired_commit: string;
+    observed_commit?: string;
+    observed_at?: string;
+    last_reconcile_at?: string;
+    reconcile_attempts: number;
+    push_attempts?: number;
+  };
 }
 type HeldCandidate = Candidate & { integration_hold?: IntegrationHoldProjection | null };
 
@@ -39,6 +50,7 @@ export function integrationStageLabel(stage: string) {
     case 'pre_intent_query': return '落地主线读取失败';
     case 'pre_intent_gate': return '落地前置门禁等待';
     case 'remote_write_unknown': return '远端写入结果未知';
+    case 'remote_write_rejected': return '远端明确拒绝发布';
     default: return '集成阶段待核对';
   }
 }
@@ -54,6 +66,10 @@ export function integrationReasonLabel(code: string): string {
     case 'network_timeout': return 'Git 仓库访问超时；核对专用代理和仓库连接。';
     case 'git_repository': return 'Git 仓库访问失败；核对仓库地址、目标分支和非交互授权。';
     case 'publication_barrier': return '另一发布意图的远端结果尚未核对；当前候选未发起新写入，保持单一落地执行者。';
+    case 'publication_dependency': return '显式前置任务尚未集成或验证；不能将待发布代码当作已集成依赖。';
+    case 'push_not_launched': return 'Git 本次推送尚未启动；重新核对主线和门禁后才能发布。';
+    case 'lease_rejected': return 'Git 明确拒绝当前租约，未应用本次写入；先核对最新主线和门禁。';
+    case 'remote_rejected': return 'Git 远端明确拒绝确切目标引用，未应用本次写入；先核对仓库规则和门禁。';
     case 'unconfirmed_remote': return '既有远端写入尚无确切结果；按原发布意图核对实际版本，不直接重发。';
     case 'operational_failure': return '集成操作未完成；中心将核对已有记录和原候选后再继续。';
     case 'waiting_gate': return '当前前置条件尚未满足，等待中心按原授权核对。';

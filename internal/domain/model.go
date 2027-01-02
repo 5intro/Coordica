@@ -379,15 +379,16 @@ type Resource struct {
 	TaskID string `json:"task_id"`
 }
 type Intent struct {
-	PublicationMode   string    `json:"publication_mode,omitempty"`
-	PullRequestNumber int       `json:"pull_request_number,omitempty"`
-	ID                string    `json:"id"`
-	CandidateID       string    `json:"candidate_id"`
-	Expected          string    `json:"expected"`
-	Desired           string    `json:"desired"`
-	State             string    `json:"state"`
-	Detail            string    `json:"detail"`
-	CreatedAt         time.Time `json:"created_at"`
+	Publication       *PublicationObservation `json:"publication,omitempty"`
+	PublicationMode   string                  `json:"publication_mode,omitempty"`
+	PullRequestNumber int                     `json:"pull_request_number,omitempty"`
+	ID                string                  `json:"id"`
+	CandidateID       string                  `json:"candidate_id"`
+	Expected          string                  `json:"expected"`
+	Desired           string                  `json:"desired"`
+	State             string                  `json:"state"`
+	Detail            string                  `json:"detail"`
+	CreatedAt         time.Time               `json:"created_at"`
 }
 type Artifact struct {
 	ID        string    `json:"id"`
