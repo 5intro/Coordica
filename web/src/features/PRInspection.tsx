@@ -1,3 +1,4 @@
+import { PRFixedCandidateLink } from './PRFixedCandidateLink';
 import { useEffect, useState } from 'react';
 import type { Snapshot } from '../api.generated';
 import type { ApiClient } from '../api/client';
@@ -122,6 +123,7 @@ export function PRInspectionPane({client,snapshot}:{client:ApiClient;snapshot:Sn
         <label>确认原因 <input maxLength={1000} value={reason} onChange={e=>setReason(e.target.value)}/></label>
         <button disabled={!node||!reason.trim()||busy} onClick={()=>void mutate('/pr-inspection/'+encodeURIComponent(current.id)+'/bind',{expected_version:current.version,node_id:node,task_id:task,reason})}>确认归属（不改变任务授权）</button>
         <PRReviewAuditPane client={client} cardID={current.id} version={current.version} observedAt={evidenceChanged}/>
+        <PRFixedCandidateLink client={client} cardID={current.id} cardVersion={current.version}/>
         {history.card.latest_round&&<RoundView round={history.card.latest_round}/>}
         {history.card.latest_round&&<PRFilePreview key={current.id} client={client} cardID={current.id} version={current.version} head={current.summary.head} base={current.summary.base} files={history.card.latest_round.changed_files??[]} enabled={!!cfg?.enabled&&!status?.project_paused&&!current.evidence_failure&&history.card.latest_round.head===current.summary.head&&history.card.latest_round.base===current.summary.base}/>}
         <details><summary>各轮历史（含提交变化与证据变化）</summary>{history.rounds.map((round,index)=><details key={index}><summary>{oid(round.head)} / {oid(round.base)} · {time(round.observed_at)}</summary><RoundView round={round}/></details>)}

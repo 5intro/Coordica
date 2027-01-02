@@ -83,4 +83,5 @@ func registerPRInspection(mux *http.ServeMux, s *Server) {
 		out, e := work.Bind(r.Context(), r.Context().Value(actorKey{}).(app.Actor), r.Header.Get("Idempotency-Key"), r.PathValue("id"), in)
 		respond(w, out, e)
 	}))
+	registerPRFixedLink(mux, s)
 }
