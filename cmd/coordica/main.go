@@ -278,13 +278,15 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 		return e
 	}
 	integration := &app.Integrator{Service: s, Git: g}
+	prInspection := &app.PRInspection{Service: s}
 	if githubAdapter != nil {
 		integration.PullRequests = githubAdapter
+		prInspection.Host = githubAdapter
 	}
 	network.SandboxProbe = func(ctx context.Context) networkconfig.ProbeResult {
 		return agent.ProbeNativeSandboxTransport(ctx, strings.TrimSpace(*leaderExecutable), absolute)
 	}
-	api := &httpapi.Server{Network: network, Service: s, Integration: integration, UI: web.FS(), Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(absolute, "updates"))}
+	api := &httpapi.Server{PRInspection: prInspection, Network: network, Service: s, Integration: integration, UI: web.FS(), Updates: selfupdate.NewManager(ctx, domain.APIVersion, filepath.Join(absolute, "updates"))}
 	var embedded *embeddedCenterRunner
 	var embeddedInitUncertain bool
 	if child != nil {
@@ -507,6 +509,7 @@ func serveFixed(ctx context.Context, args []string, host *centerhost.Config, hos
 	start(time.Second, s.Expire)
 	start(time.Second, s.ExpireDSHResourceHolds)
 	start(time.Second, integration.Tick)
+	start(time.Second, prInspection.Tick)
 	verification := &app.VerificationWorker{Integration: integration}
 	start(time.Second, verification.Tick)
 	start(time.Second, func(ctx context.Context) error {
