@@ -45,14 +45,16 @@ type Config struct {
 	PollInterval           time.Duration      `json:"poll_interval,omitempty"`
 }
 type Runner struct {
-	reprobeAfterFailure      atomic.Bool
-	formalHoldWriteFailed    atomic.Bool
-	formalRunning            atomic.Bool
-	formalRuntimeDirty       atomic.Bool
-	runtimeIdentitySupported atomic.Bool
-	formalState              formalDiagnosticState
-	deliveryOutcomeSupported atomic.Bool
-	dshCLI                   dshCLIState
+	reprobeAfterFailure       atomic.Bool
+	formalHoldWriteFailed     atomic.Bool
+	formalRunning             atomic.Bool
+	formalRuntimeDirty        atomic.Bool
+	runtimeIdentitySupported  atomic.Bool
+	codexDiagnosticsSupported atomic.Bool
+	codexDiagnosticMu         sync.Mutex
+	formalState               formalDiagnosticState
+	deliveryOutcomeSupported  atomic.Bool
+	dshCLI                    dshCLIState
 
 	preflightUnknown  bool
 	preflightRunning  bool
@@ -195,6 +197,9 @@ func (r *Runner) domainCapabilities(all []agent.Capability) []domain.Capability 
 	var result []domain.Capability
 	for _, cap := range all {
 		tool := cap.Tool
+		if tool == "codex" && r.windowsPreflight {
+			r.recordCodexDiscovery(cap)
+		}
 		if tool == "dsh" {
 			cap.Version = safeDSHVersion(cap.Version)
 			cap.Detail = cap.DiscoveryCode
@@ -366,6 +371,9 @@ func (r *Runner) Run(ctx context.Context) error {
 				defer cancel()
 				report := selfupdate.RuntimeReport(reportCtx)
 				report.Formal = r.formalEvidence()
+				if r.codexDiagnosticsSupported.Load() {
+					report.CodexDiagnostics = r.codexDiagnostics()
+				}
 				sendCtx, stop := context.WithTimeout(ctx, 5*time.Second)
 				defer stop()
 				_, _ = r.json(sendCtx, "POST", "/api/v1/runner/runtime-identity", "", report, nil)
@@ -507,6 +515,7 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 		var reply deliveryPresenceReply
 		clock, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, &reply)
 		r.runtimeIdentitySupported.Store(err == nil && clock.RuntimeIdentitySupported)
+		r.codexDiagnosticsSupported.Store(err == nil && clock.CodexDiagnosticsSupported)
 		return err == nil && reply.supported(), err
 	}
 	supported, err := send()

@@ -437,6 +437,9 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 	if ctx.Err() != nil && completion.Quiescent {
 		completion.Status = "stopped"
 	}
+	if err == nil && ctx.Err() == nil && result.CommandSucceeded && result.TreeStopped && result.ExitCode == 0 && assignment.Run.Tool == "codex" && r.windowsPreflight {
+		r.recordCodexRoleSuccess(assignment.Run.Kind, false)
+	}
 	if err != nil {
 		if persist := r.rememberFormalFailure(assignment.Run, err); persist != nil {
 			err = errors.Join(err, persist)

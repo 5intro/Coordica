@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"regexp"
+	"time"
 
 	"coordica/internal/domain"
 	"coordica/internal/selfupdate"
@@ -43,6 +45,9 @@ func (s *Service) ReportNodePresence(ctx context.Context, a Actor, in domain.Cla
 
 func (s *Service) ReportNodeRuntime(ctx context.Context, a Actor, in domain.NodeRuntimeReport) error {
 	identity, ok := selfupdate.ValidateRuntimeReport(in, s.Now())
+	if !validCodexDiagnostics(in.CodexDiagnostics, s.Now()) {
+		return domain.Fail("invalid_input", "Codex 诊断历史报告非法")
+	}
 	seen := map[string]bool{}
 	if len(in.Formal) > 2 {
 		return domain.Fail("invalid_input", "正式执行诊断报告非法")
@@ -84,7 +89,37 @@ func (s *Service) ReportNodeRuntime(ctx context.Context, a Actor, in domain.Node
 			return err
 		}
 		n.RuntimeIdentity = &identity
+		if in.CodexDiagnostics != nil {
+			n.CodexDiagnostics = in.CodexDiagnostics
+		}
 		n.FormalExecution = append([]domain.NodeFormalEvidence(nil), in.Formal...)
 		return tx.Put("node", n.ID, n)
 	})
+}
+
+var diagnosticCLIVersion = regexp.MustCompile(`^[vV]?[0-9]{1,8}\.[0-9]{1,8}(\.[0-9]{1,8})?([-+][a-zA-Z0-9.-]{1,40})?$`)
+var diagnosticDesktopVersion = regexp.MustCompile(`^[0-9]{1,5}(\.[0-9]{1,5}){3}$`)
+
+func validCodexDiagnostics(d *domain.NodeCodexDiagnostics, now time.Time) bool {
+	if d == nil {
+		return true
+	}
+	if domain.SafeCodexSource(d.Source) != d.Source || domain.SafeCodexDiscoveryCode(d.DiscoveryCode) != d.DiscoveryCode ||
+		d.CLI != "" && !diagnosticCLIVersion.MatchString(d.CLI) || d.DesktopVersion != "" && !diagnosticDesktopVersion.MatchString(d.DesktopVersion) || len(d.Roles) > 2 {
+		return false
+	}
+	validTime := func(t *time.Time) bool {
+		return t == nil || !t.IsZero() && t.Year() >= 2000 && !t.After(now.Add(time.Hour))
+	}
+	if !validTime(d.LastDiscoveryAt) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, r := range d.Roles {
+		if (r.Role != "implement" && r.Role != "review") || seen[r.Role] || !validTime(r.LastCommandSuccessAt) || !validTime(r.LastDiagnosticSuccessAt) {
+			return false
+		}
+		seen[r.Role] = true
+	}
+	return true
 }

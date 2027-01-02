@@ -213,6 +213,7 @@ func (r *Runner) runFormalDiagnostic(req formalDiagnosticRequest, respond func(a
 			// Publish pending to retire any old positive or negative cached
 			// sample, then run normal independent role preflight again.
 			r.reprobeAfterFailure.Store(true)
+			r.recordCodexRoleSuccess(req.role, true)
 		} else {
 			code := report.Code
 			if code == "formal_approval_unverified" && priorHeld && prior.Code == "windows_approval_policy_mismatch" {

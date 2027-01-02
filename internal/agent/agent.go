@@ -33,6 +33,7 @@ type Event struct {
 	Data json.RawMessage `json:"data"`
 }
 type Result struct {
+	CommandSucceeded    bool   `json:"-"`
 	SessionID           string `json:"session_id"`
 	OutputText          string `json:"output_text"`
 	ExitCode            int    `json:"exit_code"`
