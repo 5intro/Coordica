@@ -151,3 +151,30 @@ func TestCodexPackageSelectionAndExplicitScriptDoNotBypassTrust(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestCodexOrphanedStoreVersionNeverBecomesStandalonePATH(t *testing.T) {
+	root := t.TempDir()
+	pkg := fixtureCodexAppx(t, root, "2.0.0.0", true)
+	old := filepath.Join(pkg.InstallLocation, codexPackageCLI)
+	if standaloneCodexPath(old) {
+		t.Fatal("orphaned Store binary considered standalone")
+	}
+	t.Setenv("PATH", filepath.Dir(old))
+	t.Setenv("PATHEXT", ".EXE;.CMD")
+	r := DefaultRegistry()
+	r.codexAppxQuery = func(context.Context) codexPackageObservation { return codexPackageObservation{} }
+	got := r.ResolveLocalExecutableContext(t.Context(), "codex", "", true)
+	if got.Path != "" || got.Code != "codex_source_unverified" {
+		t.Fatalf("stale PATH accepted: %+v", got)
+	}
+	independent := filepath.Join(root, "standalone", "codex.exe")
+	if err := os.MkdirAll(filepath.Dir(independent), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(independent, []byte("fixture only"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !standaloneCodexPath(independent) {
+		t.Fatal("standalone path not eligible for actual signature verification")
+	}
+}

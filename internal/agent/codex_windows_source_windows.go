@@ -207,13 +207,13 @@ func (r *Registry) resolveWindowsCodex(ctx context.Context, def Definition, expl
 	if picked.Path != "" || migrated || picked.Code != "entry_not_found" {
 		return picked
 	}
-	// No trusted desktop registration: a standalone CLI is supported via
-	// the user's explicit trusted local selection, not by invoking an
-	// unverified same-name file merely because PATH happens to resolve it.
+	// No registered desktop package: a signed, independently installed
+	// native CLI is eligible. Never reuse stale WindowsApps PATH entries.
+	// Other launchers require a trusted explicit selection.
 	if p, e := exec.LookPath("codex"); e == nil || errors.Is(e, exec.ErrDot) {
 		if e == nil {
 			p, _ = filepath.Abs(p)
-			if strings.EqualFold(filepath.Base(p), "codex.exe") && regularLocalFile(p) {
+			if standaloneCodexPath(p) {
 				sig := verifyStandaloneCodexSignature(ctx, p)
 				if sig == "trusted" {
 					return LocalExecutableResolution{Path: p, Source: "signed_path", Code: "ready", Installed: true}
@@ -231,6 +231,26 @@ func (r *Registry) resolveWindowsCodex(ctx context.Context, def Definition, expl
 		return v
 	}
 	return picked
+}
+
+// An old Store executable may remain Authenticode-valid after its package
+// registration is removed. Never treat an orphaned WindowsApps binary or
+// alias into that tree as a standalone CLI. The registered package path is
+// the only automatic Store source.
+func standaloneCodexPath(path string) bool {
+	if !filepath.IsAbs(path) || !strings.EqualFold(filepath.Base(path), "codex.exe") || !regularLocalFile(path) {
+		return false
+	}
+	inWindowsApps := func(p string) bool {
+		for _, part := range strings.Split(filepath.Clean(p), string(filepath.Separator)) {
+			if strings.EqualFold(part, "WindowsApps") {
+				return true
+			}
+		}
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(path)
+	return err == nil && !inWindowsApps(path) && !inWindowsApps(resolved)
 }
 
 // Only a native executable with a successful Windows trust check and a
