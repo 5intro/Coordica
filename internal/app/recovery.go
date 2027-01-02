@@ -268,19 +268,19 @@ func (s *Service) TaskBudget(ctx context.Context, a Actor, key, id string, req d
 			t.BudgetSeconds = next
 		}
 		if req.MaxRepairs != nil {
-			if *req.MaxRepairs < 0 || *req.MaxRepairs < t.Repairs || *req.MaxRepairs > 100 {
-				return nil, domain.Fail("invalid_input", "修复上限不得低于已使用次数，且不能超过 100")
+			if e := domain.ValidateOwnerTaskCount("max_repairs", "自动修复轮数", *req.MaxRepairs, t.Repairs, domain.MaxOwnerTaskRepairs); e != nil {
+				return nil, e
 			}
 			t.MaxRepairs = *req.MaxRepairs
 		}
 		if req.MaxRetries != nil {
-			if *req.MaxRetries < 0 || *req.MaxRetries < t.Retries || *req.MaxRetries > 100 {
-				return nil, domain.Fail("invalid_input", "重试上限不得低于已使用次数，且不能超过 100")
+			if e := domain.ValidateOwnerTaskCount("max_retries", "瞬态重试次数", *req.MaxRetries, t.Retries, domain.MaxOwnerTaskRetries); e != nil {
+				return nil, e
 			}
 			t.MaxRetries = *req.MaxRetries
 		}
 		if t.CodexPilotNodeID != "" && (t.MaxRepairs != 0 || t.MaxRetries != 0) {
-			return nil, domain.Fail("invalid_input", "Codex 内测任务仅允许一次实现领取")
+			return nil, domain.Fail("invalid_input", "Codex 内测单次执行任务的 max_repairs（修复轮数）和 max_retries（重试次数）均只允许 0；不能通过调整预算增加领取机会")
 		}
 		if e := advanceScopeBudgetVersion(tx, t); e != nil {
 			return nil, e

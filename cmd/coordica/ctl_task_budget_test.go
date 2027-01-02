@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"coordica/internal/apiclient"
@@ -34,6 +35,10 @@ func TestCtlTaskBudgetPatchMatchesDirectHTTP(t *testing.T) {
 		status               int
 	}{
 		{"repair only", `{"expected_version":1,"max_repairs":2,"reason":"one more repair"}`, 0, 0, 2, 200},
+		{"six repair amendment", `{"expected_version":1,"max_repairs":6,"reason":"explicit finite amendment"}`, 0, 0, 6, 200},
+		{"repair maximum", `{"expected_version":1,"max_repairs":100,"reason":"explicit finite amendment"}`, 0, 0, domain.MaxOwnerTaskRepairs, 200},
+		{"repair above maximum", `{"expected_version":1,"max_repairs":101,"reason":"invalid"}`, 0, 0, 1, 400},
+		{"repair below consumed", `{"expected_version":1,"max_repairs":0,"reason":"invalid"}`, 0, 0, 1, 400},
 		{"positive unchanged", `{"expected_version":1,"max_repairs":2,"reason":"one more repair"}`, 3600, 3600, 2, 200},
 		{"explicit old zero", `{"expected_version":1,"budget_seconds":0,"max_repairs":2,"max_retries":2,"reason":"legacy full request"}`, 0, 0, 2, 200},
 		{"legacy positive", `{"expected_version":1,"budget_seconds":7200,"max_repairs":2,"max_retries":2,"reason":"legacy full request"}`, 3600, 7200, 2, 200},
@@ -84,5 +89,23 @@ func TestCtlTaskBudgetPatchMatchesDirectHTTP(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestCtlTaskCreationRejectsOverInitialBudgetWithField(t *testing.T) {
+	f := newCtlJSONFixture(t, 1)
+	body := `{"title":"New task","description":"Source","acceptance":"Tests","tool":"codex","allowed_paths":["src/**"],"max_repairs":6}`
+	status, raw := f.post(t, "tasks", body)
+	var problem domain.Problem
+	if status != 400 || json.Unmarshal(raw, &problem) != nil || problem.Code != "invalid_input" || !strings.Contains(problem.Message, "max_repairs") || !strings.Contains(problem.Message, "调整预算") {
+		t.Fatalf("direct API did not explain initial cap: status %d, %s", status, raw)
+	}
+	for _, method := range []string{"file", "stdin"} {
+		other := newCtlJSONFixture(t, 1)
+		_, err := other.ctl(t, http.MethodPost, "tasks", method, body)
+		var denied *apiclient.HTTPError
+		if !errors.As(err, &denied) || denied.Status != 400 || denied.Problem != problem {
+			t.Fatalf("CLI changed precise API error: %v", err)
+		}
 	}
 }
