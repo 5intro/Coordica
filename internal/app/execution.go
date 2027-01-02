@@ -28,7 +28,16 @@ func claimAuthority(a Actor) func(*store.Tx) error {
 	}
 }
 
+// A speculative fixed-review claim may fall through to ordinary work. The
+// sentinel rolls back the whole transaction, including the idempotency key;
+// it is never returned through the API.
+var errNoFixedReview = errors.New("no eligible fixed review")
+
 func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.ClaimRequest, base string) (json.RawMessage, error) {
+	return s.claim(ctx, a, key, req, base, false)
+}
+
+func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.ClaimRequest, base string, reviewOnly bool) (json.RawMessage, error) {
 	if a.Role != "node" {
 		return nil, domain.Fail("forbidden", "只有Runner可领取执行")
 	}
@@ -114,6 +123,9 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			return nil, e
 		}
 		for _, t := range tasks {
+			if reviewOnly && t.State != "awaiting_integration" {
+				continue
+			}
 			shareOK, shareErr := shareClaimEligible(tx, t, n)
 			if shareErr != nil {
 				return nil, shareErr
@@ -433,6 +445,9 @@ func (s *Service) Claim(ctx context.Context, a Actor, key string, req domain.Cla
 			}
 			assignment.InputURL = "/api/v1/runs/" + r.ID + "/input.bundle"
 			return assignment, nil
+		}
+		if reviewOnly {
+			return nil, errNoFixedReview
 		}
 		return nil, nil
 	})

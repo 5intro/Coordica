@@ -7,7 +7,7 @@ import { LeaderBusinessProgress } from './LeaderBusinessProgress';
 
 function executionTitle(execution: LeaderExecution) {
   if (execution.state === 'history_only' || execution.state === 'history_unavailable') return '历史活动';
-  if (execution.purpose === 'continuous_planning') return '持续规划 · 原份额待审批';
+  if (execution.purpose === 'continuous_planning') return '持续规划 · 原份额下一阶段';
   if (execution.purpose === 'document_proposal') return '生成文档补充提案';
   if (execution.source_kind === 'scope_request') return '范围申请评估';
   if (execution.purpose === 'failure_recovery' || execution.source_kind === 'failure_assessment') return '失败与恢复方案评估';

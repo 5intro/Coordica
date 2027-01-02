@@ -271,7 +271,7 @@ func assessContinuousPlanning(tx *store.Tx, s *Service, g domain.ContinuousPlann
 	if checkBudget && planningGrant(settings, d) <= 0 {
 		return status("budget", "规划或目标剩余额度不足", "Owner 核对现有预算；不自动加额。")
 	}
-	return status("ready", "原份额存在明确未覆盖需求，前置和静止检查已满足", "按原节点提出一项待审批草稿。")
+	return status("ready", "原份额存在明确未覆盖需求，前置和静止检查已满足", "按原节点提出一项任务；已独立授权 Leader 自动批准时走既有批准校验。")
 }
 func isContinuousDomainError(err error) bool { var d *domain.Error; return errors.As(err, &d) }
 func continuousTaskWait(t domain.Task) string {
@@ -343,7 +343,7 @@ func (w *PlanningWorker) queueContinuousPlanning(ctx context.Context) error {
 				return err
 			}
 			b := domain.ContinuousPlanningRunBinding{AcceptancePlanPin: &pin, WorkShareID: g.WorkShareID, AuthorizationVersion: g.Version, NodeID: g.NodeID, RequirementID: requirement, PredecessorTaskIDs: deps, PredecessorAuthorizationVersions: versions}
-			r := domain.PlanningRun{ID: id, Version: 1, Generation: 1, State: "queued", Purpose: continuousPlanningPurpose, ContinuousPlanning: &b, DocumentVersion: g.GoalVersion, AuthorizationVersion: g.GoalAuthorizationVersion, BaselineVersion: g.BaselineVersion, BaselineDigest: g.BaselineDigest, AutomationVersion: settings.Version, MaxRetries: 0, Leader: leaderChoice(settings), Detail: "持续规划：原份额、原节点、单一未覆盖需求；只提出待审批草稿"}
+			r := domain.PlanningRun{ID: id, Version: 1, Generation: 1, State: "queued", Purpose: continuousPlanningPurpose, ContinuousPlanning: &b, DocumentVersion: g.GoalVersion, AuthorizationVersion: g.GoalAuthorizationVersion, BaselineVersion: g.BaselineVersion, BaselineDigest: g.BaselineDigest, AutomationVersion: settings.Version, MaxRetries: 0, Leader: leaderChoice(settings), Detail: "持续规划：原份额、原节点、单一未覆盖需求；仅提出任务，按现有 Owner 审批策略处理"}
 			if err = tx.Put("planning_run", id, r); err != nil {
 				return err
 			}
@@ -437,8 +437,10 @@ func continuousPlanningCurrent(tx *store.Tx, s *Service, r domain.PlanningRun) b
 	return err == nil
 }
 
-// Accept one proposal (or a bounded no-task reply), with no automatic
+// Accept one proposal (or a bounded no-task reply), with no model-granted
 // approval, scope modification, work-share creation, or goal mutation.
+// Only the separate Owner-delegated approval policy may approve the final
+// bound task after all continuous-planning checks succeed.
 // Reuse derivePlan's strict existing task, requirement, path, check-input
 // and allocation checks, then insert already-satisfied explicit predecessor
 // edges and the original node in the same transaction.
@@ -477,6 +479,21 @@ func (s *Service) deriveContinuousPlan(tx *store.Tx, r *domain.PlanningRun, d *d
 			}
 		}
 	}
+	// derivePlan deliberately leaves continuous proposals unapproved until
+	// their final node and historical predecessor edges have been bound.
+	p, err := getProject(tx)
+	if err != nil {
+		return err
+	}
+	settings, err := automation(tx)
+	if err != nil {
+		return err
+	}
+	approvalRun := *r
+	auto, err := leaderTaskApprovalEnabled(tx, approvalRun, *d, p, settings, result.Ready)
+	if err != nil {
+		return err
+	}
 	if err = s.derivePlan(tx, r, d, result); err != nil {
 		return err
 	}
@@ -492,11 +509,20 @@ func (s *Service) deriveContinuousPlan(tx *store.Tx, r *domain.PlanningRun, d *d
 	}
 	t.DevelopmentNodeID = b.NodeID
 	t.Dependencies = append([]string{}, b.PredecessorTaskIDs...)
+	r.Detail = "已提出原份额、原机、原前置依赖的独立草稿；等待既有审批流程"
+	if auto {
+		approved, err := s.approveLeaderTask(tx, approvalRun, &t, p, false)
+		if err != nil {
+			return err
+		}
+		if approved {
+			r.Detail = "已按 Owner 授权自动批准原份额、原机、原前置依赖的下一阶段；等待原节点领取"
+		}
+	}
 	if err = tx.Put("task", t.ID, t); err != nil {
 		return err
 	}
 	r.State = "succeeded"
-	r.Detail = "已提出原份额、原机、原前置依赖的独立草稿；等待既有审批流程"
 	return nil
 }
 

@@ -54,7 +54,7 @@ export function ContinuousPlanning({snapshot,client,refresh,readOnly=false,snaps
  }))];
  return <section className="panel form-stack" aria-label="项目持续规划">
   <div className="subheading"><h3>持续规划 · 原机职责</h3><button className="secondary" type="button" onClick={()=>{setOpen(v=>!v);setEditing(undefined);}}>{open?'收起规划状态':'查看持续规划'}</button></div>
-  <p>仅 Owner 确认的版本化规则生效。历史消息、Leader 建议不等于授权；下一阶段仍需独立任务契约和审批。</p>
+  <p>仅 Owner 确认的版本化规则生效。历史消息、Leader 建议不等于授权；下一阶段仍需独立任务契约；在系统自动化中另行授权 Leader 自动批准后，可按现有规则自动进入待领取，否则等待 Owner 审批。</p>
   {open&&<><button className="text-button" disabled={busy} onClick={reload}>刷新持续规划状态</button>{busy&&<p>正在读取中心状态…</p>}{readAt&&<small>最近成功核对：{new Date(readAt).toLocaleTimeString()}</small>}{error&&<p className="hold" role="alert">{error} 上次记录仅供参考；不会根据历史消息自行启用。</p>}
    {rows&&listedShares.map(share=>{
     const row=rows.find(v=>v.authorization.work_share_id===share.id);
@@ -136,7 +136,7 @@ function AuthorizationEditor({share,current,eligibleRequirements,eligiblePredece
  async function save(event:FormEvent){
   event.preventDefault();
   if(!valid||!rules.trim()||!reason.trim()||action.busy)return;
-  if(!window.confirm('确认当前原机、目标、基线、需求及路径范围？这仅允许提出后续阶段，任务仍需独立审批。'))return;
+  if(!window.confirm('确认当前原机、目标、基线、需求及路径范围？这仅授权提出后续阶段；任务仍按现有独立审批策略处理。'))return;
   const req={expected_version:observedVersion,enabled:true,...currentState.fences,
    expected_requirement_revisions:Object.fromEntries(requirements.map(id=>[id,currentState.requirementRevisions[id]])),
    expected_predecessor_authorization_versions:Object.fromEntries(predecessors.map(id=>[id,currentState.taskAuthorizations[id]])),
