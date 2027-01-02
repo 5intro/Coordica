@@ -1,45 +1,17 @@
 package gitops
 
 import (
-	"errors"
+	"coordica/internal/repopath"
 	"fmt"
 	"path"
 	"sort"
 	"strings"
-	"unicode/utf8"
 )
 
-// ErrInvalidPath identifies paths that are not unambiguous repository-relative
-// paths. Validation preserves accepted paths rather than cleaning them.
-var ErrInvalidPath = errors.New("invalid repository path")
+// ErrInvalidPath is shared with the read-only repository adapters.
+var ErrInvalidPath = repopath.ErrInvalidPath
 
-// ValidatePath checks a UTF-8, slash-separated repository-relative path.
-// Tabs, newlines, spaces, and Unicode are allowed in path components.
-func ValidatePath(name string) error {
-	if name == "" {
-		return fmt.Errorf("%w: empty path", ErrInvalidPath)
-	}
-	if !utf8.ValidString(name) {
-		return fmt.Errorf("%w: invalid UTF-8", ErrInvalidPath)
-	}
-	if strings.ContainsAny(name, "\\\x00") {
-		return fmt.Errorf("%w: backslash or NUL", ErrInvalidPath)
-	}
-	if strings.HasPrefix(name, "/") || hasDrivePrefix(name) {
-		return fmt.Errorf("%w: absolute or drive-relative path", ErrInvalidPath)
-	}
-	for _, component := range strings.Split(name, "/") {
-		if component == "" || component == "." || component == ".." {
-			return fmt.Errorf("%w: empty, dot, or dot-dot component", ErrInvalidPath)
-		}
-	}
-	return nil
-}
-
-func hasDrivePrefix(name string) bool {
-	return len(name) >= 2 && name[1] == ':' &&
-		((name[0] >= 'a' && name[0] <= 'z') || (name[0] >= 'A' && name[0] <= 'Z'))
-}
+func ValidatePath(name string) error { return repopath.ValidatePath(name) }
 
 // ScopeResult reports authorization and protected paths separately. Matching a
 // protected pattern never makes an otherwise out-of-scope path authorized.

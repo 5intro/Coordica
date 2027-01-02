@@ -49,6 +49,7 @@ type Config struct {
 }
 type Runner struct {
 	prPatrolSupported         atomic.Bool
+	prViewerSupported         atomic.Bool
 	codexObservedPath         string
 	codexObservedAvailable    bool
 	codexObservedFileStamp    string
@@ -562,6 +563,7 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 		r.runtimeIdentitySupported.Store(err == nil && clock.RuntimeIdentitySupported)
 		r.codexDiagnosticsSupported.Store(err == nil && clock.CodexDiagnosticsSupported)
 		r.prPatrolSupported.Store(err == nil && clock.PRPatrolSupported)
+		r.prViewerSupported.Store(err == nil && clock.PRViewerSupported)
 		return err == nil && reply.supported(), err
 	}
 	supported, err := send()

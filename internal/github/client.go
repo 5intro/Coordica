@@ -92,6 +92,11 @@ func (c *Client) HTTPSAuthorization(remote string) (string, error) {
 }
 
 func (c *Client) request(ctx context.Context, method, path string, input, output any) error {
+	return c.requestURL(ctx, method, c.baseURL+"/repos/"+c.repository+path, input, output)
+}
+
+// requestURL is private; callers construct only fixed GitHub API URLs.
+func (c *Client) requestURL(ctx context.Context, method, address string, input, output any) error {
 	token, e := c.token()
 	if e != nil {
 		return e
@@ -104,7 +109,7 @@ func (c *Client) request(ctx context.Context, method, path string, input, output
 		}
 		body = bytes.NewReader(b)
 	}
-	req, e := http.NewRequestWithContext(ctx, method, c.baseURL+"/repos/"+c.repository+path, body)
+	req, e := http.NewRequestWithContext(ctx, method, address, body)
 	if e != nil {
 		return e
 	}

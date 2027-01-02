@@ -16,6 +16,7 @@ import { RunnerActivity } from './RunnerActivity';
 import { RunnerOverviewPools } from './RunnerOverviewPools';
 import { RunnerIdentity, RunnerTools } from './RunnerTools';
 import { RunnerPools } from './RunnerPools';
+import { RunnerPRInspection } from './RunnerPRInspection';
 import { RunnerOwnTests } from './testing/RunnerOwnTests';
 import { runnerAllows } from '../api/workspaceAccess';
 import { accessDenied, discardRunnerSnapshot } from './runnerState';
@@ -153,6 +154,7 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, cause, updatedA
         {canViewTools ? <RunnerTools node={snapshot.node} stale={stale} localClient={client} refresh={refresh} /> : <Empty title="未授权读取本机能力"/>}
         <RunnerIdentity node={snapshot.node} stale={stale} />
       </div>}
+      {page==='candidates' && <RunnerPRInspection snapshot={snapshot} stale={stale} navigate={navigate}/>}
       {page==='testing'?<RunnerOwnTests snapshot={snapshot} stale={stale} refresh={refresh}
         receipts={<RunnerPools key={page} focus={focus} snapshot={snapshot} stale={stale} page={page} navigate={navigate}/>}/>
         :<RunnerPools key={page} focus={focus} snapshot={snapshot} stale={stale} page={page} navigate={navigate}/>}

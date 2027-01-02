@@ -34,6 +34,9 @@ type PRNodePatrolRecord struct {
 	Source     string                         `json:"source"`
 	ReceivedAt time.Time                      `json:"received_at"`
 	Receipt    domain.PRInspectionNodeReceipt `json:"receipt"`
+	// Compare only the observed account against PR author; never review authority.
+	ViewerAuthorRelation string `json:"viewer_author_relation,omitempty"`
+	ViewerCurrent        bool   `json:"viewer_current,omitempty"`
 }
 type PRNodePatrolHistory struct {
 	Records []PRNodePatrolRecord `json:"records"`
@@ -230,7 +233,10 @@ func (w *PRInspection) ReceiveNodePatrol(ctx context.Context, a Actor, key strin
 			interval = min(interval*time.Duration(1<<st.Failures), time.Hour)
 		}
 		st.NextCheck = now.Add(interval)
-		record := PRNodePatrolRecord{CardID: c.ID, NodeID: n.ID, Source: "runner_advisory", ReceivedAt: now, Receipt: in}
+		record := PRNodePatrolRecord{CardID: c.ID, NodeID: n.ID, Source: "runner_advisory", ReceivedAt: now, Receipt: in, ViewerAuthorRelation: "unknown"}
+		if in.Observation != nil {
+			record.ViewerAuthorRelation = domain.PRViewerRelation(in.Observation.ViewerAccountID, c.Summary.AuthorID)
+		}
 		if e = tx.Put(prNodePatrolReceiptKind, g.ID, record); e != nil {
 			return nil, e
 		}
@@ -243,6 +249,19 @@ func (w *PRInspection) ReceiveNodePatrol(ctx context.Context, a Actor, key strin
 		return domain.PRInspectionNodeAck{ID: g.ID, Recorded: true}, nil
 	})
 }
+
+// Only the most recently acknowledged observation for the same current scope
+// may be shown as current advisory metadata. An old receipt remains history.
+func currentPRViewer(record PRNodePatrolRecord, g *domain.PRInspectionNodeGrant, st prNodePatrolState, now time.Time) bool {
+	if g == nil || record.Source != "runner_advisory" || !record.Receipt.Valid() || record.Receipt.Observation == nil || record.Receipt.Observation.ViewerAccountID <= 0 || st.FailureCode != "" || st.LastSuccessReceiptID != record.Receipt.Grant.ID || !now.Before(st.NextCheck) {
+		return false
+	}
+	current := *g
+	current.Attempt = record.Receipt.Grant.Attempt
+	current.ID = current.Key()
+	return current == record.Receipt.Grant
+}
+
 func (w *PRInspection) NodePatrolHistory(ctx context.Context, a Actor, id string, before int64) (PRNodePatrolHistory, error) {
 	out := PRNodePatrolHistory{Records: []PRNodePatrolRecord{}}
 	if e := owner(a); e != nil {
@@ -265,7 +284,31 @@ func (w *PRInspection) NodePatrolHistory(ctx context.Context, a Actor, id string
 			return domain.ErrNotFound
 		}
 		out.Records, out.Next, e = store.PRInspectionHistoryPage[PRNodePatrolRecord](tx, prNodePatrolReceiptKind, id, before, 20)
-		return e
+		if e != nil {
+			return e
+		}
+		// This is a read-side flag, never persisted or used for authorization.
+		if cfg.Enabled && !p.Paused && c.Binding != nil {
+			var n domain.Node
+			e = tx.Get("node", c.Binding.NodeID, &n)
+			if errors.Is(e, domain.ErrNotFound) {
+				return nil
+			}
+			if e != nil {
+				return e
+			}
+			if n.Revoked || n.DisabledNewWork || n.Draining {
+				return nil
+			}
+			g, st, e := currentPRNodePatrolGrant(tx, p, cfg, c, n)
+			if e != nil {
+				return e
+			}
+			for i := range out.Records {
+				out.Records[i].ViewerCurrent = currentPRViewer(out.Records[i], g, st, w.Service.Now())
+			}
+		}
+		return nil
 	})
 	return out, e
 }
@@ -317,6 +360,12 @@ func (w *PRInspection) NodePatrolStatus(ctx context.Context, a Actor) (domain.PR
 				}
 				if record.Source == "runner_advisory" && record.CardID == c.ID && record.NodeID == n.ID && record.Receipt.Valid() && record.Receipt.Grant.RepositoryID == cfg.RepositoryID {
 					row.Observation = record.Receipt.Observation
+					row.ViewerCurrent = out.Enabled && !out.ProjectPaused && currentPRViewer(record, g, st, w.Service.Now())
+					if !row.ViewerCurrent && row.Observation != nil {
+						copyObservation := *row.Observation
+						copyObservation.ViewerAccountID = 0
+						row.Observation = &copyObservation
+					}
 					row.ObservationHead = record.Receipt.Grant.Head
 					row.ObservationBase = record.Receipt.Grant.Base
 				}

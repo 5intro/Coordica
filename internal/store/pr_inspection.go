@@ -8,7 +8,7 @@ import (
 // PRInspectionHistoryPage walks only a card's own historical records,
 // newest first. Callers must authorize the parent card before this read.
 func PRInspectionHistoryPage[T any](tx *Tx, kind, card string, before int64, limit int) ([]T, int64, error) {
-	if kind != "pr_inspection_round" && kind != "pr_inspection_binding" && kind != "pr_node_patrol_receipt" || before < 0 || limit < 1 || limit > 50 {
+	if kind != "pr_inspection_round" && kind != "pr_inspection_binding" && kind != "pr_node_patrol_receipt" && kind != "pr_internal_human_review_event" || before < 0 || limit < 1 || limit > 50 {
 		return nil, 0, errors.New("invalid inspection history page")
 	}
 	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT rowid,data FROM records

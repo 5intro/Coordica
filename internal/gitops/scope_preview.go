@@ -2,6 +2,7 @@ package gitops
 
 import (
 	"context"
+	"coordica/internal/repopath"
 	"fmt"
 	"path"
 	"sort"
@@ -22,32 +23,8 @@ type ScopePreview struct {
 }
 type scopeTreeEntry struct{ mode, oid, path string }
 
-// ScopeSensitivePath excludes credential/private material from preview and
-// preservation. Generated contracts and ordinary project docs may be listed
-// as path metadata; credentials/links are never read or copied.
-func ScopeSensitivePath(name string) bool {
-	lower := strings.ToLower(name)
-	for _, part := range strings.Split(lower, "/") {
-		switch part {
-		case ".git", ".ssh", ".aws", ".codex", ".agents", ".cache", "node_modules":
-			return true
-		}
-		if strings.HasPrefix(part, ".env") || strings.HasPrefix(part, ".coordica") {
-			return true
-		}
-	}
-	base := path.Base(lower)
-	switch base {
-	case "credentials.json", "credentials.toml", "runner.json", "host.json", "interaction.json", "auth.json", "token.txt", "token.json", "github-token.txt", ".npmrc", ".netrc", ".pypirc", "id_rsa", "id_ed25519":
-		return true
-	}
-	for _, suffix := range []string{".key", ".pem", ".pfx", ".p12", ".token", ".db", ".sqlite", ".sqlite3"} {
-		if strings.HasSuffix(base, suffix) {
-			return true
-		}
-	}
-	return strings.HasPrefix(base, "secrets.") || strings.HasPrefix(base, "credential.")
-}
+// ScopeSensitivePath shares the same private-material exclusion as read-only adapters.
+func ScopeSensitivePath(name string) bool { return repopath.ScopeSensitivePath(name) }
 
 func (g *Client) scopeTree(ctx context.Context, repo string, commit OID) (map[string]scopeTreeEntry, error) {
 	if err := validIDs(commit); err != nil {
