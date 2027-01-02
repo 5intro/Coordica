@@ -234,7 +234,7 @@ func validateFixedHandoff(tx *store.Tx, id string, in domain.FixedCandidateHando
 		}
 	}
 	exhausted := t.CurrentCandidateID != "" && t.Repairs >= t.MaxRepairs
-	if in.ExtraRepair != exhausted || exhausted && t.MaxRepairs >= 100 {
+	if in.ExtraRepair != exhausted || exhausted && t.MaxRepairs >= domain.MaxOwnerTaskRepairs {
 		return fail(domain.Fail("conflict", "须明确批准额外一次有限修复额度"))
 	}
 	var node domain.Node

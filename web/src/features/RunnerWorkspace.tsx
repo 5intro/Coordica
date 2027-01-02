@@ -14,6 +14,7 @@ import { useWorkspaceRoute } from '../hooks/useWorkspaceRoute';
 import { Icon } from '../components/material/icons';
 import { RunnerActivity } from './RunnerActivity';
 import { RunnerOverviewPools } from './RunnerOverviewPools';
+import { DispatchHostStatus } from './DispatchDiagnostics';
 import { RunnerIdentity, RunnerTools } from './RunnerTools';
 import { RunnerPools } from './RunnerPools';
 import { RunnerOwnTests } from './testing/RunnerOwnTests';
@@ -142,6 +143,7 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, cause, updatedA
         {canViewRuns && activitySnapshot && <RunnerActivity snapshot={activitySnapshot} stale={stale} showAll={() => navigate('history','')} openTask={id => navigate('tasks', id)} />}
         <div className="overview-priority">
           {canViewRequirements && receiptCard}
+          {canViewTools && <DispatchHostStatus status={snapshot.dispatch_diagnostics?.status} stale={stale}/>}
           {canViewTools && <RunnerTools node={snapshot.node} stale={stale} openTools={() => navigate('agents')} />}
         </div>
         <RunnerOverviewPools snapshot={snapshot} stale={stale} navigate={navigate}/>
@@ -150,6 +152,7 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, cause, updatedA
         {canViewRuns && activitySnapshot ? <RunnerActivity snapshot={activitySnapshot} stale={stale} taskID={focus} showHistory={() => navigate('history','')} /> : <Empty title="未授权读取执行记录"/>}
       </div>}
       {page === 'agents' && <div className="overview-layout">
+        {canViewTools && <DispatchHostStatus status={snapshot.dispatch_diagnostics?.status} stale={stale}/>}
         {canViewTools ? <RunnerTools node={snapshot.node} stale={stale} localClient={client} refresh={refresh} /> : <Empty title="未授权读取本机能力"/>}
         <RunnerIdentity node={snapshot.node} stale={stale} />
       </div>}

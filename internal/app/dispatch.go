@@ -51,6 +51,17 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 		if n.Revoked {
 			return domain.Fail("forbidden", "节点已撤销")
 		}
+		bound := false
+		if windowsAdmissionNode(n) {
+			var allowed bool
+			bound, allowed, e = freshWindowsClaimPresence(tx, n, req, w.Service.Now())
+			if e != nil {
+				return e
+			}
+			if !allowed {
+				return nil
+			}
+		}
 		n.Capabilities = req.Capabilities
 		copyPreflightReceipt(&n, req)
 		n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
@@ -60,11 +71,9 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 		if e != nil {
 			return e
 		}
-		busy := 0
-		for _, r := range runs {
-			if r.NodeID == n.ID && (active(r) || r.State == "lost" && !r.Quiescent) {
-				busy++
-			}
+		busy, e := nodeSlotCount(tx, n, runs)
+		if e != nil {
+			return e
 		}
 		if busy >= n.Capacity {
 			return nil
@@ -106,27 +115,35 @@ func (w *Integrator) Claim(ctx context.Context, a Actor, key string, req domain.
 			if readyTask != nil {
 				continue
 			}
-			_, _, optionsValid := taskExecution(n, t.Tool, settings)
-			if optionsValid && executionPreflightReady(n, t.Tool, "implement") && nodeDeliveryEligible(p, n) && (!domain.NodePublication(p) || taskDirected(t)) && t.State == "ready" && t.ApprovedVersion > 0 && t.HoldReason == "" && t.CurrentRunID == "" && available(req.Capabilities, t.Tool) {
-				if goalGate(tx, &t, false) != nil || !nodeAllows(n, t.Tool, "implement") {
-					continue
-				}
-				dependenciesReady := true
-				for _, id := range t.Dependencies {
-					var dependency domain.Task
-					if e := tx.Get("task", id, &dependency); e != nil {
-						return e
-					}
-					if dependency.State != "integrated" && dependency.State != "verified" {
-						dependenciesReady = false
-						break
-					}
-				}
-				if !dependenciesReady {
-					continue
-				}
-				readyTask = &t
+			// An eligible first-claim recovery must have a live baseline
+			// even though its stored hold has not yet been cleared.
+			if t.HoldReason != "" && bound && automaticPreclaimRecovery(settings, t, n, runs) {
+				t.HoldReason = ""
 			}
+			if t.State != "ready" || t.ApprovedVersion == 0 || t.HoldReason != "" || t.CurrentRunID != "" || t.Verification != nil ||
+				!nodeDeliveryEligible(p, n) || domain.NodePublication(p) && !taskDirected(t) {
+				continue
+			}
+			if deliveryHolding(t) {
+				o := t.DeliveryOutcome
+				// Only an exact one-use authorization makes held delivery
+				// a potential implementation. Actual claim reads live main.
+				ok, err := claimDeliveryContinuation(tx, p, t, n, req, o.ResumeMain, w.Service.Now())
+				if err != nil {
+					return err
+				}
+				if !ok {
+					continue
+				}
+			}
+			gate, err := assessClaimGate(tx, n, t, req, "implement", t.Tool, settings)
+			if err != nil {
+				return err
+			}
+			if gate.Code != "" {
+				continue
+			}
+			readyTask = &t
 		}
 		return nil
 	})

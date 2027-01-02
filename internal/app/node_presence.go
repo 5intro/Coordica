@@ -36,6 +36,9 @@ func (s *Service) ReportNodePresence(ctx context.Context, a Actor, in domain.Cla
 		node.NodeDeliveryRepository = validDeliveryRepository(in.NodeDeliveryRepository)
 		node.NodeCenterMergeVersion = validNodeCenterMergeVersion(in.NodeCenterMergeVersion)
 		node.FixedHandoffVersion = in.FixedHandoffVersion
+		if err := recordDispatchProtocol(tx, node.ID, in); err != nil {
+			return err
+		}
 		if err := rememberClaimPresence(tx, node, in, node.LastSeen); err != nil {
 			return err
 		}

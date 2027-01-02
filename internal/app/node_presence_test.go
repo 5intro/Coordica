@@ -43,6 +43,25 @@ func TestNodePresenceDoesNotRequireOrApproveBaseline(t *testing.T) {
 			if !after.Nodes[0].LastSeen.Equal(f.now) || !reflect.DeepEqual(after.Nodes[0].Capabilities, caps.Capabilities) {
 				t.Fatal("node telemetry did not refresh")
 			}
+			node := after.Nodes[0]
+			node.LastSeen, node.Capabilities = before.Nodes[0].LastSeen, before.Nodes[0].Capabilities
+			if !reflect.DeepEqual(node, before.Nodes[0]) {
+				t.Fatal("presence changed Owner node settings")
+			}
+			// Presence now updates the read-only dispatch projection. Check its
+			// exact expected change independently of project execution/accounting.
+			want, eligible := "authorization", 0
+			if state == "initialized" {
+				want, eligible = "eligible", 1
+			}
+			oldDiag, newDiag := before.DispatchDiagnostics, after.DispatchDiagnostics
+			if oldDiag == nil || newDiag == nil || len(oldDiag.Nodes) != 1 || len(newDiag.Nodes) != 1 || len(oldDiag.Tasks[f.task.ID]) != 1 || len(newDiag.Tasks[f.task.ID]) != 1 {
+				t.Fatal("dispatch projection missing")
+			}
+			if oldDiag.Tasks[f.task.ID][0].Code != "protocol_pending" || newDiag.Tasks[f.task.ID][0].Code != want || newDiag.Nodes[0].Implementable != eligible || newDiag.Nodes[0].Reviewable != 0 {
+				t.Fatalf("unexpected dispatch projection: before=%+v after=%+v", oldDiag, newDiag)
+			}
+			after.DispatchDiagnostics = before.DispatchDiagnostics
 			after.Nodes = before.Nodes
 			if !reflect.DeepEqual(before, after) {
 				t.Fatal("presence changed project execution or accounting")

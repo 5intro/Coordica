@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import type { BudgetRequest, Run, StopConfirmation, Task, Snapshot } from '../api.generated';
+import { MAX_OWNER_TASK_REPAIRS, MAX_OWNER_TASK_RETRIES } from '../api.generated';
 import { ApiClient } from '../api/client';
 import { Feedback, Field, duration } from '../components/ui';
 import { useAction } from '../hooks/useAction';
@@ -20,6 +21,9 @@ export function BudgetEditor({ task, client, refresh, onClose }: { task: Task; c
   // Hold the reviewed task version and limits through polling. The Center
   // verifies that this original version is still current on submission.
   const [original] = useState(task);
+  const trialSingleRun = Boolean(original.codex_pilot_node_id);
+  const repairLimit = trialSingleRun ? 0 : MAX_OWNER_TASK_REPAIRS;
+  const retryLimit = trialSingleRun ? 0 : MAX_OWNER_TASK_RETRIES;
   const [hoursInput, setHoursInput] = useState(String(original.budget_seconds / 3600));
   const [repairsInput, setRepairsInput] = useState(String(original.max_repairs));
   const [retriesInput, setRetriesInput] = useState(String(original.max_retries));
@@ -40,12 +44,10 @@ export function BudgetEditor({ task, client, refresh, onClose }: { task: Task; c
     issue = '解除已有正数时限需要单独勾选确认；仅输入 0 不会解除时限。';
   } else if (timeChanged && budget > 0 && budget < original.used_seconds + original.reserved_seconds) {
     issue = '修改后的正数累计时限不得小于已使用与预留时长之和。';
-  } else if (!repairsInput.trim() || !Number.isInteger(maxRepairs) || maxRepairs < 0 || maxRepairs > 100
-      || (repairsChanged && maxRepairs < original.repairs)) {
-    issue = '修改后的修复轮数上限需为 0 至 100 的整数，且不得小于已用次数。';
-  } else if (!retriesInput.trim() || !Number.isInteger(maxRetries) || maxRetries < 0 || maxRetries > 100
-      || (retriesChanged && maxRetries < original.retries)) {
-    issue = '修改后的重试次数上限需为 0 至 100 的整数，且不得小于已用次数。';
+  } else if (!repairsInput.trim() || !Number.isInteger(maxRepairs) || maxRepairs < 0 || (repairsChanged && (maxRepairs > repairLimit || maxRepairs < original.repairs))) {
+    issue = '修改后的修复轮数上限需为 ' + Math.max(0, original.repairs) + ' 至 ' + repairLimit + ' 的整数，且不得小于已用次数。';
+  } else if (!retriesInput.trim() || !Number.isInteger(maxRetries) || maxRetries < 0 || (retriesChanged && (maxRetries > retryLimit || maxRetries < original.retries))) {
+    issue = '修改后的重试次数上限需为 ' + Math.max(0, original.retries) + ' 至 ' + retryLimit + ' 的整数，且不得小于已用次数。';
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -65,17 +67,18 @@ export function BudgetEditor({ task, client, refresh, onClose }: { task: Task; c
     <p className="muted">已使用 {duration(original.used_seconds)}、修复 {original.repairs} 轮、重试 {original.retries} 次会保留。仅提交已修改的上限，不更改计时开关、原候选或主机；批准后仍需显式恢复被阻断的任务。</p>
     <div className="form-grid">
       <Field label="任务累计预算（小时）"><input name="hours" type="number" required min="0" max="8760" step="any" value={clearTimeLimit ? '0' : hoursInput} disabled={clearTimeLimit} onChange={(event) => setHoursInput(event.target.value)} /></Field>
-      <Field label="修复轮数上限"><input name="repairs" type="number" required min="0" max="100" step="1" value={repairsInput} onChange={(event) => setRepairsInput(event.target.value)} /></Field>
-      <Field label="瞬态重试次数上限"><input name="retries" type="number" required min="0" max="100" step="1" value={retriesInput} onChange={(event) => setRetriesInput(event.target.value)} /></Field>
+      <Field label="修复轮数上限"><input name="repairs" type="number" required min="0" max={repairLimit} step="1" disabled={trialSingleRun} value={repairsInput} onChange={(event) => setRepairsInput(event.target.value)} /></Field>
+      <Field label="瞬态重试次数上限"><input name="retries" type="number" required min="0" max={retryLimit} step="1" disabled={trialSingleRun} value={retriesInput} onChange={(event) => setRetriesInput(event.target.value)} /></Field>
     </div>
     <p className="muted">累计预算 0 表示未设累计时限；不修改即保留原值。</p>
+    {trialSingleRun ? <p className="muted">Codex 内测单次实现任务的修复与重试额度固定为 0，无扩额权限。</p> : <p className="muted">Owner 明确批准后的范围：修复 {Math.max(0, original.repairs)} 至 {repairLimit} 轮，重试 {Math.max(0, original.retries)} 至 {retryLimit} 次。不能低于已经使用的次数。</p>}
     {original.budget_seconds > 0 && <label className="checkbox"><input type="checkbox" checked={clearTimeLimit} onChange={(event) => setClearTimeLimit(event.target.checked)} /> 明确解除已有累计时限（设为 0）</label>}
     <section aria-label="预算变更对比">
       <h4>提交前后对比</h4>
       {issue ? <p className="muted" aria-live="polite">{issue}</p> : <dl className="facts">
         <dt>累计时限</dt><dd>{timeLimitLabel(original.budget_seconds)}{timeChanged ? ` → ${timeLimitLabel(budget)}` : ' · 保留'}</dd>
-        <dt>修复上限</dt><dd>{original.max_repairs}{repairsChanged ? ` → ${maxRepairs}` : ' · 保留'}</dd>
-        <dt>重试上限</dt><dd>{original.max_retries}{retriesChanged ? ` → ${maxRetries}` : ' · 保留'}</dd>
+        <dt>修复上限</dt><dd>已用 {original.repairs} / 剩余 {Math.max(0, maxRepairs - original.repairs)} · {original.max_repairs}{repairsChanged ? ` → ${maxRepairs}` : ' · 保留'}</dd>
+        <dt>重试上限</dt><dd>已用 {original.retries} / 剩余 {Math.max(0, maxRetries - original.retries)} · {original.max_retries}{retriesChanged ? ` → ${maxRetries}` : ' · 保留'}</dd>
       </dl>}
     </section>
     <Field label="预算调整理由"><textarea name="reason" required rows={2} value={reason} onChange={(event) => setReason(event.target.value)} /></Field>

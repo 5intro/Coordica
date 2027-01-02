@@ -11,7 +11,11 @@ import (
 // alone. Negotiate only the shape of an already authorized snapshot.
 func (s *Server) runnerState(w http.ResponseWriter, r *http.Request, actor app.Actor) (domain.NodeSnapshot, error) {
 	w.Header().Add("Vary", "X-Coordica-Assigned-Tasks")
+	w.Header().Add("Vary", "X-Coordica-Dispatch-Diagnostics")
 	snapshot, err := s.Service.NodeSnapshot(r.Context(), actor)
+	if r.Header.Get("X-Coordica-Dispatch-Diagnostics") != "1" {
+		snapshot.DispatchDiagnostics = nil
+	}
 	if err != nil || len(snapshot.AssignedTaskIDs) == 0 || r.Header.Get("X-Coordica-Assigned-Tasks") == "1" {
 		return snapshot, err
 	}

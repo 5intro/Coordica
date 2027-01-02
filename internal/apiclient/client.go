@@ -200,6 +200,7 @@ func (c *Client) request(ctx context.Context, method, path, key string, input an
 		if method == http.MethodGet && path == "/api/v1/runner/state" {
 			// P2 consoles reject every task that has no local Run.
 			req.Header.Set("X-Coordica-Assigned-Tasks", "1")
+			req.Header.Set("X-Coordica-Dispatch-Diagnostics", "1")
 		}
 	}
 	req.Header.Set("Content-Type", "application/json")
