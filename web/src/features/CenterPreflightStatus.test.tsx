@@ -17,8 +17,8 @@ it('shows Center selected node preflight and hides ready for old or offline evid
  window.location.hash='#agents';
  const initial={...centerSnapshot,server_time:reported.last_seen,node_tests_supported:true,nodes:[reported]};
  const view=render(<Agents snapshot={initial} client={c} refresh={refresh} navigate={navigate}/>);
- expect(screen.getByText('实际隔离预检')).toBeTruthy();
- expect(screen.getByText(/最近一次预检通过/)).toBeTruthy();
+ expect(screen.getByText('基础沙箱隔离预检')).toBeTruthy();
+ expect(screen.getByText(/最近一次预检通过；正式 Agent 执行未由此证明/)).toBeTruthy();
  expect(screen.getByText(/只读隔离校验失败/)).toBeTruthy();
  view.rerender(<Agents snapshot={{...initial,nodes:[{...reported,last_seen:new Date(Date.now()-31000).toISOString()}]}} client={c} refresh={refresh} navigate={navigate}/>);
  expect(screen.queryByText(/最近一次预检通过/)).toBeNull();
