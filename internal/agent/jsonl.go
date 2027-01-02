@@ -28,6 +28,7 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 	complete := false
 	var protocolErr error
 	var commandDiagnostic, transientDiagnostic, stderrDiagnostic error
+	var formalFailure, approvalObservation, helperHint string
 	for output := range s.Output() {
 		if output.Stream != "stdout" {
 			if def.Protocol == ProtocolCodex {
@@ -35,6 +36,9 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 				// Plain stderr has no authoritative tool status. It can refine
 				// an already failed protocol/process, not manufacture failure.
 				stderrDiagnostic = mergeExecutionDiagnostic(stderrDiagnostic, diagnostic)
+				if hint := codexHelperFailure(string(output.Line)); hint != "" {
+					helperHint = hint
+				}
 			}
 			continue
 		}
@@ -51,10 +55,15 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 			Message          string          `json:"message"`
 			StructuredOutput json.RawMessage `json:"structured_output"`
 			Error            json.RawMessage `json:"error"`
+			Payload          json.RawMessage `json:"payload"`
+			ApprovalPolicy   json.RawMessage `json:"approval_policy"`
 			Item             struct {
-				Type    string `json:"type"`
-				Text    string `json:"text"`
-				Message string `json:"message"`
+				Type             string `json:"type"`
+				Text             string `json:"text"`
+				Message          string `json:"message"`
+				Status           string `json:"status"`
+				ExitCode         *int   `json:"exit_code"`
+				AggregatedOutput string `json:"aggregated_output"`
 			} `json:"item"`
 		}
 		if json.Unmarshal(output.Line, &envelope) != nil || envelope.Type == "" {
@@ -68,9 +77,27 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 			switch envelope.Type {
 			case "thread.started":
 				result.SessionID = envelope.ThreadID
+			case "turn_context", "turn.context":
+				// Only a structured runtime observation can attest the policy.
+				// Do not infer it from CLI arguments or an Agent's text.
+				observed := codexApprovalObservation(envelope.ApprovalPolicy, envelope.Payload)
+				if observed == "mismatch" {
+					approvalObservation = observed
+					s.Stop()
+				} else if approvalObservation != "mismatch" && observed != "" {
+					approvalObservation = observed
+				}
 			case "item.completed":
 				if envelope.Item.Type == "agent_message" {
 					result.OutputText = envelope.Item.Text
+				} else if envelope.Item.Type == "command_execution" && envelope.Item.ExitCode != nil {
+					// Negative internal status is distinct from ordinary command
+					// failures. Only a later successful command clears it.
+					if *envelope.Item.ExitCode < 0 && (envelope.Item.Status == "failed" || envelope.Item.Status == "completed") {
+						formalFailure = codexFormalCommandFailure(envelope.Item.AggregatedOutput)
+					} else if *envelope.Item.ExitCode == 0 && envelope.Item.Status == "completed" {
+						formalFailure = ""
+					}
 				} else if envelope.Item.Type == "error" {
 					commandDiagnostic, transientDiagnostic = classifyCodexError(envelope.Item.Message, commandDiagnostic, transientDiagnostic)
 				}
@@ -130,6 +157,18 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 		protocolErr = errors.Join(protocolErr, ErrProtocol)
 	}
 	inputErr := <-inputDone
+	if def.Protocol == ProtocolCodex {
+		if formalFailure == "windows_command_not_started" && helperHint != "" {
+			formalFailure = helperHint
+		}
+		if approvalObservation == "mismatch" {
+			formalFailure = "windows_approval_policy_mismatch"
+		}
+		result.ApprovalObservation = approvalObservation
+		if formalFailure != "" && ctx.Err() == nil {
+			commandDiagnostic = preflightFailure(formalFailure, result.TreeStopped).executionError()
+		}
+	}
 	if waitErr != nil || protocolErr != nil || inputErr != nil || result.ExitCode != 0 {
 		// A transient structured host error may explain an independently
 		// failed process/turn, but not a completed successful recovery.

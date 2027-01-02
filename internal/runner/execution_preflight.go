@@ -2,7 +2,9 @@ package runner
 
 import (
 	"context"
+	"coordica/internal/networkconfig"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -41,6 +43,15 @@ func (r *Runner) preflightConfigKey(c domain.Capability, def agent.Definition, r
 	sort.Strings(env)
 	for _, value := range env {
 		fmt.Fprintf(h, "%q;", value)
+	}
+	for _, component := range []networkconfig.Component{networkconfig.Model, networkconfig.Sandbox} {
+		effective, err := networkconfig.ResolveLocal(component)
+		if err != nil {
+			fmt.Fprint(h, "invalid;")
+			continue
+		}
+		b, _ := json.Marshal(effective)
+		h.Write(b)
 	}
 	fmt.Fprintf(h, "%q;%q;%q;%q;%q;", c.Tool, c.Version, role, r.config.Executables[c.Tool], r.config.DataDir)
 	names := def.Executables
@@ -141,7 +152,12 @@ func (r *Runner) collectExecutionPreflights(ctx context.Context, capabilities []
 	for _, target := range targets {
 		cached, ok := r.preflightCache[target.key]
 		if ok && time.Now().Before(cached.expires) {
-			results = append(results, cached.receipt)
+			receipt := cached.receipt
+			if _, held := r.formalHold(target.role); held {
+				receipt.Ready = false
+				receipt.Code = "windows_execution_unready"
+			}
+			results = append(results, receipt)
 			continue
 		}
 		priority := 1
@@ -218,7 +234,7 @@ func localWindowsPreflight() bool { return runtime.GOOS == "windows" }
 // Unknown probe tree state is a separate persistent admission barrier. No
 // ordinary launch or restart may clear it merely from a missing PID.
 func (r *Runner) preflightBlocked() bool {
-	if r.preflightUnknown || r.preflightRunning || r.reprobeAfterFailure.Load() {
+	if r.preflightUnknown || r.preflightRunning || r.reprobeAfterFailure.Load() || r.formalHoldWriteFailed.Load() || r.formalRunning.Load() {
 		return true
 	}
 	_, err := os.Lstat(filepath.Join(r.config.DataDir, "preflight-unknown.json"))

@@ -438,6 +438,12 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		completion.Status = "stopped"
 	}
 	if err != nil {
+		if persist := r.rememberFormalFailure(assignment.Run, err); persist != nil {
+			err = errors.Join(err, persist)
+			// Stop new local admission when the refusal cannot be saved.
+			// Preserve the independently measured tree-stop state.
+			r.formalHoldWriteFailed.Store(true)
+		}
 		if assignment.Run.Kind == "implement" && ctx.Err() == nil && errors.Is(err, agent.ErrDSHPromptRejected) {
 			completion.Status = domain.CompletionTerminalFailure
 		}

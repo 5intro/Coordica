@@ -51,6 +51,7 @@ func newEmbeddedCenterRunner(ctx context.Context, s *app.Service, api *httpapi.S
 	if err != nil {
 		return nil, err
 	}
+	r.ReportRuntimeInfo = true
 	r.LocalAdmission = func(ctx context.Context) bool { return s.CenterLocalAdmission(ctx, registered.NodeID) }
 	r.OnEvent = func(event runner.Event) {
 		// Do not print command output or process environment in Center logs.

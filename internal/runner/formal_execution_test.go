@@ -1,0 +1,38 @@
+package runner
+
+import (
+	"coordica/internal/agent"
+	"coordica/internal/domain"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+)
+
+func TestFormalExecutionHoldSurvivesBasicProbeAndOriginalRole(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { respond(w, nil) }))
+	defer server.Close()
+	r := testRunner(t, server)
+	r.windowsPreflight = true
+	run := domain.Run{Tool: "codex", Kind: "implement", Model: "gpt-6.1-sol"}
+	if err := r.rememberFormalFailure(run, &agent.ExecutionPreflightError{Code: "windows_helper_init_failed", TreeStopped: true}); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := New(r.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored.windowsPreflight = true
+	caps := []domain.Capability{{Tool: "codex", Available: true, Review: true}}
+	for _, target := range restored.preflightTargets(caps) {
+		receipt := domain.ExecutionPreflightReceipt{Tool: target.tool, Role: target.role, Ready: true, Code: "ready", IsolationRead: true}
+		restored.preflightCache[target.key] = cachedExecutionPreflight{receipt: receipt, expires: time.Now().Add(time.Minute)}
+	}
+	result := restored.collectExecutionPreflights(t.Context(), caps, false)
+	if len(result) != 2 || result[0].Ready || !result[0].IsolationRead || !result[1].Ready {
+		t.Fatalf("role-specific refusal lost: %+v", result)
+	}
+	if hold, ok := restored.formalHold("implement"); !ok || hold.Code != "windows_helper_init_failed" || hold.Model != run.Model {
+		t.Fatal(hold)
+	}
+}

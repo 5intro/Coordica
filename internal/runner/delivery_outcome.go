@@ -235,6 +235,10 @@ func (o deliveryObservation) report(kind, artifactType string, c domain.Complete
 			case "environment_unready":
 				out.DiagnosticCode = "environment_unready"
 				out.Diagnosis = "执行环境预检未通过"
+				if code := agent.ExecutionFailureCode(err); formalFailureCode(code) {
+					out.DiagnosticCode = code
+					out.Diagnosis = agent.ExecutionFailureDetail(err, c.Quiescent)
+				}
 			case "command_denied":
 				out.DiagnosticCode = "command_denied"
 				out.Diagnosis = "已授权执行命令未能启动或被拒绝"
