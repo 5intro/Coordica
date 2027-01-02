@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -130,6 +131,7 @@ func (c TestCatalog) SourceIndex(ctx context.Context, a Actor, commit string) (d
 	// Reuse the read-only, already authorized execution projection. Only exact
 	// fixed SHA and complete structured reports can provide observed case facts.
 	var records []domain.TestExecution
+	attempts := map[string]domain.TestSourceEvidence{}
 	err = c.Service.DB.View(ctx, func(tx *store.Tx) error {
 		runs, err := store.TestSourceRuns(tx, out.Commit)
 		if err != nil {
@@ -138,6 +140,24 @@ func (c TestCatalog) SourceIndex(ctx context.Context, a Actor, commit string) (d
 		for _, run := range runs {
 			if record, ok := runTestExecution(run); ok {
 				records = append(records, record)
+				var pin sourceCasePin
+				if err := tx.Get("test_source_case_pin", run.TaskID, &pin); err != nil {
+					if !errors.Is(err, domain.ErrNotFound) {
+						return err
+					}
+				} else if pin.Commit == out.Commit && pin.CaseID != "" {
+					if _, seen := attempts[pin.CaseID]; !seen {
+						state := "unreported"
+						if len(record.Checks) == 1 && record.Checks[0].Name == pin.CheckName {
+							check := record.Checks[0]
+							state = testreport.GoCase(check.Output, pin.ExternalID)
+							if state == "passed" && (record.Result != "passed" || !check.Passed || check.ExitCode != 0) {
+								state = "incomplete_suite"
+							}
+						}
+						attempts[pin.CaseID] = domain.TestSourceEvidence{ExecutionID: record.ID, CompletedAt: record.CompletedAt, TaskID: record.TaskID, NodeID: record.NodeID, CheckName: pin.CheckName, State: state}
+					}
+				}
 			}
 		}
 		return nil
@@ -146,6 +166,13 @@ func (c TestCatalog) SourceIndex(ctx context.Context, a Actor, commit string) (d
 		return out, err
 	}
 	attachSourceResults(&out, records, files)
+	for i := range out.Entries {
+		e := &out.Entries[i]
+		if attempt, ok := attempts[e.ID]; ok && attempt.CompletedAt != nil && (e.Evidence == nil || e.Evidence.CompletedAt == nil || !attempt.CompletedAt.Before(*e.Evidence.CompletedAt)) {
+			e.State = attempt.State
+			e.Evidence = &attempt
+		}
+	}
 	return out, nil
 }
 

@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +14,7 @@ import (
 	"coordica/internal/gitops"
 )
 
-func explorerFixture(t *testing.T) (*itFixture, string) {
+func explorerFixture(t *testing.T, extra ...map[string]string) (*itFixture, string) {
 	t.Helper()
 	f := newITFixture(t)
 	ctx := context.Background()
@@ -31,6 +32,11 @@ func explorerFixture(t *testing.T) (*itFixture, string) {
 		"src/test_refund.py":              "def test_refund():\n    assert True\n",
 		"src/private/.env/test_secret.py": "def test_secret(): pass\n",
 		"src/example.go":                  "package src\n",
+	}
+	for _, values := range extra {
+		for name, body := range values {
+			files[name] = body
+		}
 	}
 	for name, body := range files {
 		p := filepath.Join(seed, filepath.FromSlash(name))
@@ -192,6 +198,79 @@ func TestSourceExplorerNarrowCheckRejectsBroaderAndUntrustedSelectors(t *testing
 	for _, args := range [][]string{{"test", "-json", "."}, {"test", "-json", "-exec", "unknown", "./..."}, {"test", "-json", "./other"}, {"test", "-json", "-run", "Other", "./..."}} {
 		if _, ok := narrowGoCheck(domain.Check{Command: "go", Args: args}, "src/example_test.go", "TestWorks"); ok {
 			t.Fatal(args)
+		}
+	}
+}
+
+func TestSourceExplorerNoMatchingPlatformCaseIsNotVerified(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("Go missing")
+	}
+	excludedOS := "linux"
+	if runtime.GOOS == "linux" {
+		excludedOS = "windows"
+	}
+	f, head := explorerFixture(t, map[string]string{"src/only_" + excludedOS + "_test.go": "package src\nimport \"testing\"\nfunc TestExcluded(t *testing.T) { t.Fatal(\"should never run\") }\n"})
+	c := TestCatalog{Service: f.s}
+	ctx := context.Background()
+	raw, err := f.s.SaveTestSuite(ctx, f.owner, "no-match-suite", domain.TestSuiteSave{Suite: domain.TestSuite{ID: "go_suite", Name: "Go checks", Stage: "project", Enabled: true, Checks: []domain.Check{{Name: "go-tests", Command: "go", Args: []string{"test", "-json", "./..."}, TimeoutSeconds: 120}}}})
+	suite := itDecode[domain.TestSuite](t, raw, err)
+	page, err := c.SourceIndex(ctx, f.owner, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sel domain.TestSourceEntry
+	for _, v := range page.Entries {
+		if v.Name == "TestExcluded" {
+			sel = v
+		}
+	}
+	if sel.ID == "" {
+		t.Fatal("excluded declaration should remain inspectable")
+	}
+	in := domain.SourceCaseVerificationRequest{Commit: head, Path: sel.Path, CaseID: sel.ID, SuiteID: suite.ID, SuiteVersion: suite.Version, CheckName: "go-tests"}
+	raw, err = c.StartSourceCase(ctx, f.owner, "excluded-case", in)
+	task := itDecode[domain.Task](t, raw, err)
+	resumeITProject(t, f)
+	if err := (&VerificationWorker{Integration: f.w}).Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, r := range f.snapshot(t).Runs {
+		if r.TaskID == task.ID {
+			found = true
+			if r.TestReport == nil || len(r.TestReport.Checks) != 1 || r.TestReport.Checks[0].ExitCode != 0 || !r.TestReport.Checks[0].Passed || !strings.Contains(r.TestReport.Checks[0].Output, "no tests to run") {
+				t.Fatal("control did not reproduce zero selected tests", r.TestReport, r.Detail)
+			}
+			if r.State != "failed" || r.FailureKind != "check_configuration" || !strings.Contains(r.Detail, "未执行所选测试") {
+				t.Fatal("zero matched tests need explicit configuration diagnosis", r.State, r.FailureKind, r.Detail)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing run")
+	}
+	for _, t0 := range f.snapshot(t).Tasks {
+		if t0.ID == task.ID && (t0.State == "verified" || t0.HoldReason != "check_configuration") {
+			t.Fatal("zero matched tests wrongly verified task")
+		}
+	}
+	page, err = c.SourceIndex(ctx, f.owner, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range page.Entries {
+		if v.Name == "TestExcluded" && (v.State != "unrun" || v.Evidence == nil || v.Evidence.TaskID != task.ID) {
+			t.Fatal("no-match attempt not linked", v)
+		}
+	}
+}
+
+func TestSourceExplorerNarrowCheckDisablesGoCache(t *testing.T) {
+	for _, args := range [][]string{{"test", "-json", "./..."}, {"test", "-json", "-count=1", "./..."}} {
+		check, ok := narrowGoCheck(domain.Check{Command: "go", Args: args}, "src/example_test.go", "TestWorks")
+		if !ok || strings.Count(strings.Join(check.Args, " "), "-count=1") != 1 {
+			t.Fatal(check, ok)
 		}
 	}
 }

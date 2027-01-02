@@ -78,7 +78,7 @@ export function SourceExplorer({snapshot,client,refresh,active=true}:TestingProp
       <div><span>发现用例</span><strong>{current?cases.length:'—'}</strong></div>
       <div><span>最近报告通过</span><strong>{current?observed.filter(e=>e.state==='passed').length:'—'}</strong></div>
       <div><span>失败 / 环境异常</span><strong>{current?observed.filter(e=>e.state==='failed'||e.state==='environment_error').length:'—'}</strong></div>
-      <div><span>未获用例回执</span><strong>{current?cases.filter(e=>!e.evidence).length:'—'}</strong></div>
+      <div><span>未获用例回执</span><strong>{current?cases.filter(e=>!e.evidence||e.state==='unrun'||e.state==='unreported').length:'—'}</strong></div>
       <div><span>仅文件识别</span><strong>{current?entries.filter(e=>e.kind==='file').length:'—'}</strong></div>
     </div>
     <div className="explorer-filters">
@@ -101,9 +101,10 @@ export function SourceExplorer({snapshot,client,refresh,active=true}:TestingProp
           {!filtered.length&&<p>暂无匹配条目。</p>}
         </aside>
         <article className="panel explorer-detail">
-          {choice?<><div className="explorer-title"><h3>{choice.name}</h3><span className={'case-state '+choice.state}>{labels[choice.state]??'状态未知'}</span></div>
+          {choice?<><div className="explorer-title"><h3>{choice.name}</h3><span className={'case-state '+choice.state}>{choice.state==='unrun'&&choice.evidence?'未匹配 / 未执行':labels[choice.state]??'状态未知'}</span></div>
             <p className="explorer-path">{choice.path}:{choice.line}</p><p><code>{commit.slice(0,12)}</code> · {choice.kind==='go_test'?'源码声明':choice.kind==='reported_case'?'结构化执行报告':'测试文件（不是已发现单项用例）'}</p>
             {choice.external_id&&<small>{choice.external_id}</small>}
+            {choice.evidence&&(choice.state==='unrun'||choice.state==='unreported')&&<p className="hold">检查已返回，但没有所选用例的完整执行证据；不计为通过。</p>}
             {choice.evidence?<dl className="testing-facts"><dt>实际执行节点</dt><dd>{snapshot.nodes?.find(n=>n.id===choice.evidence?.node_id)?.name??choice.evidence.node_id}</dd><dt>检查</dt><dd>{choice.evidence.check_name}</dd><dt>报告时间</dt><dd>{choice.evidence.completed_at?time(choice.evidence.completed_at):'未记录'}</dd><dt>任务</dt><dd><a href={'#tasks?id='+encodeURIComponent(choice.evidence.task_id)}>{snapshot.tasks?.find(t=>t.id===choice.evidence?.task_id)?.title??'查看关联任务'}</a></dd><dt>历史证据</dt><dd><a href={'#testing?section=records&executionId='+encodeURIComponent(choice.evidence.execution_id)}>查看原始执行记录 →</a></dd></dl>:<p>尚无对应固定版本的真实用例报告。旧节点或普通检查只有命令级回执，不会被计为用例通过。</p>}
             <SourceCaseRun key={choice.id+commit} choice={choice} commit={commit} snapshot={snapshot} client={client} refresh={refresh}/><a href={'#testing?section=cases&sourcePath='+encodeURIComponent(choice.path)+'&sourceName='+encodeURIComponent(choice.name)+'&sourceExternal='+encodeURIComponent(choice.external_id??'')+'&sourceReport='+(choice.kind==='reported_case'?'junit':'go-json')}>新增关联测试条目 →</a>
           </>:<p>选择一个测试用例或文件。</p>}
@@ -141,7 +142,7 @@ function SourceCaseRun({choice,commit,snapshot,client,refresh}: Pick<TestingProp
       setTask(value);refresh();
     }catch(e){setError(messageOf(e))}finally{setBusy(false)}
   }
-  return <div className="explorer-run"><h4>执行测试</h4>{choice.kind==='go_test'&&options.length>0?<><Field label="选择已注册 Go 检查"><select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">选择套件与检查</option>{options.map(o=><option key={o.key} value={o.key}>{o.suite.name} · {o.check.name}</option>)}</select></Field><p className="muted">中心执行固定提交的单项诊断；可能执行包初始化及 TestMain。不会替代完整套件或需求验收。{snapshot.project?.paused?'项目当前暂停，将仅排队。':''}</p><button className="primary" disabled={!selection||busy} onClick={()=>void execute()}>{busy?'正在创建…':'运行此 Go 用例'}</button></>:<p>当前用例没有可安全缩窄的已注册检查。</p>}
+  return <div className="explorer-run"><h4>执行测试</h4>{choice.kind==='go_test'&&options.length>0?<><Field label="选择已注册 Go 检查"><select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">选择套件与检查</option>{options.map(o=><option key={o.key} value={o.key}>{o.suite.name} · {o.check.name}</option>)}</select></Field><p className="muted">中心执行固定提交的单项诊断，禁用 Go 测试缓存；可能执行包初始化及 TestMain。不会替代完整套件或需求验收。{snapshot.project?.paused?'项目当前暂停，将仅排队。':''}</p><button className="primary" disabled={!selection||busy} onClick={()=>void execute()}>{busy?'正在创建…':'运行此 Go 用例'}</button></>:<p>当前用例没有可安全缩窄的已注册检查。</p>}
     {error&&<Feedback error={error}/>}
     {task&&<p role="status">验证任务已创建，<a href={'#tasks?id='+encodeURIComponent(task.id)}>查看任务 →</a></p>}
     <p><a href="#testing?section=execution">执行完整注册套件 →</a></p></div>
