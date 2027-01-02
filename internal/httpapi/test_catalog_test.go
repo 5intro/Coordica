@@ -46,6 +46,14 @@ func TestCatalogHTTPAuthorityStrictInputAndPublicContract(t *testing.T) {
 			}
 		}
 	}
+	for _, route := range []struct{ method, path string }{{"GET", "tests/source-index"}, {"GET", "tests/source-file"}, {"POST", "tests/source-case/run"}} {
+		if w := boundaryRequest(f.server.AdminHandler(), route.method, "/api/v1/"+route.path, f.node.Token, "{}"); w.Code != http.StatusForbidden {
+			t.Fatal("node got owner test Explorer", w.Code)
+		}
+		if w := boundaryRequest(f.server.RunnerHandler(), route.method, "/api/v1/"+route.path, f.owner, "{}"); w.Code != http.StatusNotFound {
+			t.Fatal("remote listener exposes Explorer", w.Code)
+		}
+	}
 	for _, query := range []string{"limit=51", "limit=1&limit=2", "after=../x", "category=invalid", "unknown=1"} {
 		if w := boundaryRequest(f.server.AdminHandler(), "GET", "/api/v1/tests/cases?"+query, f.owner, ""); w.Code != 400 {
 			t.Fatal("invalid query accepted", query, w.Code)

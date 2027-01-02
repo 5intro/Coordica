@@ -2612,6 +2612,7 @@ export interface CriterionRef {
   criterion_id: string;
 }
 export interface TestCase {
+  source_path?: string;
   id: string;
   version: number;
   name: string;
@@ -2640,6 +2641,48 @@ export interface TestCaseQuery {
 export interface TestCasePage {
   items: (TestCase)[] | null;
   next: string;
+}
+export interface TestSourceIndex {
+  commit: string;
+  entries: (TestSourceEntry)[] | null;
+  omitted_files: number;
+  truncated: boolean;
+}
+export interface TestSourceEntry {
+  id: string;
+  name: string;
+  path: string;
+  language: string;
+  kind: string;
+  line: number;
+  end_line: number;
+  external_id?: string;
+  state: string;
+  evidence?: TestSourceEvidence | null;
+}
+export interface TestSourceEvidence {
+  execution_id: string;
+  completed_at?: string | null;
+  task_id: string;
+  node_id: string;
+  check_name: string;
+  state: string;
+}
+export interface TestSourceFile {
+  commit: string;
+  path: string;
+  language: string;
+  digest: string;
+  text: string;
+  redacted: boolean;
+}
+export interface SourceCaseVerificationRequest {
+  commit: string;
+  path: string;
+  case_id: string;
+  suite_id: string;
+  suite_version: number;
+  check_name: string;
 }
 export interface AcceptanceCriterion {
   id: string;

@@ -56,7 +56,7 @@ func publicTypes() []any {
 }
 
 func publicTestCatalogTypes() []any {
-	return []any{domain.CriterionRef{}, domain.TestCase{}, domain.TestCaseSave{}, domain.TestCaseQuery{}, domain.TestCasePage{},
+	return []any{domain.CriterionRef{}, domain.TestCase{}, domain.TestCaseSave{}, domain.TestCaseQuery{}, domain.TestCasePage{}, domain.TestSourceIndex{}, domain.TestSourceEntry{}, domain.TestSourceEvidence{}, domain.TestSourceFile{}, domain.SourceCaseVerificationRequest{},
 		domain.AcceptanceCriterion{}, domain.AcceptancePlan{}, domain.AcceptanceSave{}, domain.TestCaseSummary{}, domain.CaseEvidence{},
 		domain.CriterionCoverage{}, domain.AcceptanceCoverage{}, domain.TestGap{}, domain.TestSupplementRequest{}, domain.TestSupplementPlan{},
 		domain.AcceptanceSignoff{}, domain.AcceptanceSignoffRequest{}, domain.AcceptanceSignoffStatus{}}

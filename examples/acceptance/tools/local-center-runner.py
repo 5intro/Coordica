@@ -325,7 +325,8 @@ def verify_dispatch(root, evidence):
     return [item["stage"] for item in journal]
 
 
-def acceptance(binary, root, pilot=False, directed=False):
+def acceptance(binary, root, pilot=False, directed=False, runner_binary=None):
+    runner_binary = runner_binary or binary
     env = isolated_env(root)
     source, bare, baseline = initialize_sample(root, env)
     fake = root / "codex-fixture"
@@ -333,11 +334,20 @@ def acceptance(binary, root, pilot=False, directed=False):
     fake.chmod(0o700)
     with center(binary, root, env, fake, "center.log", pilot) as (api, center_child):
         baseline_digest = confirm_baseline(api, center_child, source, bare, baseline)
-        node_id = pair_runner(binary, root, env, api, fake)
+        node_id = pair_runner(runner_binary, root, env, api, fake)
         goal_version, requirement_id = admit_goal(api, center_child)
-        with process([binary, "runner", "--data", str(root / "runner"), "--console-listen", "off"],
+        with process([runner_binary, "runner", "--data", str(root / "runner"), "--console-listen", "off"],
                      root, env, root / "runner.log") as runner_child:
             evidence = run_one_task(api, center_child, runner_child, node_id, goal_version, requirement_id, baseline, pilot, directed)
+            if runner_binary != binary:
+                fixed = evidence["candidate_commit"]
+                explorer = api.call("tests/source-index?commit="+fixed)
+                test = next((item for item in explorer["entries"] if item["path"]=="test/greeting.test.mjs"), None)
+                require(test and explorer["commit"]==fixed, "new Center could not discover actual old-Runner candidate tests")
+                source = api.call("tests/source-file?commit="+fixed+"&path=test%2Fgreeting.test.mjs")
+                require(source["commit"]==fixed and source["path"]=="test/greeting.test.mjs" and "test(" in source["text"],
+                        "Explorer source did not match fixed candidate")
+                require(not test.get("evidence"), "legacy command-only evidence falsely became a per-case result")
         require(evidence["baseline_digest"] == baseline_digest, "Run used an unconfirmed baseline")
         stages = verify_dispatch(root, evidence)
     with center(binary, root, env, fake, "center-reopened.log", pilot) as (api, _):
@@ -361,6 +371,7 @@ def acceptance(binary, root, pilot=False, directed=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--coordica", type=Path, required=True, help="compiled local Coordica executable")
+    parser.add_argument("--runner-coordica", type=Path, help="optional independently verified older Runner binary for compatibility testing")
     parser.add_argument("--keep", action="store_true", help="retain private temporary data and process logs")
     routing = parser.add_mutually_exclusive_group()
     routing.add_argument("--codex-pilot", action="store_true", help="explicitly pin the sample implementation using the fixed trial API")
@@ -370,7 +381,7 @@ def main():
     binary = str(args.coordica.resolve(strict=True))
     root = Path(tempfile.mkdtemp(prefix="coordica-acceptance-")).resolve()
     try:
-        print(json.dumps(acceptance(binary, root, args.codex_pilot, args.directed), indent=2))
+        print(json.dumps(acceptance(binary, root, args.codex_pilot, args.directed, str(args.runner_coordica.resolve(strict=True)) if args.runner_coordica else None), indent=2))
     finally:
         if args.keep:
             print(f"Private acceptance data: {root}", file=sys.stderr)

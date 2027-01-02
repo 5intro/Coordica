@@ -8,7 +8,7 @@ import { Testing } from './TestingWorkspace';
 afterEach(() => window.history.replaceState({}, '', '#'));
 
 it('reloads the current plan on return and replaces stale references instead of presenting them as linked', async () => {
-  window.history.replaceState({}, '', '#testing');
+  window.history.replaceState({}, '', '#testing?section=cases');
   const requirement = { id: 'req', version: 1, content_revision: 1, title: 'Payment', body: 'Once', state: 'active', created_at: '' };
   let plan: AcceptancePlan = { requirement_id: 'req', revision: 1, version: 1,
     criteria: [{ id: 'once', title: 'Payment once', method: 'automated' }] };

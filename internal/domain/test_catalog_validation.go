@@ -21,7 +21,7 @@ func ValidateTestCase(v TestCase) error {
 		}
 		seen[category] = true
 	}
-	if v.ReportFormat != "" && v.ReportFormat != "go-json" {
+	if v.ReportFormat != "" && v.ReportFormat != "go-json" && v.ReportFormat != "junit" {
 		return Fail("invalid_input", "不支持此报告格式")
 	}
 	if v.Implemented && (!ChatIdentifier.MatchString(v.SuiteID) || !ChatText(v.CheckName, 128, true)) {
@@ -29,6 +29,9 @@ func ValidateTestCase(v TestCase) error {
 	}
 	if v.ReportFormat == "go-json" && (len(strings.Split(v.ExternalID, "#")) != 2 || !ChatText(v.ExternalID, 1024, true)) {
 		return Fail("invalid_input", "Go 测试标识应为 package#TestName")
+	}
+	if v.ReportFormat == "junit" && (v.SourcePath == "" || len(strings.Split(v.ExternalID, "#")) != 2 || strings.HasSuffix(v.ExternalID, "#") || !ChatText(v.ExternalID, 1024, true)) {
+		return Fail("invalid_input", "JUnit 测试标识应为 classname#name，并绑定报告中的相对源码文件")
 	}
 	seen = map[string]bool{}
 	for _, ref := range v.Coverage {
