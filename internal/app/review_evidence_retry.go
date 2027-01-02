@@ -128,6 +128,28 @@ func retryEvidenceCandidate(tx *store.Tx, s *Service, actor Actor, t *domain.Tas
 		return domain.Fail("conflict", "原生产停止回执或当前检查计划无法核对；需 Center 核对固定候选")
 	}
 	state := "reviewing"
+	if evidence.Validation == nil && c.CheckRunID == "" {
+		// Older records may have retained the verified check output and Run
+		// but lost the candidate's index. Only an exact unique stopped
+		// receipt may restore that index; never choose between alternatives.
+		id, e := historicalValidationReceipt(tx, *t, p, *c, r, *evidence.Source)
+		if e != nil {
+			return e
+		}
+		if id != "" {
+			c.CheckRunID = id
+			evidence, e = fixedReviewEvidence(tx, *t, p, c)
+			if e != nil {
+				return e
+			}
+			if evidence == nil || evidence.Validation == nil || evidence.Validation.ID != id {
+				return domain.Fail("conflict", "历史检查回执无法重新核验")
+			}
+			if e = s.audit(tx, actor, "review.validation_receipt_relinked", c.ID, id); e != nil {
+				return e
+			}
+		}
+	}
 	if evidence.Validation == nil {
 		// A missing receipt can be recovered by the same C with the same
 		// check plan. Never override known failed output/configuration checks.
@@ -160,4 +182,35 @@ func retryEvidenceCandidate(tx *store.Tx, s *Service, actor Actor, t *domain.Tas
 	t.Retries++
 	t.HoldReason, t.CurrentRunID = hold, ""
 	return s.audit(tx, actor, "review.evidence_retry", c.ID, r.ID+": "+reason)
+}
+
+// Do not reconstruct a missing validation result. Match the unchanged,
+// persisted candidate check data against an exact actual historical Run.
+// A nonempty existing index, conflicting receipt, uncertain stop, or
+// multiple matches must never be replaced by a guessed success.
+func historicalValidationReceipt(tx *store.Tx, t domain.Task, p domain.Project, c domain.Candidate, review domain.Run, source domain.ReviewRunEvidence) (string, error) {
+	if c.CheckRunID != "" || c.CheckPlan == nil || !domain.ChecksPassed(c.CheckPlan.Checks, c.Checks) {
+		return "", nil
+	}
+	runs, err := store.List[domain.Run](tx, "run")
+	if err != nil {
+		return "", err
+	}
+	found := ""
+	for _, v := range runs {
+		if v.Kind != "validation" || v.CandidateID != c.ID || v.Base != c.Commit || v.CheckPlanDigest != c.CheckPlan.Digest {
+			continue
+		}
+		// Any matching candidate/plan but wrong authority, missing stop, or
+		// different output is evidence of a conflict, not proof of success.
+		if v.ID == "" || !receiptMatchesTask(v, t, p) || !finishedReviewEvidence(v) || v.Generation <= source.Generation || v.Generation >= review.Generation ||
+			v.FinishedAt.After(review.StartedAt) || !reflect.DeepEqual(v.CheckResults, c.Checks) || !domain.ChecksPassed(c.CheckPlan.Checks, v.CheckResults) {
+			return "", domain.Fail("conflict", "历史检查回执与当前候选、授权或停止证据不一致")
+		}
+		if found != "" {
+			return "", domain.Fail("conflict", "存在多个匹配的历史检查回执，需核对原记录")
+		}
+		found = v.ID
+	}
+	return found, nil
 }

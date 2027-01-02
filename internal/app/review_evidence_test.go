@@ -193,3 +193,71 @@ func TestMixedEvidenceAndCodeFindingRetainsDirectedRepair(t *testing.T) {
 		t.Fatal("repair did not retain source", next)
 	}
 }
+
+func TestHistoricalValidationReceiptRelinkDoesNotRegenerateCode(t *testing.T) {
+	for _, tc := range []string{"unique", "ambiguous", "wrong authority", "unknown stop", "different output"} {
+		t.Run(tc, func(t *testing.T) {
+			f := newITFixture(t)
+			ctx := context.Background()
+			f.implement(t, "src/feature.txt")
+			c := f.candidate(t)
+			a := f.claim(t, "review")
+			_, err := f.s.Complete(ctx, f.node, "legacy-receipt-only", a.Run.ID, domain.CompleteRequest{Generation: a.Run.Generation, Status: "succeeded", Quiescent: true, SessionID: "fixture", Review: testReview(a, domain.Review{Candidate: c.Commit, Verdict: "blocked", Summary: "Missing external receipt", Findings: []string{}})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = f.s.DB.Update(ctx, func(tx *store.Tx) error {
+				var fixed domain.Candidate
+				if e := tx.Get("candidate", c.ID, &fixed); e != nil {
+					return e
+				}
+				var run domain.Run
+				if e := tx.Get("run", fixed.CheckRunID, &run); e != nil {
+					return e
+				}
+				fixed.CheckRunID = ""
+				switch tc {
+				case "ambiguous":
+					run.ID = ID("run_")
+					if e := tx.Put("run", run.ID, run); e != nil {
+						return e
+					}
+				case "wrong authority":
+					run.AuthorizationVersion++
+					if e := tx.Put("run", run.ID, run); e != nil {
+						return e
+					}
+				case "unknown stop":
+					run.Quiescent = false
+					if e := tx.Put("run", run.ID, run); e != nil {
+						return e
+					}
+				case "different output":
+					run.CheckResults[0].Output += " altered"
+					if e := tx.Put("run", run.ID, run); e != nil {
+						return e
+					}
+				}
+				return tx.Put("candidate", fixed.ID, fixed)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			before := f.snapshot(t)
+			old := f.candidate(t)
+			task := before.Tasks[0]
+			raw, err := RetryReviewEvidence(ctx, f.s, f.owner, "relink", task.ID, reviewInputRetryRequest(task, old))
+			if tc != "unique" {
+				if err == nil || f.candidate(t).CheckRunID != "" || !reflect.DeepEqual(before.Tasks, f.snapshot(t).Tasks) {
+					t.Fatalf("conflicting receipt adopted: %v", err)
+				}
+				return
+			}
+			next := itDecode[domain.Task](t, raw, err)
+			after := f.snapshot(t)
+			got := f.candidate(t)
+			if got.CheckRunID != c.CheckRunID || got.Commit != c.Commit || got.State != "reviewing" || next.Repairs != task.Repairs || next.Retries != task.Retries+1 || len(after.Runs) != len(before.Runs) {
+				t.Fatal("did not preserve fixed verified evidence", got, next)
+			}
+		})
+	}
+}
