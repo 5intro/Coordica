@@ -259,7 +259,13 @@ func TestBootstrapInspectsOnlyVersionsAndSavesPrivateProfile(t *testing.T) {
 	t.Setenv("MCP_FIXTURE_ARGV_LOG", log)
 	t.Setenv("MCP_FIXTURE_API_KEY", "fixture-sensitive-value")
 	profilePath := filepath.Join(t.TempDir(), "private", "profile.json")
-	replies := bootstrapReplies(t, Bootstrap{ProfilePath: profilePath}, bootstrapInitialize,
+	// Windows now requires explicit local selection of an unsigned independent CLI.
+	// This is a test-owned executable, not a Store-signed package.
+	bootstrap := Bootstrap{ProfilePath: profilePath}
+	if runtime.GOOS == "windows" {
+		bootstrap.Executables = map[string]string{"codex": filepath.Join(tools, "codex.exe")}
+	}
+	replies := bootstrapReplies(t, bootstrap, bootstrapInitialize,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"inspect_environment","arguments":{},"_meta":{"progressToken":"probe"}}}`,
