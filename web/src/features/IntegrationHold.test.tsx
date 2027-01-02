@@ -104,6 +104,23 @@ describe('P1-17 candidate wait records and safe reconciliation',()=>{
       expect(write).not.toHaveBeenCalled();
     }finally{write.mockRestore();}
   });
+  it('renders exact durable reconciliation observations and links only current affected candidates',()=>{
+    const unknown=candidateWith({...hold,stage:'remote_write_unknown',code:'unconfirmed_remote',intent_id:'op_exact',publication:{
+      expected_commit:'b'.repeat(40),desired_commit:'a'.repeat(40),observed_commit:'b'.repeat(40),
+      observed_at:hold.last_attempt,last_reconcile_at:hold.last_attempt,reconcile_attempts:4,push_attempts:1
+    }},{...fixed,state:'reconciling'});
+    const next={...fixed,id:'candidate-other',commit:'c'.repeat(40)};
+    const other=candidateWith({...hold,candidate_id:next.id,commit:next.commit,stage:'pre_intent_gate',code:'publication_barrier',blocking_candidate_id:unknown.id},next);
+    render(renderCandidate({...snapshotWith(unknown),candidates:[unknown,other]}));
+    const panel=within(screen.getByRole('region',{name:'发布等待与对账'}));
+    expect(panel.getByText('op_exact')).toBeTruthy();
+    expect(panel.getByText('预期主线提交')).toBeTruthy();
+    expect(panel.getByText('目标候选提交')).toBeTruthy();
+    expect(panel.getByText('最近成功读取的远端提交')).toBeTruthy();
+    expect(panel.getByText('对账尝试次数').nextElementSibling?.textContent).toBe('4');
+    expect(panel.getByText('记录的推送尝试次数').nextElementSibling?.textContent).toBe('1');
+    expect(panel.getByRole('link',{name:/ccccccc/}).getAttribute('href')).toBe('#candidates?id='+next.id);
+  });
   it('does not infer current publication permission from a stale or mismatched record',()=>{
     const old=candidateWith({...hold,candidate_version:5,stage:'remote_write_unknown',code:'opaque-secret-string',intent_id:'https://private-host/token'});
     const view=render(renderCandidate(snapshotWith(old)));

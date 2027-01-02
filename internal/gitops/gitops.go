@@ -39,6 +39,7 @@ var (
 	ErrConflict                = errors.New("gitops: merge conflict")
 	ErrNoChanges               = errors.New("gitops: no changes relative to the fixed base")
 	ErrCAS                     = errors.New("gitops: remote reference changed")
+	ErrRemoteRejected          = errors.New("gitops: remote explicitly rejected target reference")
 	ErrUnknown                 = errors.New("gitops: publication result requires reconciliation")
 	ErrOutputLimit             = errors.New("gitops: command output limit exceeded")
 	ErrWorkingDirectoryTooLong = errors.New("gitops: Windows working directory is too long")
@@ -1202,11 +1203,11 @@ func (g *Client) Publish(ctx context.Context, repo, remote, ref string, m, c OID
 	if pushErr == nil && r.Observed == c {
 		return r, nil
 	}
-	if pushErr != nil && !errors.Is(pushErr, process.ErrTreeNotStopped) && explicitLeaseRejection(pushOut, ref) {
+	if pushErr != nil && r.Observed != c && !errors.Is(pushErr, process.ErrTreeNotStopped) && explicitLeaseRejection(pushOut, ref) {
 		return r, errors.Join(ErrCAS, pushErr)
 	}
-	if pushErr != nil && r.Observed == m {
-		return r, pushErr
+	if pushErr != nil && r.Observed != c && !errors.Is(pushErr, process.ErrTreeNotStopped) && explicitRemoteRejection(pushOut, ref) {
+		return r, errors.Join(ErrRemoteRejected, pushErr)
 	}
 	return r, fault("publish", errors.Join(ErrUnknown, pushErr), "query intent and remote before retry")
 }
@@ -1217,6 +1218,18 @@ func explicitLeaseRejection(out []byte, ref string) bool {
 	for _, line := range strings.Split(string(out), "\n") {
 		fields := strings.Split(strings.TrimSuffix(line, "\r"), "\t")
 		if len(fields) == 3 && fields[0] == "!" && strings.HasSuffix(fields[1], ":"+ref) && fields[2] == "[rejected] (stale info)" {
+			return true
+		}
+	}
+	return false
+}
+
+// A Git-generated porcelain rejection for the exact destination is stronger
+// evidence than stderr from a transport or the unchanged old reference.
+func explicitRemoteRejection(out []byte, ref string) bool {
+	for _, line := range strings.Split(string(out), "\n") {
+		fields := strings.Split(strings.TrimSuffix(line, "\r"), "\t")
+		if len(fields) == 3 && fields[0] == "!" && strings.HasSuffix(fields[1], ":"+ref) && strings.HasPrefix(fields[2], "[remote rejected] (") && strings.HasSuffix(fields[2], ")") {
 			return true
 		}
 	}

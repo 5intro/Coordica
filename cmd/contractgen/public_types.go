@@ -18,6 +18,7 @@ func publicTypes() []any {
 	types = append(types, domain.PublicationPolicy{},
 		domain.PublicationRequest{},
 		domain.IntegrationHold{},
+		domain.PublicationObservation{},
 		domain.PublicationTransitionRequest{}, domain.PublicationTransitionConfirmation{}, domain.PublicationTransitionPreview{}, domain.PublicationApprovalPreview{}, domain.PublicationTransitionBlocker{}, domain.PublicationTaskImpact{}, domain.PublicationCandidateImpact{}, domain.PublicationNodeImpact{},
 		domain.CandidateDeliveryMigrationPreviewRequest{}, domain.CandidateDeliveryMigrationRequest{}, domain.CandidateDeliveryMigrationPreview{}, domain.CandidateDeliveryMigrationReceipt{},
 		domain.RemoteCheck{},
