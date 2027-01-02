@@ -5,6 +5,7 @@ package agent
 import (
 	"context"
 	"coordica/internal/networkconfig"
+	"coordica/internal/process"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,7 @@ type Result struct {
 	ApprovalObservation string `json:"approval_observation,omitempty"`
 }
 type Capability struct {
+	DesktopVersion       string        `json:"desktop_version,omitempty"`
 	ExecutableSource     string        `json:"executable_source,omitempty"`
 	DiscoveryCode        string        `json:"discovery_code,omitempty"`
 	DiscoveryTreeUnknown bool          `json:"discovery_tree_unknown,omitempty"`
@@ -116,9 +118,21 @@ func (r *Registry) Execute(ctx context.Context, req Request, onEvent func(Event)
 			return Result{ExitCode: -1}, err
 		}
 	}
-	req.Executable, err = resolveExecutable(def, req.Executable)
-	if err != nil {
-		return Result{ExitCode: -1}, err
+	resolution := r.resolveLocalExecutableContext(ctx, def, req.Executable, true)
+	if resolution.Path == "" {
+		if runtime.GOOS == "windows" && def.Protocol == ProtocolCodex {
+			return Result{ExitCode: -1, TreeStopped: !resolution.TreeUnknown}, preflightFailure("windows_execution_unready", !resolution.TreeUnknown).executionError()
+		}
+		err = errors.New(resolution.Detail)
+		if resolution.TreeUnknown {
+			err = errors.Join(err, process.ErrTreeNotStopped)
+		}
+		return Result{ExitCode: -1, TreeStopped: !resolution.TreeUnknown}, err
+	}
+	req.Executable = resolution.Path
+	if err = verifyResolvedCodex(ctx, def, resolution); err != nil {
+		stopped := !errors.Is(err, process.ErrTreeNotStopped)
+		return Result{ExitCode: -1, TreeStopped: stopped}, preflightFailure("windows_execution_unready", stopped).executionError()
 	}
 	if runtime.GOOS == "windows" && def.Protocol == ProtocolCodex {
 		mode, err := validateWindowsLeaderSandbox()

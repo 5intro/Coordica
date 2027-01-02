@@ -296,7 +296,13 @@ func inspectRegistry(ctx context.Context, registry *agent.Registry, tools []agen
 		}
 		found := bootstrapExecutable{Path: capability.Executable, Version: capability.Version, Available: capability.Available, Authentication: "unknown", Detail: capability.Detail, Structured: capability.Structured, Protocol: capability.Protocol, Cancel: capability.Cancel, Resume: capability.Resume, Review: capability.Review, ReadOnly: capability.ReadOnly}
 		if capability.Executable != "" {
-			result.Profile.Executables[capability.Tool] = capability.Executable
+			if runtime.GOOS == "windows" && capability.Tool == "codex" && (capability.ExecutableSource == "appx_store" || capability.ExecutableSource == "signed_path") {
+				// Empty selection is auto; a legacy explicit package path
+				// is retained solely as a publisher-family selection.
+				result.Profile.Executables[capability.Tool] = overrides[capability.Tool]
+			} else {
+				result.Profile.Executables[capability.Tool] = capability.Executable
+			}
 		}
 		raw, _ := json.Marshal(found)
 		clean := agent.SanitizeEvent(agent.Event{Type: "bootstrap.version", Data: raw})
