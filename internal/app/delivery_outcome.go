@@ -13,6 +13,7 @@ import (
 
 	"coordica/internal/domain"
 	"coordica/internal/gitops"
+	"coordica/internal/process"
 	"coordica/internal/store"
 )
 
@@ -60,7 +61,7 @@ func normalizeDeliveryReport(report *domain.DeliveryOutcomeReport, stopped bool)
 		}
 	}
 	switch report.DiagnosticCode {
-	case "none", "incomplete", "environment", "dependency", "scope", "owner_decision", "unknown", "artifact_pending", "scope_required", "agent_blocked", "explicit_partial", "agent_report_missing", "workspace_unverified", "execution_stopped", "execution_failed", "document_pending", "review_pending", "workspace_timeout", "execution_preflight_failed", "agent_reported_delivered", "agent_uncertain", "execution_timeout", "stop_unconfirmed", "no_change", "environment_unready", "command_denied", "scope_violation", "review_blocked", "windows_helper_canceled", "windows_helper_init_failed", "windows_command_not_started", "windows_approval_policy_mismatch":
+	case "none", "incomplete", "environment", "dependency", "scope", "owner_decision", "unknown", "artifact_pending", "scope_required", "agent_blocked", "explicit_partial", "agent_report_missing", "workspace_unverified", "execution_stopped", "execution_failed", "document_pending", "review_pending", "workspace_timeout", "execution_preflight_failed", "agent_reported_delivered", "agent_uncertain", "execution_timeout", "stop_unconfirmed", "no_change", "environment_unready", "command_denied", "scope_violation", "review_blocked", "windows_execution_unready", "windows_sandbox_probe_failed", "windows_sandbox_read_failed", "windows_sandbox_write_failed", "windows_helper_canceled", "windows_helper_init_failed", "windows_command_not_started", "windows_approval_policy_mismatch":
 		v.DiagnosticCode = report.DiagnosticCode
 	default:
 		v.DiagnosticCode = "unknown"
@@ -104,7 +105,7 @@ func normalizeDeliveryReport(report *domain.DeliveryOutcomeReport, stopped bool)
 	}
 	v.ContinuationConditions = []string{"确认原执行停止", "核对原主机工作区及执行预检", "核对固定材料和授权"}
 	switch v.DiagnosticCode {
-	case "environment", "workspace_unverified", "workspace_timeout", "execution_preflight_failed", "execution_timeout", "environment_unready", "command_denied":
+	case "environment", "workspace_unverified", "workspace_timeout", "execution_preflight_failed", "execution_timeout", "environment_unready", "command_denied", "windows_execution_unready", "windows_sandbox_probe_failed", "windows_sandbox_read_failed", "windows_sandbox_write_failed":
 		v.Diagnosis = "工作区或执行环境尚未证实可用"
 	case "windows_helper_canceled":
 		v.Diagnosis = "Windows 正式执行辅助程序启动被取消；请原机进行正式诊断。基础隔离预检不代表正式执行可用。"
@@ -387,7 +388,17 @@ func (w *Integrator) PreviewDeliveryResume(ctx context.Context, a Actor, id stri
 	return w.prepareDeliveryResume(ctx, a, "", id, in, true, false)
 }
 func (w *Integrator) prepareDeliveryResume(ctx context.Context, a Actor, key, id string, in domain.DeliveryResumeRequest, preview, verification bool) (json.RawMessage, error) {
-	if err := owner(a); err != nil {
+	return w.prepareDeliveryResumeMode(ctx, a, key, id, in, preview, verification, false)
+}
+
+// Automatic mode is internal only; the HTTP-facing wrapper always uses the
+// authenticated Owner. The exact immutable material checks are shared.
+func (w *Integrator) prepareDeliveryResumeMode(ctx context.Context, a Actor, key, id string, in domain.DeliveryResumeRequest, preview, verification, automatic bool) (json.RawMessage, error) {
+	if automatic {
+		if a.ID != "center" || a.Role != "system" || preview || verification {
+			return nil, domain.Fail("forbidden", "仅中心调度可执行已授权的自动接续")
+		}
+	} else if err := owner(a); err != nil {
 		return nil, err
 	}
 	if (!preview && !reasonValid(in.Reason)) || in.SourceRunID == "" || in.ExpectedHead == "" {
@@ -400,6 +411,9 @@ func (w *Integrator) prepareDeliveryResume(ctx context.Context, a Actor, key, id
 		}
 	}
 	if !w.publicationMu.TryLock() {
+		if automatic {
+			return nil, domain.Fail("automatic_resume_busy", "中心正在核对候选，稍后重试")
+		}
 		return nil, domain.Fail("conflict", "中心正在核对候选，稍后重试")
 	}
 	defer w.publicationMu.Unlock()
@@ -425,6 +439,11 @@ func (w *Integrator) prepareDeliveryResume(ctx context.Context, a Actor, key, id
 		if r, err = deliverySourceGate(tx, p, t, w.Service.Now(), verification); err != nil {
 			return err
 		}
+		if automatic {
+			if err = automaticHeldDeliveryGate(tx, p, t, r, w.Service.Now()); err != nil {
+				return err
+			}
+		}
 		var ok bool
 		if original, ok = deliveryFrozenMain(tx, r, *t.DeliveryOutcome); !ok {
 			return domain.Fail("candidate_changed", "原候选和冻结主干证据不一致")
@@ -445,8 +464,11 @@ func (w *Integrator) prepareDeliveryResume(ctx context.Context, a Actor, key, id
 	// A fixed independent test never grants development or publishing:
 	// its evidence is about the old snapshot, even if Git network is down.
 	if !verification {
-		main, err = w.repositoryBase(ctx, "delivery_resume", true)
+		main, err = w.repositoryBase(ctx, "delivery_resume", !automatic)
 		if err != nil {
+			if automatic && errors.Is(err, process.ErrTreeNotStopped) {
+				return nil, domain.Fail("conflict", "Git 进程停止待核对，保留原快照")
+			}
 			return nil, domain.Fail("repository_unavailable", "无法读取当前主干；保留原快照，恢复 Git 后重试")
 		}
 		if main != original {
@@ -514,11 +536,21 @@ func (w *Integrator) prepareDeliveryResume(ctx context.Context, a Actor, key, id
 		if original != main {
 			return nil, domain.Fail("candidate_changed", "原基线已变化")
 		}
+		if automatic {
+			// Consume exactly one bounded automatic continuation for the
+			// existing approval in the same transaction as the grant.
+			if err := tx.Put("automatic_delivery_resume", t.ID, automaticDeliveryResumeRecord{AuthorizationVersion: t.AuthorizationVersion, SourceRunID: r.ID, Granted: true}); err != nil {
+				return nil, err
+			}
+		}
 		t.DeliveryOutcome.ResumeAuthorized = true
 		t.DeliveryOutcome.ResumeMain = main
 		t.DeliveryOutcome.ResumeDigest = digest
 		t.DeliveryOutcome.ContinuationState = "ready"
 		t.DeliveryOutcome.CanResume = false
+		if automatic {
+			t.DeliveryOutcome.Reason = "原节点能力已复检；固定材料与当前主干已核验，等待原机一次性接续"
+		}
 		if t.DevelopmentNodeID == "" {
 			t.DevelopmentNodeID = r.NodeID
 		}
@@ -528,7 +560,11 @@ func (w *Integrator) prepareDeliveryResume(ctx context.Context, a Actor, key, id
 		if err := tx.Put("task", t.ID, t); err != nil {
 			return nil, err
 		}
-		return t, w.Service.audit(tx, a, "task.delivery_resume", t.ID, r.ID+"; original_node="+r.NodeID+"; "+strings.TrimSpace(in.Reason))
+		kind := "task.delivery_resume"
+		if automatic {
+			kind = "task.automatic_delivery_resume"
+		}
+		return t, w.Service.audit(tx, a, kind, t.ID, r.ID+"; original_node="+r.NodeID+"; "+strings.TrimSpace(in.Reason))
 	})
 }
 
