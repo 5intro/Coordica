@@ -31,7 +31,7 @@ func TestRunnerStateNegotiatesClaimedAssignmentsWithP2(t *testing.T) {
 	legacy := boundaryRequest(handler, http.MethodGet, path, f.node.Token, "")
 	var old domain.NodeSnapshot
 	if legacy.Code != http.StatusOK || json.Unmarshal(legacy.Body.Bytes(), &old) != nil ||
-		len(old.AssignedTaskIDs) != 0 || len(old.Tasks) != 1 || old.Tasks[0].ID != active.Task.ID || len(old.Runs) != 1 {
+		old.DispatchDiagnostics != nil || len(old.AssignedTaskIDs) != 0 || len(old.Tasks) != 1 || old.Tasks[0].ID != active.Task.ID || len(old.Runs) != 1 {
 		t.Fatal("P2 must receive only tasks backed by its own Runs")
 	}
 	server := httptest.NewServer(handler)
@@ -60,7 +60,7 @@ func TestRunnerStateNegotiatesClaimedAssignmentsWithP2(t *testing.T) {
 		}
 	}
 
-	if foreign := read(other.Token); len(foreign.Tasks) != 0 || len(foreign.AssignedTaskIDs) != 0 {
+	if foreign := read(other.Token); foreign.DispatchDiagnostics == nil || foreign.DispatchDiagnostics.Status.NodeID != other.NodeID || len(foreign.DispatchDiagnostics.TaskAssessments) != 0 || len(foreign.Tasks) != 0 || len(foreign.AssignedTaskIDs) != 0 {
 		t.Fatal("capability header widened scope")
 	}
 	share.NodeID = other.NodeID

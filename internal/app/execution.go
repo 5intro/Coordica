@@ -85,6 +85,9 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 			n.NodeDeliveryRepository = validDeliveryRepository(req.NodeDeliveryRepository)
 			n.NodeCenterMergeVersion = validNodeCenterMergeVersion(req.NodeCenterMergeVersion)
 			n.FixedHandoffVersion = req.FixedHandoffVersion
+			if e = recordDispatchProtocol(tx, n.ID, req); e != nil {
+				return nil, e
+			}
 			if e = tx.Put("node", n.ID, n); e != nil {
 				return nil, e
 			}
@@ -103,18 +106,9 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 		if e != nil {
 			return nil, e
 		}
-		count := 0
-		for _, r := range runs {
-			if r.NodeID == n.ID && (active(r) || (r.State == "lost" && !r.Quiescent)) {
-				count++
-			}
-		}
-		held, err := hasDSHReservation(tx, dshFollowupSlot, n.ID)
+		count, err := nodeSlotCount(tx, n, runs)
 		if err != nil {
 			return nil, err
-		}
-		if held {
-			count++
 		}
 		if count >= n.Capacity {
 			return nil, nil
@@ -234,23 +228,7 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 				kind = "review"
 				runBase = c.Commit
 				candidate = &c
-				tool = ""
-				for _, capability := range req.Capabilities {
-					_, _, optionsValid := taskExecution(n, capability.Tool, settings)
-					if optionsValid && capability.Tool != t.Tool && nodeAllows(n, capability.Tool, "review") && capability.Review && available(req.Capabilities, capability.Tool) && executionPreflightReady(n, capability.Tool, "review") {
-						tool = capability.Tool
-						break
-					}
-				}
-				if tool == "" {
-					for _, capability := range req.Capabilities {
-						_, _, optionsValid := taskExecution(n, capability.Tool, settings)
-						if optionsValid && capability.Tool == t.Tool && nodeAllows(n, capability.Tool, "review") && capability.Review && available(req.Capabilities, t.Tool) && executionPreflightReady(n, capability.Tool, "review") {
-							tool = t.Tool
-							break
-						}
-					}
-				}
+				tool = claimReviewTool(n, t.Tool, req, settings)
 				if tool == "" {
 					continue
 				}
@@ -351,36 +329,21 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 					return nil, e
 				}
 			}
-			if kind == "implement" && t.GoalVersion != 0 && tool != "codex" &&
-				req.ExecutionIntentVersion != domain.ExecutionIntentVersion {
-				continue
-			}
-			model, effort, optionsValid := taskExecution(n, tool, settings)
-			if !optionsValid {
-				continue
-			}
-			ready, err := taskResourcesAvailable(tx, t)
-			if err != nil {
-				return nil, err
-			}
-			if !ready {
-				continue
-			}
-			grant, progressManaged, e := executionGrant(tx, t, kind)
+			gate, e := assessClaimGate(tx, n, t, req, kind, tool, settings)
 			if e != nil {
 				return nil, e
 			}
-			if progressManaged && req.ProgressVersion != domain.ProgressVersion {
-				continue
-			}
-			if !progressManaged && grant <= 0 {
-				t.HoldReason = "budget"
-				t.Version++
-				if e = tx.Put("task", t.ID, t); e != nil {
-					return nil, e
+			if gate.Code != "" {
+				if gate.Code == "budget" && gate.Grant == -1 {
+					t.HoldReason = "budget"
+					t.Version++
+					if e = tx.Put("task", t.ID, t); e != nil {
+						return nil, e
+					}
 				}
 				continue
 			}
+			model, effort, grant, progressManaged := gate.Model, gate.Effort, gate.Grant, gate.Progress
 			// Reject unusable fixed inputs before acquiring resources, reserving
 			// time or minting a Run. Other compatible work may still proceed.
 			contextRun := domain.Run{Kind: kind, PolicyVersion: p.PolicyVersion,

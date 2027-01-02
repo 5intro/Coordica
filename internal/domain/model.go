@@ -298,6 +298,7 @@ type Event struct {
 	Detail   string    `json:"detail"`
 }
 type Snapshot struct {
+	DispatchDiagnostics      *DispatchDiagnostics      `json:"dispatch_diagnostics,omitempty"`
 	DeliveryOutcomeSupported bool                      `json:"delivery_outcome_supported,omitempty"`
 	RepairDecisions          map[string]RepairDecision `json:"repair_decisions,omitempty"`
 	FixedCandidateHandoffs   []FixedCandidateHandoff   `json:"fixed_candidate_handoffs,omitempty"`
@@ -341,21 +342,22 @@ type Snapshot struct {
 	InitializationSourceVerified *bool `json:"initialization_source_verified,omitempty"`
 }
 type NodeSnapshot struct {
-	RepositoryNetworkIssue *RepositoryNetworkIssue  `json:"repository_network_issue,omitempty"`
-	ClaimedPoolsScoped     bool                     `json:"claimed_pools_scoped,omitempty"`
-	DeliveryMode           string                   `json:"delivery_mode,omitempty"`
-	NodeTestsSupported     bool                     `json:"node_tests_supported,omitempty"`
-	WorkspaceAccess        *WorkspaceAccess         `json:"workspace_access,omitempty"`
-	HistoricalTaskIDs      []string                 `json:"historical_task_ids,omitempty"`
-	AssignedTaskIDs        []string                 `json:"assigned_task_ids,omitempty"`
-	Workbench              *RunnerWorkbenchReceipts `json:"workbench,omitempty"`
-	APIVersion             string                   `json:"api_version"`
-	Node                   Node                     `json:"node"`
-	ProjectName            string                   `json:"project_name"`
-	ProjectPaused          bool                     `json:"project_paused"`
-	Tasks                  []Task                   `json:"tasks"`
-	Runs                   []Run                    `json:"runs"`
-	Requirements           []Requirement            `json:"requirements"`
+	DispatchDiagnostics    *RunnerDispatchDiagnostics `json:"dispatch_diagnostics,omitempty"`
+	RepositoryNetworkIssue *RepositoryNetworkIssue    `json:"repository_network_issue,omitempty"`
+	ClaimedPoolsScoped     bool                       `json:"claimed_pools_scoped,omitempty"`
+	DeliveryMode           string                     `json:"delivery_mode,omitempty"`
+	NodeTestsSupported     bool                       `json:"node_tests_supported,omitempty"`
+	WorkspaceAccess        *WorkspaceAccess           `json:"workspace_access,omitempty"`
+	HistoricalTaskIDs      []string                   `json:"historical_task_ids,omitempty"`
+	AssignedTaskIDs        []string                   `json:"assigned_task_ids,omitempty"`
+	Workbench              *RunnerWorkbenchReceipts   `json:"workbench,omitempty"`
+	APIVersion             string                     `json:"api_version"`
+	Node                   Node                       `json:"node"`
+	ProjectName            string                     `json:"project_name"`
+	ProjectPaused          bool                       `json:"project_paused"`
+	Tasks                  []Task                     `json:"tasks"`
+	Runs                   []Run                      `json:"runs"`
+	Requirements           []Requirement              `json:"requirements"`
 }
 type Pairing struct {
 	ID        string    `json:"id"`

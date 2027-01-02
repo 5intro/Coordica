@@ -238,6 +238,11 @@ func (s *Service) snapshot(ctx context.Context, a Actor, eventLimit int) (domain
 		if err = phaseBSnapshot(tx, &v); err != nil {
 			return err
 		}
+		if v.Project != nil {
+			if v.DispatchDiagnostics, err = dispatchDiagnostics(tx, s, *v.Project, v.Automation, v.Nodes, v.Tasks, v.Runs, nil, false); err != nil {
+				return err
+			}
+		}
 		if err = projectRepairDecisions(tx, &v, s.Now()); err != nil {
 			return err
 		}

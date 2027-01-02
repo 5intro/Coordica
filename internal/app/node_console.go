@@ -166,6 +166,28 @@ func (s *Service) NodeSnapshot(ctx context.Context, a Actor) (domain.NodeSnapsho
 		}
 		if project.ID != "" {
 			result.Workbench, err = runnerReceipts(tx, project.ID, result)
+			if err != nil {
+				return err
+			}
+			settings, err := automation(tx)
+			if err != nil {
+				return err
+			}
+			visible := map[string]bool{}
+			for _, id := range result.AssignedTaskIDs {
+				visible[id] = true
+			}
+			for _, task := range result.Tasks {
+				for _, run := range result.Runs {
+					if task.CurrentRunID == run.ID && domain.TaskClaimFenceMatches(task, run) && run.PolicyVersion == project.PolicyVersion {
+						visible[task.ID] = true
+					}
+				}
+			}
+			d, err := dispatchDiagnostics(tx, s, project, settings, []domain.Node{result.Node}, tasks, runs, visible, true)
+			if err == nil && len(d.Nodes) == 1 {
+				result.DispatchDiagnostics = &domain.RunnerDispatchDiagnostics{Status: d.Nodes[0], TaskAssessments: d.Tasks}
+			}
 			return err
 		}
 		return nil

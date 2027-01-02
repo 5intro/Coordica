@@ -1,3 +1,4 @@
+import { DispatchTaskStatus, dispatchTaskHeadline } from './DispatchDiagnostics';
 import { deliveryHold, deliveryLabel, TaskArtifactType, TaskDeliveryOutcome } from './DeliveryOutcome';
 import { FixedCandidateHandoff } from './FixedCandidateHandoff';
 import { IntegrationHoldStatus } from './IntegrationHoldStatus';
@@ -36,7 +37,10 @@ type TaskViewProps = { snapshot: Snapshot; client: ApiClient; refresh: () => voi
 export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = false }: TaskViewProps & { initialId?: string }) {
   const tasks = (snapshot.tasks ?? []) as SharedTask[];
   const sharesAvailable = workShareSupported(snapshot as Snapshot & ShareSnapshot);
-  const statusFor = (task: Task) => taskDisplayState(task, snapshot.runs ?? []);
+  const statusFor = (task: Task) => {
+    const evidence = !snapshotStale && task.state === 'ready' ? snapshot.dispatch_diagnostics?.tasks?.[task.id] : undefined;
+    return evidence?.length && !evidence.some(a=>a.code==='eligible') ? 'blocked' : taskDisplayState(task, snapshot.runs ?? []);
+  };
   const [selected, setSelected] = useRouteField('tasks', 'id', initialId ?? tasks[0]?.id ?? '');
   const [filter, setFilter] = useRouteField('tasks', 'filter', 'all');
   const search = usePoolSearch('tasks');
@@ -102,7 +106,7 @@ export function Tasks({ snapshot, client, refresh, initialId, snapshotStale = fa
                   <div className="collection-item">
                     <div className="task-row-heading">
                       <button className="text-button" aria-pressed={isSelected} onClick={() => setSelected(item.id)}>{item.title}</button>
-                      <Status value={statusFor(item)}/>
+                      <Status value={statusFor(item)} label={!snapshotStale && item.state === "ready" ? dispatchTaskHeadline(snapshot.dispatch_diagnostics?.tasks?.[item.id]) : undefined}/>
                     </div>
                     {deliveryLabel(item) && <small className="collection-hold">{deliveryLabel(item)}</small>}
                     {integrationWait && <small className="collection-hold">{integrationWait}</small>}
@@ -188,7 +192,8 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     }
     void action.execute(() => client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/${command}`, { expected_version: task.version }), message);
   }
-  return <article className="panel task-detail"><div className="record-meta"><Status value={taskDisplayState(task, runs)} /></div>{!pendingApproval && task.codex_pilot_node_id && <p>Codex 内测执行主机 {pilotNode?.name ?? task.codex_pilot_node_id}</p>}<details><summary>技术详情</summary><p>任务：<code>{task.id}</code> · v{task.version}</p><p>候选：<code>{task.current_candidate_id || '无'}</code></p><p>运行：<code>{task.current_run_id || '无'}</code></p><p>阻断原因原始值：<code>{task.hold_reason || '无'}</code></p></details><h2>{task.title}</h2><a className="pool-detail-link" href={`#tasks?id=${encodeURIComponent(task.id)}`}>任务永久链接</a><details><summary>技术详情：授权版本</summary><div className="contract-meta"><span>契约 v{task.version}</span><span>授权 v{task.authorization_version}</span><span>分配代次 {task.generation}</span></div></details>
+  return <article className="panel task-detail"><div className="record-meta"><Status value={!snapshotStale && task.state === "ready" && snapshot.dispatch_diagnostics?.tasks?.[task.id]?.length && !snapshot.dispatch_diagnostics.tasks[task.id]!.some(a=>a.code==="eligible") ? "blocked" : taskDisplayState(task, runs)} label={!snapshotStale && task.state === "ready" ? dispatchTaskHeadline(snapshot.dispatch_diagnostics?.tasks?.[task.id]) : undefined}/></div>{!pendingApproval && task.codex_pilot_node_id && <p>Codex 内测执行主机 {pilotNode?.name ?? task.codex_pilot_node_id}</p>}<details><summary>技术详情</summary><p>任务：<code>{task.id}</code> · v{task.version}</p><p>候选：<code>{task.current_candidate_id || '无'}</code></p><p>运行：<code>{task.current_run_id || '无'}</code></p><p>任务原始状态：<code>{task.state}</code></p><p>阻断原因原始值：<code>{task.hold_reason || '无'}</code></p></details><h2>{task.title}</h2><a className="pool-detail-link" href={`#tasks?id=${encodeURIComponent(task.id)}`}>任务永久链接</a><details><summary>技术详情：授权版本</summary><div className="contract-meta"><span>契约 v{task.version}</span><span>授权 v{task.authorization_version}</span><span>分配代次 {task.generation}</span></div></details>
+    <DispatchTaskStatus assessments={snapshot.dispatch_diagnostics?.tasks?.[task.id]} stale={snapshotStale} raw={task.state} names={Object.fromEntries((snapshot.nodes ?? []).map(n=>[n.id,n.name]))} owner/>
     <FixedCandidateHandoff task={task} snapshot={snapshot} client={client} refresh={refresh} stale={snapshotStale || remoteUnknown}/>
     <TaskRouting key={`roles:${task.version}`} task={task} snapshot={snapshot} stale={snapshotStale || remoteUnknown} client={client} refresh={refresh} />
     <TaskWorkShare key={task.version} task={task} snapshot={snapshot} snapshotStale={snapshotStale || remoteUnknown} client={client} refresh={refresh} />
