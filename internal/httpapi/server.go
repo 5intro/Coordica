@@ -838,6 +838,7 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 				// opt in to the typed outcome only after the authenticated
 				// Center explicitly advertises its accepted contract version.
 				w.Header().Set(domain.RuntimeIdentityHeader, "1")
+				w.Header().Set(domain.CodexDiagnosticsHeader, "1")
 				result = map[string]int{"delivery_outcome_version": domain.DeliveryOutcomeContractVersion}
 			}
 		}

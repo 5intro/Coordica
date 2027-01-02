@@ -1586,6 +1586,7 @@ export interface Capability {
   detail: string;
 }
 export interface Node {
+  codex_diagnostics?: NodeCodexDiagnostics | null;
   formal_execution?: (NodeFormalEvidence)[] | null;
   runtime_identity?: NodeRuntimeIdentity | null;
   fixed_handoff_version?: number;
@@ -1621,12 +1622,26 @@ export interface NodeRuntimeReport {
   identity: NodeRuntimeIdentity;
   formal?: (NodeFormalEvidence)[] | null;
   manifest?: string;
+  codex_diagnostics?: NodeCodexDiagnostics | null;
 }
 export interface NodeFormalEvidence {
   role: string;
   state: string;
   code?: string;
   approval_observation?: string;
+}
+export interface NodeCodexDiagnostics {
+  source?: string;
+  cli?: string;
+  desktop_version?: string;
+  discovery_code?: string;
+  last_discovery_at?: string | null;
+  roles?: (NodeCodexRoleHistory)[] | null;
+}
+export interface NodeCodexRoleHistory {
+  role: string;
+  last_command_success_at?: string | null;
+  last_diagnostic_success_at?: string | null;
 }
 export interface ProgressObservation {
   sequence: number;

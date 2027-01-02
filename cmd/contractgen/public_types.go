@@ -191,6 +191,8 @@ func publicRuntimeTypes() []any {
 		domain.NodeRuntimeIdentity{},
 		domain.NodeRuntimeReport{},
 		domain.NodeFormalEvidence{},
+		domain.NodeCodexDiagnostics{},
+		domain.NodeCodexRoleHistory{},
 		domain.ProgressObservation{},
 		domain.RunProgress{},
 		domain.Run{},

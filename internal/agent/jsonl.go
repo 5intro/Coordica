@@ -97,6 +97,7 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 						formalFailure = codexFormalCommandFailure(envelope.Item.AggregatedOutput)
 					} else if *envelope.Item.ExitCode == 0 && envelope.Item.Status == "completed" {
 						formalFailure = ""
+						result.CommandSucceeded = true
 					}
 				} else if envelope.Item.Type == "error" {
 					commandDiagnostic, transientDiagnostic = classifyCodexError(envelope.Item.Message, commandDiagnostic, transientDiagnostic)

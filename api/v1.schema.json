@@ -6516,6 +6516,16 @@
         "capacity": {
           "type": "integer"
         },
+        "codex_diagnostics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeCodexDiagnostics"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "disabled_new_work": {
           "type": "boolean"
         },
@@ -6610,6 +6620,79 @@
         "capacity",
         "revoked",
         "last_seen"
+      ],
+      "type": "object"
+    },
+    "NodeCodexDiagnostics": {
+      "additionalProperties": false,
+      "properties": {
+        "cli": {
+          "type": "string"
+        },
+        "desktop_version": {
+          "type": "string"
+        },
+        "discovery_code": {
+          "type": "string"
+        },
+        "last_discovery_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "roles": {
+          "items": {
+            "$ref": "#/$defs/NodeCodexRoleHistory"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "NodeCodexRoleHistory": {
+      "additionalProperties": false,
+      "properties": {
+        "last_command_success_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "last_diagnostic_success_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "role"
       ],
       "type": "object"
     },
@@ -6758,6 +6841,16 @@
     "NodeRuntimeReport": {
       "additionalProperties": false,
       "properties": {
+        "codex_diagnostics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NodeCodexDiagnostics"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "formal": {
           "items": {
             "$ref": "#/$defs/NodeFormalEvidence"

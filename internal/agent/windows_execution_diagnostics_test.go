@@ -58,6 +58,9 @@ func TestFormalCodexCommandStartupAndPolicyEvidence(t *testing.T) {
 			if ExecutionFailureCode(err) != tc.code || (tc.code == "") != (err == nil) || !res.TreeStopped {
 				t.Fatalf("incorrect formal execution outcome: %+v %v", res, err)
 			}
+			if res.CommandSucceeded != (tc.scenario == "formal-helper-recovered") {
+				t.Fatal("command history must distinguish an observed completed command from outer success")
+			}
 		})
 	}
 }
