@@ -27,6 +27,7 @@ type HostLifecycle interface {
 	Status(context.Context) (domain.HostLifecycleStatus, error)
 }
 type Server struct {
+	PRInspection    *app.PRInspection
 	Host            HostLifecycle
 	Service         *app.Service
 	Integration     *app.Integrator
@@ -80,6 +81,7 @@ func (s *Server) handler(runners, admin bool) http.Handler {
 		registerCoordination(mux, s)
 		registerAdminWorkspaces(mux, s)
 		registerReviewIssues(mux, s)
+		registerPRInspection(mux, s)
 	}
 	chatAPI := s.auth("chat", func(w http.ResponseWriter, r *http.Request) {
 		a := r.Context().Value(actorKey{}).(app.Actor)

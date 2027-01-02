@@ -6,6 +6,7 @@ import { useRouteField } from '../hooks/useRouteField';
 import { CandidateDetail } from './candidates/CandidateDetail';
 import { CandidateList } from './candidates/CandidateList';
 import { CandidateToolbar } from './candidates/CandidateToolbar';
+import { PRInspectionPane } from './PRInspection';
 import { activeCandidate, candidateTitle, visibleCandidates } from './candidates/candidateView';
 
 type Props = { snapshot: Snapshot; client: ApiClient; refresh: () => void; initialId?: string; snapshotStale?: boolean };
@@ -23,6 +24,7 @@ export function Candidates({ snapshot, client, refresh, initialId, snapshotStale
   return <>
     <CandidateToolbar candidates={candidates} query={query} filter={filter} sort={sort}
       onQuery={setQuery} onFilter={setFilter} onSort={setSort} />
+    <PRInspectionPane snapshot={snapshot} client={client} />
     <WorkspaceRecords className="task-layout" wrapBrowser={false} title={candidate ? title(candidate) : '审查详情'} browser={
       <CandidateList items={shown} total={candidates.length} currentID={candidate?.id} title={title} select={setSelected} />}>
         {candidate ? <>
