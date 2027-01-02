@@ -141,8 +141,20 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 			if t.Verification != nil {
 				continue
 			} // program verification is claimed by the center verifier
-			if t.ApprovedVersion == 0 || t.State == "cancelled" || t.State == "integrated" || t.CurrentRunID != "" || t.HoldReason != "" {
+			if t.ApprovedVersion == 0 || t.State == "cancelled" || t.State == "integrated" || t.CurrentRunID != "" {
 				continue
+			}
+			// Only a system hold before the first execution can be released
+			// automatically. A real failed/unknown Run, existing candidate,
+			// continuation, or human pause still uses its existing recovery
+			// contract. The normal claim transaction remains the only writer.
+			preclaimRecovered := false
+			if t.HoldReason != "" {
+				preclaimRecovered = bound && automaticPreclaimRecovery(settings, t, n, runs)
+				if !preclaimRecovered {
+					continue
+				}
+				t.HoldReason = ""
 			}
 			deliveryResume := false
 			if deliveryHolding(t) {
@@ -179,7 +191,8 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 			kind := "implement"
 			tool := t.Tool
 			// Explicit negative evidence from the designated host leaves no
-			// Run and holds the exact task until fresh proof plus Owner resume.
+			// Run and holds the exact task until fresh proof, with the narrow first-claim
+			// automatic recovery above or explicit Owner resume.
 			if t.State == "ready" && taskDirected(t) && explicitPreflightFailure(n, t.Tool, "implement") {
 				if t.DevelopmentNodeID == "" {
 					t.DevelopmentNodeID = n.ID
@@ -189,7 +202,7 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 				if e = tx.Put("task", t.ID, t); e != nil {
 					return nil, e
 				}
-				if e = s.audit(tx, a, "task.preflight_failed", t.ID, "原开发节点预检失败，等待 Owner 和复检"); e != nil {
+				if e = s.audit(tx, a, "task.preflight_failed", t.ID, "原开发节点预检失败，等待原机复检；符合首次自动恢复条件时可接单，否则由 Owner 恢复"); e != nil {
 					return nil, e
 				}
 				continue
@@ -400,6 +413,11 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 			if kind == "implement" && taskDirected(t) && t.DevelopmentNodeID == "" {
 				t.DevelopmentNodeID = n.ID
 				if e = s.audit(tx, a, "task.development_pinned", t.ID, n.ID); e != nil {
+					return nil, e
+				}
+			}
+			if preclaimRecovered {
+				if e = s.audit(tx, a, "task.preclaim_environment_recovered", t.ID, "原节点新鲜角色预检通过；无历史执行或候选，继续首次已批准任务"); e != nil {
 					return nil, e
 				}
 			}

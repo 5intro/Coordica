@@ -204,7 +204,7 @@ function TaskDetail({ task, snapshot, snapshotStale, client, refresh, onSelect }
     {task.hold_reason && <p className="hold">
       阻断原因：{repairDecision ? repairReasonLabel(repairDecision.reason) : reasonLabel(task.hold_reason)}
       {repairDecision && <>。{repairDecision.message} {repairEntry && <a href={`#blocks?id=${encodeURIComponent(repairEntry.id)}`}>查看原机返修决策 →</a>}</>}
-      {task.hold_reason === 'execution_preflight_failed' && <>。请在 Agent 管理核对主责节点实际预检；修复并重新上报后由 Owner 点击「恢复」，中心重新校验，不换机或降低隔离。</>}
+      {task.hold_reason === 'execution_preflight_failed' && <>。请在 Agent 管理核对主责节点实际预检；修复并重新上报后，已开启自动化且无任何历史执行的已批准定向任务可自动接单；其他情况由 Owner 点击「恢复」。中心重新校验，不换机或降低隔离。</>}
       {failure && <>。{executionFailureHint(failure)} <a href={`#runs?id=${encodeURIComponent(failure.id)}`}>查看原执行</a></>}
       {approvedAfterGoalChange && `。任务已批准，请点击「${resumeLabel}」后再等待领取。`}
     </p>}

@@ -345,3 +345,111 @@ func TestRepairScopeContinuationKeepsRejectedCandidateAndFencesMainDrift(t *test
 		})
 	}
 }
+
+// A newly recovered node can take a previously Owner-approved task without
+// another approval, only if automation is enabled and nothing ever ran.
+func TestAutomaticWindowsPreclaimRecoveryOriginalNode(t *testing.T) {
+	ctx := context.Background()
+	f := newServiceFixture(t)
+	other := f.recoveryNode(t, "Other", 2)
+	if err := f.s.DB.Update(ctx, func(tx *store.Tx) error {
+		var n domain.Node
+		if e := tx.Get("node", f.node.NodeID, &n); e != nil {
+			return e
+		}
+		n.Platform = "windows/amd64"
+		if e := tx.Put("node", n.ID, n); e != nil {
+			return e
+		}
+		settings, e := automation(tx)
+		if e != nil {
+			return e
+		}
+		settings.Enabled = true
+		return tx.Put("automation", "current", settings)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, e := f.s.BindTaskRouting(ctx, f.owner, "recover route", f.task.ID, domain.TaskRoutingRequest{ExpectedVersion: f.task.Version, DevelopmentNodeID: f.node.NodeID, ReviewNodeID: other.NodeID, Reason: "original host"})
+	original := decodeTest[domain.Task](t, raw, e)
+	caps := recoveryCapabilities("codex")
+	base := strings.Repeat("a", 40)
+	claim := func(actor Actor, key string, ready bool, role string) *domain.Assignment {
+		t.Helper()
+		code := "windows_execution_unready"
+		if ready {
+			code = "ready"
+		}
+		req := domain.ClaimRequest{Capabilities: caps, ExecutionPreflightVersion: 1, ExecutionPreflights: []domain.ExecutionPreflightReceipt{{Tool: "codex", Role: role, Code: code, Ready: ready}}}
+		if err := f.s.ReportNodePresence(ctx, actor, req); err != nil {
+			t.Fatal(err)
+		}
+		b, e := f.s.Claim(ctx, actor, key, req, base)
+		return decodeTest[*domain.Assignment](t, b, e)
+	}
+	if claim(f.node, "bad", false, "implement") != nil {
+		t.Fatal("failed probe obtained Run")
+	}
+	held := f.snapshot(t).Tasks[0]
+	if held.HoldReason != "execution_preflight_failed" || len(f.snapshot(t).Runs) != 0 {
+		t.Fatal("not a preclaim-only hold")
+	}
+	if claim(f.node, "review", true, "review") != nil {
+		t.Fatal("wrong role got Run")
+	}
+	if claim(other, "wrong host", true, "implement") != nil {
+		t.Fatal("wrong host got Run")
+	}
+	got := claim(f.node, "recovered", true, "implement")
+	if got == nil || got.Run.NodeID != f.node.NodeID || got.Run.Generation != 1 || got.Task.AuthorizationVersion != original.AuthorizationVersion || got.Task.ApprovedVersion != original.ApprovedVersion || got.Task.Retries != 0 || got.Task.Repairs != 0 {
+		t.Fatalf("unexpected recovery: %+v", got)
+	}
+	replay := claim(f.node, "recovered", true, "implement")
+	if replay == nil || replay.Run.ID != got.Run.ID || len(f.snapshot(t).Runs) != 1 {
+		t.Fatal("repeated claim changed execution")
+	}
+}
+
+func TestAutomaticWindowsPreclaimRecoveryNeverOverridesOtherHolds(t *testing.T) {
+	settings := domain.AutomationSettings{Enabled: true}
+	task := domain.Task{ID: "task", State: "ready", HoldReason: "execution_preflight_failed", ApprovedVersion: 2, DevelopmentNodeID: "original", Tool: "codex"}
+	node := domain.Node{ID: "original", Platform: "windows/amd64", ExecutionPreflightVersion: 1, ExecutionPreflights: []domain.ExecutionPreflightReceipt{{Tool: "codex", Role: "implement", Ready: true, Code: "ready"}}}
+	if !automaticPreclaimRecovery(settings, task, node, nil) {
+		t.Fatal("eligible first claim not recognized")
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*domain.Task, *domain.Node, *domain.AutomationSettings)
+	}{
+		{"manual pause", func(t *domain.Task, _ *domain.Node, _ *domain.AutomationSettings) { t.HoldReason = "paused" }},
+		{"human decision", func(t *domain.Task, _ *domain.Node, _ *domain.AutomationSettings) { t.HoldReason = "human_decision" }},
+		{"prior generation", func(t *domain.Task, _ *domain.Node, _ *domain.AutomationSettings) { t.Generation = 1 }},
+		{"fixed candidate", func(t *domain.Task, _ *domain.Node, _ *domain.AutomationSettings) { t.CurrentCandidateID = "fixed" }},
+		{"delivery outcome", func(t *domain.Task, _ *domain.Node, _ *domain.AutomationSettings) {
+			t.DeliveryOutcome = &domain.DeliveryOutcomeStatus{}
+		}},
+		{"scope continuation", func(t *domain.Task, _ *domain.Node, _ *domain.AutomationSettings) {
+			t.ScopeContinuation = &domain.ScopeContinuation{}
+		}},
+		{"changed node", func(t *domain.Task, _ *domain.Node, _ *domain.AutomationSettings) { t.DevelopmentNodeID = "other" }},
+		{"review only", func(_ *domain.Task, n *domain.Node, _ *domain.AutomationSettings) {
+			n.ExecutionPreflights = []domain.ExecutionPreflightReceipt{{Tool: "codex", Role: "review", Code: "ready", Ready: true}}
+		}},
+		{"revoked", func(_ *domain.Task, n *domain.Node, _ *domain.AutomationSettings) { n.Revoked = true }},
+		{"disabled", func(_ *domain.Task, _ *domain.Node, s *domain.AutomationSettings) { s.Enabled = false }},
+		{"no Owner approval", func(t *domain.Task, _ *domain.Node, _ *domain.AutomationSettings) {
+			t.LeaderApproval = &domain.LeaderTaskApproval{}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, b, c := task, node, settings
+			tc.change(&a, &b, &c)
+			if automaticPreclaimRecovery(c, a, b, nil) {
+				t.Fatal("unsafe automatic resume")
+			}
+		})
+	}
+	if automaticPreclaimRecovery(settings, task, node, []domain.Run{{TaskID: task.ID, State: "lost"}}) {
+		t.Fatal("historical uncertain Run ignored")
+	}
+}
