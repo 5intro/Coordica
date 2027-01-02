@@ -1227,6 +1227,7 @@ export interface WorkspaceAccess {
   capabilities: (string)[] | null;
 }
 export interface NodeSnapshot {
+  dispatch_diagnostics?: RunnerDispatchDiagnostics | null;
   repository_network_issue?: RepositoryNetworkIssue | null;
   claimed_pools_scoped?: boolean;
   delivery_mode?: string;
@@ -1242,6 +1243,36 @@ export interface NodeSnapshot {
   tasks: (Task)[] | null;
   runs: (Run)[] | null;
   requirements: (Requirement)[] | null;
+}
+export interface DispatchDiagnostics {
+  nodes: (NodeDispatchDiagnostics)[] | null;
+  tasks?: Record<string, (DispatchAssessment)[] | null>;
+}
+export interface RunnerDispatchDiagnostics {
+  status: NodeDispatchDiagnostics;
+  task_assessments?: Record<string, (DispatchAssessment)[] | null>;
+}
+export interface NodeDispatchDiagnostics {
+  node_id: string;
+  implementable: number;
+  reviewable: number;
+  reasons: (DispatchReasonCount)[] | null;
+  claim_stage: DispatchAssessment;
+  approval_stage: DispatchAssessment;
+  planning_stage: (DispatchAssessment)[] | null;
+}
+export interface DispatchAssessment {
+  node_id: string;
+  kind: string;
+  code: string;
+  reason: string;
+  next_step: string;
+}
+export interface DispatchReasonCount {
+  code: string;
+  reason: string;
+  next_step: string;
+  count: number;
 }
 export interface NodeTestsSnapshot {
   executions?: (TestExecution)[] | null;
@@ -1935,6 +1966,7 @@ export interface Event {
   detail: string;
 }
 export interface Snapshot {
+  dispatch_diagnostics?: DispatchDiagnostics | null;
   delivery_outcome_supported?: boolean;
   repair_decisions?: Record<string, RepairDecision>;
   fixed_candidate_handoffs?: (FixedCandidateHandoff)[] | null;

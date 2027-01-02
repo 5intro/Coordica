@@ -6,6 +6,7 @@ import { WorkspaceRecordFacts } from '../components/WorkspaceRecords';
 import { Empty, short, stateLabel, Status } from '../components/ui';
 import { RunnerIdentity } from './RunnerTools';
 import { RunnerPool, type RunnerItem } from './RunnerPool';
+import { DispatchTaskStatus, dispatchTaskHeadline } from './DispatchDiagnostics';
 import { RunnerRequirementID } from './RunnerRequirementReceipt';
 import { boundQueue, runnerHumanDecision, runnerTaskStatus, taskWait } from './runnerState';
 import type { RunnerPage } from './WorkspaceNavigation';
@@ -27,6 +28,7 @@ function TaskInfo({ task, snapshot, stale, navigate }: Props & { task: Task }) {
   const outcome=deliveryStatus(task);
   return <>
     <small>{historical ? '仅保留本机历史执行' : assigned ? '本机主责' : '本机执行记录关联'} · {task.tool} · {runnerTaskStatus(task, snapshot, stale)}</small>
+    {!historical && <DispatchTaskStatus raw={task.state} stale={stale} assessments={snapshot.dispatch_diagnostics?.task_assessments?.[task.id]}/>}
     {!historical && <p>交付类型：{artifactTypeLabel(task)}</p>}
     <WorkspaceRecordFacts title={task.title} body={historical ? '此任务已离开本机当前授权范围。保留原执行回执，不显示后续任务内容。' : task.description}>
       {!historical && <WorkspaceRecordFacts bodyTitle="验收条件" body={task.acceptance || '未记录'} />}
@@ -53,7 +55,7 @@ function TaskPool(props: Props) {
   return <RunnerPool focus={focus} empty="本机尚无任务" note={note}
     actions={runnerAllows(snapshot, 'read_own_runs') && <button className="secondary" onClick={() => navigate('history')}>执行记录</button>}
     items={tasks.map(task => ({
-      id: task.id, title: task.title, meta: [task.tool, runnerTaskStatus(task, snapshot, stale)].filter(Boolean).join(' · '),
+      id: task.id, title: task.title, meta: [task.tool, (!stale && task.state === "ready" && !snapshot.historical_task_ids?.includes(task.id) && dispatchTaskHeadline(snapshot.dispatch_diagnostics?.task_assessments?.[task.id])) || runnerTaskStatus(task, snapshot, stale)].filter(Boolean).join(' · '),
       detail: <TaskInfo {...props} task={task} />,
     }))} />;
 }

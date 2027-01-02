@@ -156,6 +156,7 @@ func publicRuntimeTypes() []any {
 		domain.RequirementProposal{},
 		domain.WorkspaceAccess{},
 		domain.NodeSnapshot{},
+		domain.DispatchDiagnostics{}, domain.RunnerDispatchDiagnostics{}, domain.NodeDispatchDiagnostics{}, domain.DispatchAssessment{}, domain.DispatchReasonCount{},
 		domain.NodeTestsSnapshot{}, domain.NodeTestExecutionsPage{},
 		domain.NodeTestSave{},
 		domain.NodeTestPermissionSave{},

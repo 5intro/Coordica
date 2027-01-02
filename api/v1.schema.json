@@ -3911,6 +3911,88 @@
       ],
       "type": "object"
     },
+    "DispatchAssessment": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "next_step": {
+          "type": "string"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "kind",
+        "code",
+        "reason",
+        "next_step"
+      ],
+      "type": "object"
+    },
+    "DispatchDiagnostics": {
+      "additionalProperties": false,
+      "properties": {
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/NodeDispatchDiagnostics"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "tasks": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/DispatchAssessment"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "nodes"
+      ],
+      "type": "object"
+    },
+    "DispatchReasonCount": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "next_step": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "reason",
+        "next_step",
+        "count"
+      ],
+      "type": "object"
+    },
     "DocumentBinding": {
       "additionalProperties": false,
       "properties": {
@@ -6865,6 +6947,54 @@
       ],
       "type": "object"
     },
+    "NodeDispatchDiagnostics": {
+      "additionalProperties": false,
+      "properties": {
+        "approval_stage": {
+          "$ref": "#/$defs/DispatchAssessment"
+        },
+        "claim_stage": {
+          "$ref": "#/$defs/DispatchAssessment"
+        },
+        "implementable": {
+          "type": "integer"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "planning_stage": {
+          "items": {
+            "$ref": "#/$defs/DispatchAssessment"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "reasons": {
+          "items": {
+            "$ref": "#/$defs/DispatchReasonCount"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "reviewable": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "node_id",
+        "implementable",
+        "reviewable",
+        "reasons",
+        "claim_stage",
+        "approval_stage",
+        "planning_stage"
+      ],
+      "type": "object"
+    },
     "NodeFormalEvidence": {
       "additionalProperties": false,
       "properties": {
@@ -6978,6 +7108,16 @@
         },
         "delivery_mode": {
           "type": "string"
+        },
+        "dispatch_diagnostics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RunnerDispatchDiagnostics"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "historical_task_ids": {
           "items": {
@@ -10263,6 +10403,30 @@
       ],
       "type": "object"
     },
+    "RunnerDispatchDiagnostics": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/NodeDispatchDiagnostics"
+        },
+        "task_assessments": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/DispatchAssessment"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "type": "object"
+    },
     "RunnerDocumentReceipt": {
       "additionalProperties": false,
       "properties": {
@@ -10894,6 +11058,16 @@
         },
         "delivery_outcome_supported": {
           "type": "boolean"
+        },
+        "dispatch_diagnostics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DispatchDiagnostics"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "events": {
           "items": {
