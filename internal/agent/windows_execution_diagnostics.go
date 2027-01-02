@@ -57,7 +57,9 @@ func codexHelperFailure(output string) string {
 	for _, line := range strings.Split(output, "\n") {
 		text := strings.ToLower(strings.TrimSpace(line))
 		switch {
-		case strings.Contains(text, "orchestrator_helper_launch_canceled"):
+		case strings.Contains(text, "orchestrator_helper_timeout"), strings.Contains(text, "setup helper timed out"), strings.Contains(text, "helper initialization timed out"):
+			return "windows_helper_timeout"
+		case strings.Contains(text, "orchestrator_helper_launch_canceled"), strings.Contains(text, "helper") && (strings.Contains(text, "1223") || strings.Contains(text, "operation was canceled by the user")):
 			return "windows_helper_canceled"
 		case strings.Contains(text, "orchestrator_helper_exit_nonzero"), strings.Contains(text, "setup helper exited with status"):
 			return "windows_helper_init_failed"

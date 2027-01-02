@@ -115,7 +115,6 @@ func (r *Registry) Preflight(ctx context.Context, req Request) ExecutionPrefligh
 		return preflightFailure("windows_sandbox_config", true)
 	}
 	req.nativeSandboxMode = mode
-	req.nativeLaunchEnv = executionEnv(req)
 	if err = isolatedSandboxProxy(&req); err != nil {
 		return preflightFailure("windows_sandbox_proxy_config", true)
 	}
@@ -127,6 +126,7 @@ func (r *Registry) Preflight(ctx context.Context, req Request) ExecutionPrefligh
 func preflightFailure(code string, stopped bool) ExecutionPreflight {
 	detail := map[string]string{
 		"windows_helper_canceled":          "正式执行的 Windows 原生沙箱辅助程序启动被取消；请本机核对系统提示后执行正式诊断，不自动提升权限。",
+		"windows_helper_timeout":           "正式执行的 Windows 原生沙箱辅助程序初始化超时；请核对本机状态及原进程停止证据，不自动提升权限。",
 		"windows_helper_init_failed":       "正式执行的 Windows 原生沙箱辅助程序初始化失败；请核对本机沙箱与当前代理配置，不关闭隔离。",
 		"windows_command_not_started":      "正式执行的内部命令返回负退出状态，未取得成功启动与执行证据；外层退出成功不代表业务成功。",
 		"windows_approval_policy_mismatch": "正式执行报告的生效审批策略与预期 never 不一致；已停止并等待本机核对。",
@@ -207,5 +207,6 @@ func nativeCodexLaunchContract(def Definition, req Request) bool {
 		return n == 1
 	}
 	return pair("--ask-for-approval", "never") && pair("--sandbox", expected) &&
-		pair("--config", "windows.sandbox="+codexEffortValue(req.Executable, req.nativeSandboxMode))
+		pair("--config", "windows.sandbox="+codexEffortValue(req.Executable, req.nativeSandboxMode)) &&
+		pair("--config", "approval_policy="+codexEffortValue(req.Executable, "never"))
 }

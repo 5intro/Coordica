@@ -441,7 +441,7 @@ func (r *Runner) perform(parent context.Context, record spool, clock responseClo
 		r.recordCodexRoleSuccess(assignment.Run.Kind, false)
 	}
 	if err != nil {
-		if persist := r.rememberFormalFailure(assignment.Run, err); persist != nil {
+		if persist := r.rememberFormalFailure(assignment.Run, err, result); persist != nil {
 			err = errors.Join(err, persist)
 			// Stop new local admission when the refusal cannot be saved.
 			// Preserve the independently measured tree-stop state.

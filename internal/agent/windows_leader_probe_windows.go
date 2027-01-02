@@ -45,7 +45,7 @@ func probeWindowsExecutionSandbox(ctx context.Context, req Request, mode string)
 	}
 	probeCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	args := append([]string{"--config", "windows.sandbox=" + codexEffortValue(req.Executable, mode)}, req.nativeShellProxyArgs...)
+	args := windowsNativeConfigArgs(req, mode)
 	args = append(args, "sandbox", "-P", profile,
 		"--include-managed-config", "--", filepath.Join(system, "cmd.exe"), "/d", "/c", filepath.Join(filepath.Base(probe.Dir), windowsProbeScriptName))
 	out, stderr, result, runErr := process.CollectRaw(probeCtx, process.Spec{Executable: req.Executable, Args: args, Dir: req.WorkDir, Env: env}, 16<<10, 16<<10)

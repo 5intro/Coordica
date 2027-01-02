@@ -17,7 +17,11 @@ import (
 func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func(Event)) (Result, error) {
 	s, err := process.Start(ctx, process.Spec{Executable: req.Executable, Args: launchArgs(def, req), Dir: req.WorkDir, Env: executionEnv(req)})
 	if err != nil {
-		return Result{ExitCode: -1}, err
+		res := Result{ExitCode: -1}
+		if def.Protocol == ProtocolCodex {
+			res.ExecutionEvidence = executionResultEvidence(req, res, err, "cli_launch", "process_start")
+		}
+		return res, err
 	}
 	emit(onEvent, "process.started", map[string]int{"pid": s.PID()})
 	inputDone := make(chan error, 1)
@@ -28,7 +32,8 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 	complete := false
 	var protocolErr error
 	var commandDiagnostic, transientDiagnostic, stderrDiagnostic error
-	var formalFailure, approvalObservation, helperHint string
+	var formalEvidence, lastCommand, structuredHelper *ExecutionFailureEvidence
+	var approvalObservation, helperHint string
 	for output := range s.Output() {
 		if output.Stream != "stdout" {
 			if def.Protocol == ProtocolCodex {
@@ -37,7 +42,9 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 				// an already failed protocol/process, not manufacture failure.
 				stderrDiagnostic = mergeExecutionDiagnostic(stderrDiagnostic, diagnostic)
 				if hint := codexHelperFailure(string(output.Line)); hint != "" {
-					helperHint = hint
+					if helperHint == "" {
+						helperHint = hint
+					}
 				}
 			}
 			continue
@@ -83,6 +90,7 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 				observed := codexApprovalObservation(envelope.ApprovalPolicy, envelope.Payload)
 				if observed == "mismatch" {
 					approvalObservation = observed
+					formalEvidence = preferExecutionEvidence(formalEvidence, newExecutionEvidence(req, "windows_approval_policy_mismatch", "approval_policy", "turn_context", nil))
 					s.Stop()
 				} else if approvalObservation != "mismatch" && observed != "" {
 					approvalObservation = observed
@@ -94,18 +102,38 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 					// Negative internal status is distinct from ordinary command
 					// failures. Only a later successful command clears it.
 					if *envelope.Item.ExitCode < 0 && (envelope.Item.Status == "failed" || envelope.Item.Status == "completed") {
-						formalFailure = codexFormalCommandFailure(envelope.Item.AggregatedOutput)
+						code := codexFormalCommandFailure(envelope.Item.AggregatedOutput)
+						if code == "windows_command_not_started" && helperHint != "" {
+							code = helperHint
+						}
+						lastCommand = newExecutionEvidence(req, code, "formal_command", "command_event", envelope.Item.ExitCode)
+						formalEvidence = preferExecutionEvidence(formalEvidence, lastCommand)
 					} else if *envelope.Item.ExitCode == 0 && envelope.Item.Status == "completed" {
-						formalFailure = ""
+						// A genuine completed command proves recovery from prior
+						// helper failures. A policy mismatch is sticky.
+						if approvalObservation != "mismatch" {
+							formalEvidence = nil
+						}
+						structuredHelper = nil
+						helperHint = ""
+						lastCommand = nil
 						result.CommandSucceeded = true
+					} else if *envelope.Item.ExitCode > 0 && (envelope.Item.Status == "failed" || envelope.Item.Status == "completed") {
+						lastCommand = newExecutionEvidence(req, "formal_command_failed", "formal_command", "command_event", envelope.Item.ExitCode)
 					}
 				} else if envelope.Item.Type == "error" {
+					if hint := codexHelperFailure(envelope.Item.Message); hint != "" {
+						structuredHelper = preferExecutionEvidence(structuredHelper, newExecutionEvidence(req, hint, "formal_command", "tool_error", nil))
+					}
 					commandDiagnostic, transientDiagnostic = classifyCodexError(envelope.Item.Message, commandDiagnostic, transientDiagnostic)
 				}
 				// command_execution.aggregated_output is application-controlled
 				// even when its command failed. An agent may fix a failed test,
 				// encoding error, or connection problem and finish normally.
 			case "error":
+				if hint := codexHelperFailure(envelope.Message); hint != "" {
+					structuredHelper = preferExecutionEvidence(structuredHelper, newExecutionEvidence(req, hint, "formal_command", "tool_error", nil))
+				}
 				commandDiagnostic, transientDiagnostic = classifyCodexError(envelope.Message, commandDiagnostic, transientDiagnostic)
 			case "turn.completed":
 				complete = true
@@ -118,6 +146,9 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 				if json.Unmarshal(envelope.Error, &terminal) == nil {
 					// The protocol itself reports this terminal error, rather
 					// than a command printing application-controlled text.
+					if hint := codexHelperFailure(terminal.Message); hint != "" {
+						formalEvidence = preferExecutionEvidence(formalEvidence, newExecutionEvidence(req, hint, "formal_command", "tool_error", nil))
+					}
 					diagnostic := executionDiagnostic(windowsDiagnosticCode(terminal.Message))
 					commandDiagnostic = mergeExecutionDiagnostic(commandDiagnostic, diagnostic)
 				}
@@ -159,15 +190,21 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 	}
 	inputErr := <-inputDone
 	if def.Protocol == ProtocolCodex {
-		if formalFailure == "windows_command_not_started" && helperHint != "" {
-			formalFailure = helperHint
+		if formalEvidence != nil && formalEvidence.Code == "windows_command_not_started" && helperHint != "" {
+			// A stderr hint may refine an independently observed negative
+			// inner command, but stderr alone never establishes failure.
+			formalEvidence.Code = helperHint
 		}
+		formalEvidence = preferExecutionEvidence(formalEvidence, structuredHelper)
 		if approvalObservation == "mismatch" {
-			formalFailure = "windows_approval_policy_mismatch"
+			formalEvidence = preferExecutionEvidence(formalEvidence, newExecutionEvidence(req, "windows_approval_policy_mismatch", "approval_policy", "turn_context", nil))
+		}
+		if code := ExecutionFailureCode(commandDiagnostic); code != "" {
+			formalEvidence = preferExecutionEvidence(formalEvidence, newExecutionEvidence(req, code, "formal_command", "tool_error", nil))
 		}
 		result.ApprovalObservation = approvalObservation
-		if formalFailure != "" && ctx.Err() == nil {
-			commandDiagnostic = preflightFailure(formalFailure, result.TreeStopped).executionError()
+		if formalEvidence != nil && ctx.Err() == nil && ExecutionFailureCode(commandDiagnostic) != formalEvidence.Code {
+			commandDiagnostic = preflightFailure(formalEvidence.Code, result.TreeStopped).executionError()
 		}
 	}
 	if waitErr != nil || protocolErr != nil || inputErr != nil || result.ExitCode != 0 {
@@ -183,7 +220,28 @@ func executeJSONL(ctx context.Context, def Definition, req Request, onEvent func
 	}
 	// A recovered reconnection notice is not failure, but confirmed tool
 	// denial cannot become an ordinary business no-op or successful Run.
-	return result, errors.Join(waitErr, protocolErr, commandDiagnostic, inputErr)
+	combined := errors.Join(waitErr, protocolErr, commandDiagnostic, inputErr)
+	if def.Protocol == ProtocolCodex {
+		ev := formalEvidence
+		if ev == nil && combined != nil {
+			// Do not classify ordinary positive command exits as a host
+			// failure; process/turn errors keep distinct bounded evidence.
+			ev = executionResultEvidence(req, result, combined, "formal_process", "process_wait")
+			if ev.Code == "formal_execution_failed" && result.ExitCode != 0 {
+				ev.Code = "formal_process_nonzero"
+			}
+			if lastCommand != nil {
+				ev.InternalExit = lastCommand.InternalExit
+			}
+		} else if ev == nil && lastCommand != nil {
+			ev = lastCommand
+		}
+		if ev != nil {
+			ev.ProcessExit, ev.TreeStopped, ev.ApprovalObservation = result.ExitCode, result.TreeStopped, result.ApprovalObservation
+		}
+		result.ExecutionEvidence = ev
+	}
+	return result, combined
 }
 
 // Host/approval classification requires the Codex protocol's error envelope,

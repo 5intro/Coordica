@@ -15,6 +15,7 @@ import { Icon } from '../components/material/icons';
 import { RunnerActivity } from './RunnerActivity';
 import { RunnerOverviewPools } from './RunnerOverviewPools';
 import { RunnerIdentity, RunnerTools } from './RunnerTools';
+import { FormalExecutionDiagnostic } from './FormalExecutionDiagnostic';
 import { RunnerPools } from './RunnerPools';
 import { RunnerOwnTests } from './testing/RunnerOwnTests';
 import { runnerAllows } from '../api/workspaceAccess';
@@ -150,7 +151,7 @@ function RunnerView({ client, centerConsoleURL, snapshot, error, cause, updatedA
         {canViewRuns && activitySnapshot ? <RunnerActivity snapshot={activitySnapshot} stale={stale} taskID={focus} showHistory={() => navigate('history','')} /> : <Empty title="未授权读取执行记录"/>}
       </div>}
       {page === 'agents' && <div className="overview-layout">
-        {canViewTools ? <RunnerTools node={snapshot.node} stale={stale} localClient={client} refresh={refresh} /> : <Empty title="未授权读取本机能力"/>}
+        {canViewTools ? <RunnerTools node={snapshot.node} stale={stale} localClient={client} refresh={refresh} /> : <><Empty title="未授权读取本机能力"/><FormalExecutionDiagnostic node={snapshot.node} allowed={false} blockedReason="Owner 未授权读取本机能力，正式诊断不可读取或启动。请联系 Owner 核对节点权限。"/></>}
         <RunnerIdentity node={snapshot.node} stale={stale} />
       </div>}
       {page==='testing'?<RunnerOwnTests snapshot={snapshot} stale={stale} refresh={refresh}

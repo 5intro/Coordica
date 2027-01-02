@@ -34,12 +34,13 @@ type Event struct {
 	Data json.RawMessage `json:"data"`
 }
 type Result struct {
-	CommandSucceeded    bool   `json:"-"`
-	SessionID           string `json:"session_id"`
-	OutputText          string `json:"output_text"`
-	ExitCode            int    `json:"exit_code"`
-	TreeStopped         bool   `json:"tree_stopped"`
-	ApprovalObservation string `json:"approval_observation,omitempty"`
+	ExecutionEvidence   *ExecutionFailureEvidence `json:"execution_evidence,omitempty"`
+	CommandSucceeded    bool                      `json:"-"`
+	SessionID           string                    `json:"session_id"`
+	OutputText          string                    `json:"output_text"`
+	ExitCode            int                       `json:"exit_code"`
+	TreeStopped         bool                      `json:"tree_stopped"`
+	ApprovalObservation string                    `json:"approval_observation,omitempty"`
 }
 type Capability struct {
 	DesktopVersion       string        `json:"desktop_version,omitempty"`
@@ -72,7 +73,7 @@ func Execute(ctx context.Context, req Request, onEvent func(Event)) (Result, err
 	return DefaultRegistry().Execute(ctx, req, onEvent)
 }
 
-func (r *Registry) Execute(ctx context.Context, req Request, onEvent func(Event)) (Result, error) {
+func (r *Registry) Execute(ctx context.Context, req Request, onEvent func(Event)) (res Result, execErr error) {
 	if err := ctx.Err(); err != nil {
 		return Result{ExitCode: -1}, err
 	}
@@ -81,6 +82,15 @@ func (r *Registry) Execute(ctx context.Context, req Request, onEvent func(Event)
 		return Result{ExitCode: -1}, errors.New("unregistered agent tool")
 	}
 	req.Tool = def.ID
+	// The actual Windows launch can fail before a JSONL process exists.
+	// Keep that origin distinct from a later formal command/tool failure.
+	if runtime.GOOS == "windows" && def.Protocol == ProtocolCodex {
+		defer func() {
+			if execErr != nil && res.ExecutionEvidence == nil {
+				res.ExecutionEvidence = executionResultEvidence(req, res, execErr, "basic_preflight", "basic_preflight")
+			}
+		}()
+	}
 	if _, err := networkconfig.ResolveLocal(networkconfig.Model); err != nil {
 		return Result{ExitCode: -1, TreeStopped: true}, errors.New("invalid local model network configuration")
 	}
@@ -144,7 +154,6 @@ func (r *Registry) Execute(ctx context.Context, req Request, onEvent func(Event)
 		// The actual execution and probe share one captured process environment
 		// and one explicitly selected native sandbox, not separate defaults.
 		req.nativeSandboxMode = mode
-		req.nativeLaunchEnv = executionEnv(req)
 		if err = isolatedSandboxProxy(&req); err != nil {
 			return Result{ExitCode: -1, TreeStopped: true}, preflightFailure("windows_sandbox_proxy_config", true).executionError()
 		}
@@ -262,6 +271,11 @@ func sanitizeWithSecrets(raw []byte, secrets []string) json.RawMessage {
 // center authority into an agent process. This is credential hygiene in a
 // private development environment, not a sandbox against an owner-level tool.
 func developmentEnv() []string {
+	profile, _ := networkconfig.ResolveLocal(networkconfig.Model)
+	return developmentEnvWithProfile(profile)
+}
+
+func developmentEnvWithProfile(profile map[string]string) []string {
 	var env []string
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
@@ -272,7 +286,6 @@ func developmentEnv() []string {
 		}
 		env = append(env, entry)
 	}
-	profile, _ := networkconfig.ResolveLocal(networkconfig.Model)
 	return networkconfig.ChildEnvironment(append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never"), profile)
 }
 
@@ -290,8 +303,13 @@ func executionEnv(req Request) []string {
 	if req.nativeLaunchEnv != nil {
 		return append([]string(nil), req.nativeLaunchEnv...)
 	}
+	profile, _ := networkconfig.ResolveLocal(networkconfig.Model)
+	return executionEnvWithProfile(req, profile)
+}
+
+func executionEnvWithProfile(req Request, profile map[string]string) []string {
 	if req.Role != "leader" {
-		return developmentEnv()
+		return developmentEnvWithProfile(profile)
 	}
 	allowed := map[string]bool{
 		"PATH": true, "HOME": true, "USER": true, "LOGNAME": true, "SYSTEMROOT": true, "WINDIR": true,
@@ -312,6 +330,5 @@ func executionEnv(req Request) []string {
 			env = append(env, entry)
 		}
 	}
-	profile, _ := networkconfig.ResolveLocal(networkconfig.Model)
 	return networkconfig.ChildEnvironment(append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never"), profile)
 }

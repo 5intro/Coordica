@@ -19,6 +19,7 @@ func fakeWindowsSandboxProbe() {
 	if len(args) < 12 {
 		os.Exit(2)
 	}
+	approvalPinned := false
 	for len(args) > 3 && args[3] == "--config" {
 		if len(args) < 14 {
 			os.Exit(2)
@@ -28,6 +29,8 @@ func fakeWindowsSandboxProbe() {
 			os.Exit(2)
 		}
 		switch {
+		case key == "approval_policy" && (value == `"never"` || value == "'never'") && !approvalPinned:
+			approvalPinned = true
 		case strings.HasPrefix(key, "shell_environment_policy.filters.") && value == "'exclude'":
 			delete(keys, strings.TrimPrefix(key, "shell_environment_policy.filters."))
 		case strings.HasPrefix(key, "shell_environment_policy.set.") && strings.HasPrefix(value, "'") && strings.HasSuffix(value, "'"):
@@ -37,7 +40,7 @@ func fakeWindowsSandboxProbe() {
 		}
 		args = append(args[:3], args[5:]...)
 	}
-	if len(args) != 12 || !slices.Contains([]string{
+	if !approvalPinned || len(args) != 12 || !slices.Contains([]string{
 		`windows.sandbox="elevated"`, `windows.sandbox="unelevated"`,
 		"windows.sandbox='elevated'", "windows.sandbox='unelevated'",
 	}, args[2]) || !slices.Contains([]string{":workspace", ":read-only"}, args[5]) ||

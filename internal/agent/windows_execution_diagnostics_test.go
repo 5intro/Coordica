@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -62,5 +63,42 @@ func TestFormalCodexCommandStartupAndPolicyEvidence(t *testing.T) {
 				t.Fatal("command history must distinguish an observed completed command from outer success")
 			}
 		})
+	}
+}
+
+func TestFormalEvidencePreservesOriginalHelperAndOrdinaryExit(t *testing.T) {
+	for _, tc := range []struct {
+		scenario, code string
+		host           bool
+		inner          int
+	}{
+		{"formal-helper-then-generic", "windows_helper_canceled", true, -1},
+		{"formal-helper-init", "windows_helper_init_failed", true, -1},
+		{"formal-helper-timeout", "windows_helper_timeout", true, -1},
+		{"ordinary-negative", "windows_command_not_started", true, -1},
+		{"formal-positive", "formal_command_failed", false, 1},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			req := fixtureRequest(t, "codex", tc.scenario)
+			req.Role = "implement"
+			res, err := Execute(t.Context(), req, nil)
+			e := res.ExecutionEvidence
+			if (err != nil) != tc.host || e == nil || e.Code != tc.code || e.Role != "implement" || e.Stage != "formal_command" || e.Source != "command_event" || e.InternalExit == nil || *e.InternalExit != tc.inner || e.ObservedAt.IsZero() || e.ProcessExit != 0 || !e.TreeStopped {
+				t.Fatalf("evidence did not identify the actual original failure: %+v err=%v", e, err)
+			}
+			raw, merr := json.Marshal(e)
+			if merr != nil {
+				t.Fatal(merr)
+			}
+			for _, secret := range []string{"aggregated_output", "fixture-only", "ordinary assertion failed", "setup helper", "http://"} {
+				if strings.Contains(string(raw), secret) {
+					t.Fatal("raw evidence escaped the bounded record")
+				}
+			}
+		})
+	}
+	res, err := Execute(t.Context(), fixtureRequest(t, "codex", "formal-helper-recovered"), nil)
+	if err != nil || res.ExecutionEvidence != nil || !res.CommandSucceeded {
+		t.Fatal("successful recovery was treated as host failure", err)
 	}
 }

@@ -66,7 +66,7 @@ export function RunnerTools({ node, stale, openTools, localClient, refresh }: Pr
         <strong>{saved.tool}</strong> <small>未收到工具报告</small>
         <ToolSettings node={node} tool={saved.tool} />
       </div>)}
-    {!openTools && localClient && refresh && <FormalExecutionDiagnostic node={node} client={diagnosticClient} refresh={refresh}/>}
+    {!openTools && <FormalExecutionDiagnostic node={node} client={localClient ? diagnosticClient : undefined} refresh={refresh} canStart={!stale}/>}
     {!openTools && dshWindows(node) && localClient && refresh && <LocalDSHConfig client={localClient} refresh={refresh}/>}
     {!passed && !openTools && <p className="hold">请检查本机工具安装、启动路径和登录状态，再核对最新探测报告。</p>}
     {openTools && tools.length > 4 && <button className="text-button" onClick={openTools}>另有 {tools.length - 4} 个工具 →</button>}

@@ -55,6 +55,7 @@ type Runner struct {
 	formalRuntimeDirty        atomic.Bool
 	runtimeIdentitySupported  atomic.Bool
 	codexDiagnosticsSupported atomic.Bool
+	formalHistorySupported    atomic.Bool
 	codexDiagnosticMu         sync.Mutex
 	formalState               formalDiagnosticState
 	deliveryOutcomeSupported  atomic.Bool
@@ -390,6 +391,9 @@ func (r *Runner) Run(ctx context.Context) error {
 				defer cancel()
 				report := selfupdate.RuntimeReport(reportCtx)
 				report.Formal = r.formalEvidence()
+				if r.formalHistorySupported.Load() {
+					report.FormalHistory = r.formalHistory()
+				}
 				if r.codexDiagnosticsSupported.Load() {
 					report.CodexDiagnostics = r.codexDiagnostics()
 				}
@@ -552,6 +556,7 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 		clock, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, &reply)
 		r.runtimeIdentitySupported.Store(err == nil && clock.RuntimeIdentitySupported)
 		r.codexDiagnosticsSupported.Store(err == nil && clock.CodexDiagnosticsSupported)
+		r.formalHistorySupported.Store(err == nil && clock.FormalHistorySupported)
 		return err == nil && reply.supported(), err
 	}
 	supported, err := send()

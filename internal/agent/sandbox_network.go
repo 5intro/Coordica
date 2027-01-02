@@ -51,10 +51,19 @@ func isolatedSandboxProxy(req *Request) error {
 	if err != nil {
 		return errSandboxProxyPolicy
 	}
+	// Generate both child environment and shell overrides from ONE resolved
+	// model profile rather than re-resolving after the captured environment.
+	// Invalid configuration must fail before the process starts.
+	return captureNativeProxyProfiles(req, model, sandbox)
+}
+
+func captureNativeProxyProfiles(req *Request, model, sandbox map[string]string) error {
+	env := executionEnvWithProfile(*req, model)
 	args, err := sandboxProxyArgs(model, sandbox)
 	if err != nil {
 		return err
 	}
+	req.nativeLaunchEnv = env
 	req.nativeShellProxyArgs = args
 	req.nativeShellProxyKeys = map[string]bool{}
 	for k, v := range sandbox {

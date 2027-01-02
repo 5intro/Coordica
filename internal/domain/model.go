@@ -148,6 +148,7 @@ type Capability struct {
 type Node struct {
 	CodexDiagnostics          *NodeCodexDiagnostics       `json:"codex_diagnostics,omitempty"`
 	FormalExecution           []NodeFormalEvidence        `json:"formal_execution,omitempty"`
+	FormalHistory             []NodeFormalHistory         `json:"formal_history,omitempty"`
 	RuntimeIdentity           *NodeRuntimeIdentity        `json:"runtime_identity,omitempty"`
 	FixedHandoffVersion       int                         `json:"fixed_handoff_version,omitempty"`
 	LocalCenter               bool                        `json:"local_center,omitempty"`

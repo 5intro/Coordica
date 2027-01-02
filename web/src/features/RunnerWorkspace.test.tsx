@@ -15,6 +15,17 @@ const dock = () => within(screen.getByRole('navigation', { name: '本机工作�
 const openPage = (name: string) => fireEvent.click(dock().getByRole('button', { name }));
 
 describe('local Runner workbench', () => {
+  it('keeps the Windows diagnostic entry visible when explicit capability access is denied', async () => {
+    const client = new LocalClient();
+    vi.spyOn(client, 'snapshot').mockResolvedValue({ ...nodeSnapshot, workspace_access: { role:'node', project_id:'project_fixture', node_id:nodeSnapshot.node.id, capabilities:['read_own_runs','read_assigned_tasks'] } });
+    render(<RunnerWorkspace client={client}/>);
+    await screen.findByRole('navigation', { name:'本机工作台页面' });
+    openPage('Agent 管理');
+    expect(screen.getByRole('heading',{name:'正式 Codex 执行诊断'})).toBeTruthy();
+    expect(screen.getByText(/Owner 未授权读取本机能力，正式诊断不可读取或启动/)).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'运行正式诊断'})).toBeNull();
+  });
+
   it('offers center navigation only for a safe same-machine link and does not fetch owner state', async () => {
     const client = new LocalClient();
     vi.spyOn(client, 'snapshot').mockResolvedValue(nodeSnapshot);
