@@ -10,10 +10,11 @@ import (
 // repository and policy/config. Node IDs come from authenticated Center facts.
 // A different project or reconfiguration requires a new confirmation.
 type PrincipalScope struct {
-	ProjectID                           string
-	RepositoryID                        int64
-	ProjectPolicyVersion, ConfigVersion int64
-	NodeID                              string
+	ProjectID            string `json:"project_id"`
+	RepositoryID         int64  `json:"repository_id"`
+	ProjectPolicyVersion int64  `json:"project_policy_version"`
+	ConfigVersion        int64  `json:"config_version"`
+	NodeID               string `json:"node_id"`
 }
 
 func (s PrincipalScope) valid() bool {
@@ -28,11 +29,12 @@ func (s PrincipalScope) sameProject(other PrincipalScope) bool {
 // Runner patrol receipt (never a request payload, client-declared flag, or
 // GitHub comment). Even such a receipt is advisory, not execution attestation.
 type ViewerObservation struct {
-	Scope                  PrincipalScope
-	AccountID              int64
-	ReceiptID              string
-	ObservedAt, ValidUntil time.Time
-	Current                bool
+	Scope      PrincipalScope `json:"scope"`
+	AccountID  int64          `json:"account_id"`
+	ReceiptID  string         `json:"receipt_id"`
+	ObservedAt time.Time      `json:"observed_at"`
+	ValidUntil time.Time      `json:"valid_until"`
+	Current    bool           `json:"current"`
 }
 
 func (o ViewerObservation) valid(now time.Time) bool {
@@ -45,12 +47,15 @@ func (o ViewerObservation) valid(now time.Time) bool {
 // It intentionally does not assert who executed a model, wrote a commit, or
 // supplied an external review. This component does not store or authorize it.
 type PrincipalBinding struct {
-	Scope                                          PrincipalScope
-	AccountID                                      int64
-	Version                                        int64
-	OwnerActorID, ConfirmedReceiptID               string
-	ConfirmedObservationAt, ConfirmedAt, ExpiresAt time.Time
-	Revoked                                        bool
+	Scope                  PrincipalScope `json:"scope"`
+	AccountID              int64          `json:"account_id"`
+	Version                int64          `json:"version"`
+	OwnerActorID           string         `json:"owner_actor_id"`
+	ConfirmedReceiptID     string         `json:"confirmed_receipt_id"`
+	ConfirmedObservationAt time.Time      `json:"confirmed_observation_at"`
+	ConfirmedAt            time.Time      `json:"confirmed_at"`
+	ExpiresAt              time.Time      `json:"expires_at"`
+	Revoked                bool           `json:"revoked"`
 }
 
 // PrincipalStatus is advisory only. BoundDistinct is deliberately not named
