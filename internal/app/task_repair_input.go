@@ -3,6 +3,8 @@ package app
 import (
 	"errors"
 	"maps"
+	"reflect"
+	"strconv"
 
 	"coordica/internal/domain"
 	"coordica/internal/gitops"
@@ -65,6 +67,16 @@ func implementationRepairCandidate(tx *store.Tx, task domain.Task, project domai
 	if revision.AuthorizationVersion != task.AuthorizationVersion {
 		return nil, nil // A later scope/authority change does not inherit this input grant.
 	}
+	var immutable taskAcceptanceRevision
+	if err = tx.Get("task_acceptance_revision", task.ID+"_"+strconv.FormatInt(task.AuthorizationVersion, 10), &immutable); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.Fail("source_evidence_missing", "缺少当前授权版本的不可变验收修订记录")
+		}
+		return nil, err
+	}
+	if !reflect.DeepEqual(immutable, revision) {
+		return nil, domain.Fail("authorization_changed", "验收修订指针与不可变记录不一致")
+	}
 	before := revision.Before
 	if before.ID != task.ID || before.GoalVersion != task.GoalVersion || before.GoalAuthorizationVersion != task.GoalAuthorizationVersion ||
 		before.BaselineVersion != task.BaselineVersion || before.BaselineDigest != task.BaselineDigest ||
@@ -93,6 +105,24 @@ func implementationRepairCandidate(tx *store.Tx, task domain.Task, project domai
 func repairInputForClaim(s *Service, tx *store.Tx, actor Actor, task *domain.Task, project domain.Project) (*domain.Candidate, bool, error) {
 	candidate, err := implementationRepairCandidate(tx, *task, project)
 	if err == nil {
+		if candidate != nil && candidate.AuthorizationVersion != task.AuthorizationVersion {
+			// The acceptance-only grant retains the original developer. A
+			// different node must not consume this Run or globally hold the task.
+			var revision taskAcceptanceRevision
+			revisionErr := tx.Get("task_acceptance_revision", task.ID+"_"+strconv.FormatInt(task.AuthorizationVersion, 10), &revision)
+			if revisionErr != nil && !errors.Is(revisionErr, domain.ErrNotFound) {
+				return nil, false, revisionErr
+			}
+			if revisionErr == nil && revision.CandidateID == candidate.ID {
+				var prior domain.Run
+				if err := tx.Get("run", revision.SourceRunID, &prior); err != nil {
+					return nil, false, err
+				}
+				if prior.NodeID != actor.NodeID {
+					return nil, true, nil
+				}
+			}
+		}
 		return candidate, false, nil
 	}
 	var problem *domain.Error

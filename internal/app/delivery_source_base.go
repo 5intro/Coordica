@@ -2,8 +2,10 @@ package app
 
 import (
 	"encoding/hex"
+	"errors"
 	"maps"
 	"reflect"
+	"strconv"
 
 	"coordica/internal/domain"
 	"coordica/internal/gitops"
@@ -21,9 +23,21 @@ func candidateSourceBaseMatches(tx *store.Tx, source domain.Run, c domain.Candid
 
 func candidateSourceBaseProof(tx *store.Tx, source domain.Run, c domain.Candidate) ([]any, bool) {
 	if source.Base == c.Base {
+		// A revision-bound C cannot be relabeled as the cumulative M just
+		// because the two fields on the new candidate happen to match.
+		if _, revised, err := revisedAcceptancePreparationInput(tx, source, c); revised {
+			if err != nil {
+				return nil, false
+			}
+			proof, err := revisedRepairBaseProof(tx, source, c, false)
+			return proof, err == nil
+		}
 		return nil, true
 	}
 	if proof, ok := ordinaryRepairSourceBaseProof(tx, source, c); ok {
+		return proof, true
+	}
+	if proof, err := revisedRepairBaseProof(tx, source, c, false); err == nil {
 		return proof, true
 	}
 	if source.Kind != "implement" || source.TaskID != c.TaskID || source.Head != c.Head ||
@@ -169,6 +183,152 @@ func ordinaryRepairBaseProof(tx *store.Tx, source domain.Run, c domain.Candidate
 	return []any{prior, production, review, archived, reviewedCandidate, ar, recorded}, err == nil
 }
 
+// Acceptance revision changes exactly one authority. Its immutable versioned
+// receipt (not the mutable latest-input pointer, or a matching commit alone)
+// is the separate grant to use the rejected C at old authority under the
+// revised task contract. Require the original developer and archived stopped
+// production/review receipts. Do not infer a scope or cross-node handoff here.
+func revisedRepairBaseProof(tx *store.Tx, source domain.Run, c domain.Candidate, held bool) ([]any, error) {
+	conflict := func(msg string) ([]any, error) { return nil, domain.Fail("candidate_changed", msg) }
+	missing := func(msg string) ([]any, error) { return nil, domain.Fail("source_evidence_missing", msg) }
+	stop := func(msg string) ([]any, error) { return nil, domain.Fail("quiescence", msg) }
+	if source.ID == "" || source.ID != c.SourceRunID || source.Kind != "implement" ||
+		source.TaskID != c.TaskID || source.Head != c.Head || source.CandidateID == "" ||
+		source.CandidateID == c.ID || source.NodeID == "" || source.DeliveryBase != "" ||
+		source.FixedHandoffDigest != "" || source.Generation < 2 || source.AuthorizationVersion < 2 ||
+		source.AuthorizationVersion != c.AuthorizationVersion || source.PolicyVersion != c.PolicyVersion ||
+		source.BaselineVersion != c.BaselineVersion || source.BaselineDigest != c.BaselineDigest ||
+		(source.DeliveryMain != "" && source.DeliveryMain != c.Base) {
+		return conflict("返修执行与固定候选或冻结主干标识不一致")
+	}
+	stopped := finishedReviewEvidence(source)
+	if held {
+		stopped = source.Quiescent && source.FinishedAt != nil &&
+			(source.State == "succeeded" || source.State == "failed" || source.State == "stopped")
+	}
+	if !stopped {
+		return stop("尚未核对本次执行的可靠停止回执")
+	}
+	var revision taskAcceptanceRevision
+	if err := tx.Get("task_acceptance_revision", source.TaskID+"_"+strconv.FormatInt(source.AuthorizationVersion, 10), &revision); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return missing("缺少该授权版本的不可变验收修订记录；保留原成果，补核对历史记录")
+		}
+		return nil, err
+	}
+	var task domain.Task
+	p, err := getProject(tx)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Get("task", c.TaskID, &task); err != nil {
+		return nil, err
+	}
+	before := revision.Before
+	if revision.AuthorizationVersion != source.AuthorizationVersion ||
+		before.AuthorizationVersion+1 != revision.AuthorizationVersion ||
+		before.ID != task.ID || before.ApprovedVersion == 0 || before.CurrentCandidateID != revision.CandidateID ||
+		before.CurrentRunID != "" || before.ReservedSeconds != 0 || revision.CandidateID != source.CandidateID ||
+		revision.Commit != source.Base || revision.Main != c.Base || revision.PolicyVersion != source.PolicyVersion ||
+		revision.ActorID == "" || revision.CreatedAt.IsZero() || revision.CreatedAt.After(source.StartedAt) ||
+		before.Generation >= source.Generation || before.Acceptance == revision.Acceptance || revision.Acceptance != task.Acceptance ||
+		before.WorkShareID != task.WorkShareID || before.AssignedNodeID != task.AssignedNodeID ||
+		(before.DevelopmentNodeID != "" && before.DevelopmentNodeID != source.NodeID) ||
+		(task.DevelopmentNodeID != "" && task.DevelopmentNodeID != source.NodeID) ||
+		before.GoalVersion != task.GoalVersion || before.GoalAuthorizationVersion != task.GoalAuthorizationVersion ||
+		before.BaselineVersion != task.BaselineVersion || before.BaselineDigest != task.BaselineDigest ||
+		!sameStrings(before.AllowedPaths, task.AllowedPaths) || !sameStrings(before.RequirementIDs, task.RequirementIDs) ||
+		!maps.Equal(before.RequirementRevisions, task.RequirementRevisions) ||
+		!receiptMatchesTask(source, task, p) || task.Repairs <= before.Repairs {
+		return conflict("验收修订、前后授权版本、原主机或范围与固定工作输入存在冲突；保留原快照")
+	}
+	var prior domain.Candidate
+	if err := tx.Get("candidate", revision.CandidateID, &prior); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return missing("缺少验收修订绑定的原候选；保留原快照")
+		}
+		return nil, err
+	}
+	if prior.ID != revision.CandidateID || prior.State != "rejected" || prior.Version < 2 ||
+		prior.TaskID != task.ID || prior.SourceRunID != revision.SourceRunID || prior.SourceRunID == source.ID ||
+		prior.Head != revision.Head || prior.Commit != revision.Commit || prior.Main != revision.Main ||
+		prior.AuthorizationVersion != before.AuthorizationVersion || prior.PolicyVersion != revision.PolicyVersion ||
+		prior.BaselineVersion != before.BaselineVersion || prior.BaselineDigest != before.BaselineDigest ||
+		prior.CreatedAt.After(revision.CreatedAt) {
+		return conflict("原候选与验收修订记录的冻结主干、输入或材料标识不一致")
+	}
+	if prior.Review == nil || prior.Review.RunID == "" {
+		return missing("缺少验收修订前的原审查回执")
+	}
+	if prior.Review.Candidate != prior.Commit || prior.Review.RunID == source.ID ||
+		(prior.Review.Verdict != "changes_requested" && prior.Review.Verdict != "blocked") {
+		return conflict("验收修订前的原审查结论与固定输入不一致")
+	}
+	for _, oid := range []string{c.Base, c.Head, prior.Base, prior.Head, prior.Commit, prior.Main} {
+		if _, err := gitops.ParseOID(oid); err != nil {
+			return conflict("冻结主干、原候选或本次交付提交标识不完整")
+		}
+	}
+	var production, review domain.Run
+	if err := tx.Get("run", prior.SourceRunID, &production); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return missing("缺少验收修订前的原开发执行回执")
+		}
+		return nil, err
+	}
+	if err := tx.Get("run", prior.Review.RunID, &review); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return missing("缺少验收修订前的原审查执行回执")
+		}
+		return nil, err
+	}
+	if !finishedReviewEvidence(production) || !finishedReviewEvidence(review) {
+		return stop("验收修订前的开发或审查尚无成功停止回执")
+	}
+	if production.ID != prior.SourceRunID || production.Kind != "implement" ||
+		production.NodeID != source.NodeID || production.Head != prior.Head || !receiptMatchesTask(production, before, p) ||
+		review.ID != prior.Review.RunID || review.Kind != "review" || review.CandidateID != prior.ID ||
+		review.Base != prior.Commit || !receiptMatchesTask(review, before, p) ||
+		production.Generation >= review.Generation || review.Generation >= source.Generation ||
+		production.FinishedAt.After(review.StartedAt) || review.FinishedAt.After(revision.CreatedAt) {
+		return conflict("原开发、审查与修订授权的执行代次或主机不一致")
+	}
+	var archived domain.Review
+	var reviewedCandidate string
+	if err := tx.Get("review_receipt", review.ID, &archived); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return missing("缺少已归档的原审查回执")
+		}
+		return nil, err
+	}
+	if err := tx.Get("review_source_candidate", review.ID, &reviewedCandidate); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return missing("缺少已归档的原审查候选关联")
+		}
+		return nil, err
+	}
+	if !reflect.DeepEqual(archived, *prior.Review) || reviewedCandidate != prior.ID {
+		return conflict("原审查回执与候选关联存在冲突")
+	}
+	var ar, recorded domain.Artifact
+	if err := tx.Get("candidate_artifact", prior.ID, &ar); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return missing("缺少验收修订前的原候选材料回执")
+		}
+		return nil, err
+	}
+	if err := tx.Get("artifact", ar.ID, &recorded); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return missing("缺少验收修订前的原材料记录")
+		}
+		return nil, err
+	}
+	if !updateArtifactIdentityValid(ar, production.ID) || !reflect.DeepEqual(recorded, ar) {
+		return conflict("原候选材料摘要或归属不一致")
+	}
+	return []any{revision, prior, production, review, archived, reviewedCandidate, ar, recorded}, nil
+}
+
 // A held delivery's input commit is not necessarily the frozen target main.
 // Historical receipts keep their original fields, and only an exact prior
 // candidate with full source and review provenance may explain a different main.
@@ -241,9 +401,14 @@ func deliveryFrozenMainProof(tx *store.Tx, r domain.Run, o domain.DeliveryOutcom
 			BaselineVersion: r.BaselineVersion, BaselineDigest: r.BaselineDigest}
 		inputProof, ok := ordinaryRepairBaseProof(tx, r, c, true)
 		if !ok {
-			return "", nil, false
+			inputProof, err := revisedRepairBaseProof(tx, r, c, true)
+			if err != nil {
+				return "", nil, false
+			}
+			proof = append(proof, inputProof...)
+		} else {
+			proof = append(proof, inputProof...)
 		}
-		proof = append(proof, inputProof...)
 		base = prior.Main
 	}
 	if _, err := gitops.ParseOID(base); err != nil {
@@ -260,4 +425,62 @@ func deliveryFrozenMainProof(tx *store.Tx, r domain.Run, o domain.DeliveryOutcom
 		return "", nil, false
 	}
 	return base, proof, true
+}
+
+// Use the same proof for both presentation and Owner confirmation. If this is
+// an acceptance-revision input, surface the exact failed check instead of the
+// generic historical same-authority mismatch. A missing repair candidate has
+// no trustworthy main; never fall back to the Run input.
+func deliveryFrozenMainFailure(tx *store.Tx, r domain.Run) error {
+	if r.CandidateID != "" {
+		var prior domain.Candidate
+		if err := tx.Get("candidate", r.CandidateID, &prior); err != nil {
+			if errors.Is(err, domain.ErrNotFound) {
+				return domain.Fail("source_evidence_missing", "缺少原固定候选来源记录；保留原快照")
+			}
+			return err
+		}
+		if prior.AuthorizationVersion != r.AuthorizationVersion {
+			c := domain.Candidate{ID: "held:" + r.ID, TaskID: r.TaskID, SourceRunID: r.ID, Base: prior.Main, Head: r.Head,
+				AuthorizationVersion: r.AuthorizationVersion, PolicyVersion: r.PolicyVersion,
+				BaselineVersion: r.BaselineVersion, BaselineDigest: r.BaselineDigest}
+			if _, err := revisedRepairBaseProof(tx, r, c, true); err != nil {
+				return err
+			}
+		}
+	}
+	return domain.Fail("candidate_changed", "原工作输入、候选来源或冻结主干证据不一致")
+}
+
+// An accepted result is prepared from its issued C, not merely any descendant
+// of M. Normal same-authority repairs/continuations and explicit handoffs keep
+// their existing preparation path. Missing immutable evidence cannot be
+// replaced by the latest pointer.
+func revisedAcceptancePreparationInput(tx *store.Tx, source domain.Run, c domain.Candidate) (string, bool, error) {
+	if source.CandidateID == "" || source.DeliveryBase != "" || source.FixedHandoffDigest != "" {
+		return c.Base, false, nil
+	}
+	var prior domain.Candidate
+	priorErr := tx.Get("candidate", source.CandidateID, &prior)
+	if priorErr != nil && !errors.Is(priorErr, domain.ErrNotFound) {
+		return "", false, priorErr
+	}
+	if priorErr == nil && prior.AuthorizationVersion == source.AuthorizationVersion {
+		return c.Base, false, nil
+	}
+	var revision taskAcceptanceRevision
+	err := tx.Get("task_acceptance_revision", source.TaskID+"_"+strconv.FormatInt(source.AuthorizationVersion, 10), &revision)
+	if errors.Is(err, domain.ErrNotFound) {
+		err = tx.Get("task_acceptance_input", source.TaskID, &revision)
+	}
+	if errors.Is(err, domain.ErrNotFound) || err == nil && revision.AuthorizationVersion != source.AuthorizationVersion {
+		return c.Base, false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if _, err = revisedRepairBaseProof(tx, source, c, false); err != nil {
+		return "", true, err
+	}
+	return source.Base, true, nil
 }
