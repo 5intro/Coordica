@@ -143,6 +143,12 @@ func (w *PRInspection) fixedCandidateLink(tx *store.Tx, id string) (out domain.P
 		prev.CardVersion = f.CardVersion // polling metadata alone changes no authority.
 		if reflect.DeepEqual(prev, f) {
 			out.State, out.Reason = "linked", "已核对当前固定输入。只可转到原任务使用既有独立授权流程。"
+			rr, e := prFixedReReviewStatus(tx, t, p, c, f)
+			if e != nil {
+				return out, e
+			}
+			out.ReReview = &rr
+
 			if mode == "hosted_exact_binding" {
 				decision, e := repairDecision(tx, t, p, w.Service.Now())
 				if e != nil {

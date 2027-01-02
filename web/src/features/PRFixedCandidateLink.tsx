@@ -3,7 +3,7 @@ import type { ApiClient } from '../api/client';
 
 type Fence = {card_id:string;card_version:number;task_id:string;task_version:number;candidate_id:string;candidate_version:number;authorization_version:number;source_run_id:string;original_node_id:string;head:string;base:string;mode:string};
 type Receipt={id:string;fence:Fence;actor:string;confirmed_at:string};
-type Status={state:string;reason:string;proposed?:Fence;confirmed?:Receipt;repair_reason?:string;repair_message?:string};
+type Status={state:string;reason:string;proposed?:Fence;confirmed?:Receipt;repair_reason?:string;repair_message?:string;re_review?:{code:string;message:string;reviewer_node_id?:string;retries_used:number;retries_remaining:number;legacy_recovery?:string}};
 
 export function PRFixedCandidateLink({client,cardID,cardVersion}:{client:ApiClient;cardID:string;cardVersion:number}) {
  const [data,setData]=useState<Status>();
@@ -39,6 +39,7 @@ export function PRFixedCandidateLink({client,cardID,cardVersion}:{client:ApiClie
   {f&&data?.state==='linked'&&<>
    <p>请在原任务及候选页面继续使用既有审查与授权机制，不会在 PR 卡内自动执行。</p>
    {data.repair_message&&<p>{data.repair_message}</p>}
+   {data.re_review&&<section aria-label="复审核对"><h5>复审条件（仅诊断）</h5><p>{data.re_review.message}</p><p>复核节点 {data.re_review.reviewer_node_id??'未指定'} · 已用复审次数 {data.re_review.retries_used} · 剩余 {data.re_review.retries_remaining}</p>{data.re_review.legacy_recovery&&<p>原任务恢复类型：{data.re_review.legacy_recovery==='retry-review-input'?'固定审查材料恢复':'固定审查证据恢复'}；仍需原入口重新核验。</p>}</section>}
   </>}
   <button disabled={busy} onClick={()=>setRefresh(x=>x+1)}>重新核对</button>
  </section>;

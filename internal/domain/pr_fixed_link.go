@@ -34,7 +34,20 @@ type PRFixedCandidateLinkReceipt struct {
 	Actor       string                `json:"actor"`
 	ConfirmedAt time.Time             `json:"confirmed_at"`
 }
+
+// Diagnostic only; explicitly not an executable grant.
+type PRFixedReReviewStatus struct {
+	Code             string `json:"code"`
+	Message          string `json:"message"`
+	ReviewerNodeID   string `json:"reviewer_node_id,omitempty"`
+	RetriesUsed      int    `json:"retries_used"`
+	RetriesRemaining int    `json:"retries_remaining"`
+	LegacyRecovery   string `json:"legacy_recovery,omitempty"`
+}
+
 type PRFixedCandidateLinkStatus struct {
+	ReReview *PRFixedReReviewStatus `json:"re_review,omitempty"`
+
 	State         string                       `json:"state"`
 	Reason        string                       `json:"reason"`
 	Proposed      *PRFixedCandidateFence       `json:"proposed,omitempty"`

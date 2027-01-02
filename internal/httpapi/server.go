@@ -82,6 +82,7 @@ func (s *Server) handler(runners, admin bool) http.Handler {
 		registerAdminWorkspaces(mux, s)
 		registerReviewIssues(mux, s)
 		registerPRInspection(mux, s)
+		registerPRExternalReviewPreview(mux, s)
 	}
 	chatAPI := s.auth("chat", func(w http.ResponseWriter, r *http.Request) {
 		a := r.Context().Value(actorKey{}).(app.Actor)
