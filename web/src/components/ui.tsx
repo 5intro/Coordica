@@ -25,7 +25,7 @@ export const platformLabel = (value: string) => {
 export const reasonLabel = (value: string) => ({
   requirement_changed: '需求变更待重排', scope: '范围调整', scope_requested: '请求调整范围', scope_denied: '范围扩大已拒绝，保留原权限', scope_wait_stop: '范围调整等待停止核验',
   goal_changed: '目标已改版，任务暂停',
-  execution_preflight_failed: '执行隔离预检失败，等待主机修复后由 Owner 恢复', failure_assessment: '等待 Leader 诊断', failure_followup: '等待关联修复', check_configuration: '检查配置待修正', human_decision: '等待人工决策', offline: '执行主机离线', baseline_changed: '基线已变化', budget: '预算限制', paused: '已暂停', owner: 'Owner 阻断',
+  execution_preflight_failed: '执行隔离预检失败，等待原主机复检', failure_assessment: '等待 Leader 诊断', failure_followup: '等待关联修复', check_configuration: '检查配置待修正', human_decision: '等待人工决策', offline: '执行主机离线', baseline_changed: '基线已变化', budget: '预算限制', paused: '已暂停', owner: 'Owner 阻断',
   delivery_blocked: '技术交付受阻，等待原机恢复条件', delivery_partial: '部分交付，仍有未完成事项', delivery_verification: '交付证据待核验', repository: 'Git 仓库', repository_unavailable: 'Git 仓库网络待恢复', task: '任务', run: '运行', candidate: '候选', decision: '决策', scope_request: '范围请求',
   planning_document: '规划文档', planning_run: '规划运行', unknown_live: '运行状态未知，等待停止核验', critical_test_failure: '关键测试失败', protected_candidate: '受保护候选等待批准', planning_not_ready: '规划尚未就绪', planning_expired: '规划运行已过期', planning_failure: '规划执行失败', invalid_result: '规划结果无效', invalid_plan: '规划方案无效', goal: '目标调整', protected: '受保护变化',
 }[value] ?? value);

@@ -225,3 +225,23 @@ func requireFailedRolePreflight(tx *store.Tx, t domain.Task, now time.Time) erro
 	}
 	return nil
 }
+
+// No retry allowance is spent to release a pre-execution system hold.
+// This cannot restore a repair input or reactivate an Owner decision. In
+// particular, the role check cannot be replaced by a review-only receipt.
+func automaticPreclaimRecovery(settings domain.AutomationSettings, task domain.Task, node domain.Node, runs []domain.Run) bool {
+	if !settings.Enabled || task.HoldReason != "execution_preflight_failed" || task.State != "ready" ||
+		task.ApprovedVersion == 0 || task.DevelopmentNodeID != node.ID || task.Tool != "codex" ||
+		task.LeaderApproval != nil || task.Generation != 0 || task.CurrentRunID != "" || task.ReservedSeconds != 0 ||
+		task.CurrentCandidateID != "" || task.ScopeContinuation != nil || task.DeliveryOutcome != nil ||
+		task.Repairs != 0 || task.Retries != 0 || !requiresPreflight(node, task.Tool) ||
+		node.Revoked || node.Draining || node.DisabledNewWork || !executionPreflightReady(node, task.Tool, "implement") {
+		return false
+	}
+	for _, run := range runs {
+		if run.TaskID == task.ID {
+			return false
+		}
+	}
+	return true
+}

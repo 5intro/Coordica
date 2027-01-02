@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -45,6 +46,9 @@ type Config struct {
 	PollInterval           time.Duration      `json:"poll_interval,omitempty"`
 }
 type Runner struct {
+	codexObservedPath         string
+	codexObservedAvailable    bool
+	codexObservedFileStamp    string
 	reprobeAfterFailure       atomic.Bool
 	formalHoldWriteFailed     atomic.Bool
 	formalRunning             atomic.Bool
@@ -197,8 +201,23 @@ func (r *Runner) domainCapabilities(all []agent.Capability) []domain.Capability 
 	var result []domain.Capability
 	for _, cap := range all {
 		tool := cap.Tool
-		if tool == "codex" && r.windowsPreflight {
-			r.recordCodexDiscovery(cap)
+		if tool == "codex" {
+			if r.windowsPreflight {
+				r.recordCodexDiscovery(cap)
+			}
+			r.codexObservedPath = cap.Executable
+			r.codexObservedAvailable = cap.Available
+			r.codexObservedFileStamp = codexFileStamp(cap.Executable)
+			if runtime.GOOS == "windows" {
+				if cap.DiscoveryTreeUnknown {
+					r.preflightUnknown = true
+					_ = writePrivateJSON(filepath.Join(r.config.DataDir, "preflight-unknown.json"), struct {
+						Code string `json:"code"`
+					}{"codex_discovery_stop_unknown"})
+				}
+				cap.Detail = codexSafeDiscoveryDetail(cap)
+				cap.Version = safeDSHVersion(cap.Version)
+			}
 		}
 		if tool == "dsh" {
 			cap.Version = safeDSHVersion(cap.Version)
@@ -405,6 +424,23 @@ func (r *Runner) Run(ctx context.Context) error {
 			if admit && r.deliveryRepository() != "" && time.Now().After(nextDeliveryPoll) {
 				nextDeliveryPoll = time.Now().Add(5 * time.Second)
 				if r.startNodeDelivery(ctx, &workers) {
+					continue
+				}
+			}
+			if runtime.GOOS == "windows" && r.codexObservedAvailable && !pendingClaim {
+				current := r.registry.ResolveLocalExecutableContext(ctx, "codex", r.config.Executables["codex"], true)
+				if current.Path == "" || !strings.EqualFold(current.Path, r.codexObservedPath) || codexFileStamp(current.Path) != r.codexObservedFileStamp {
+					// Invalidate old process evidence before a fresh claim.
+					clear(r.preflightCache)
+					r.preflightReceipts = nil
+					if current.TreeUnknown {
+						r.preflightUnknown = true
+						_ = writePrivateJSON(filepath.Join(r.config.DataDir, "preflight-unknown.json"), struct {
+							Code string `json:"code"`
+						}{"codex_package_query_stop_unknown"})
+					}
+					// The next idle poll gets current discovery, catalog and
+					// per-role isolation evidence. Do not mutate an existing claim.
 					continue
 				}
 			}
@@ -750,4 +786,32 @@ func (r *Runner) deliver(ctx context.Context, record spool) error {
 	}
 	record.Acknowledged = true
 	return writePrivateJSON(r.spoolPath(record.Assignment.Run.ID), record)
+}
+
+// Local file identity is never sent to Center; it retires stale admission
+// proof if a trusted executable was replaced at an otherwise unchanged path.
+func codexFileStamp(path string) string {
+	if path == "" {
+		return ""
+	}
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		return fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())
+	}
+	return ""
+}
+func codexSafeDiscoveryDetail(cap agent.Capability) string {
+	sources := map[string]string{"appx_store": "Microsoft Store 当前用户包", "signed_path": "已验签独立 CLI", "explicit": "本机指定启动入口", "path": "待核实 PATH 入口"}
+	codes := map[string]string{"ready": "版本已检测", "entry_not_found": "程序未安装或未发现", "explicit_unavailable": "原配置路径失效", "script_target_unavailable": "启动脚本内部固定目标失效，需本机迁移", "package_query_failed": "本机包注册查询失败", "package_identity_unverified": "包身份未核实", "package_identity_ambiguous": "包身份不唯一", "package_target_unavailable": "包内 CLI 目标未就绪", "codex_source_unverified": "未核实独立 CLI 来源，请本机明确选择", "version_failed": "版本检测失败", "path_unsupported": "路径或来源不支持"}
+	src := sources[cap.ExecutableSource]
+	if src == "" {
+		src = "未确认来源"
+	}
+	code := codes[cap.DiscoveryCode]
+	if code == "" {
+		code = "发现未完成"
+	}
+	if cap.DesktopVersion != "" && len(cap.DesktopVersion) < 40 && strings.IndexFunc(cap.DesktopVersion, func(ch rune) bool { return !(ch >= '0' && ch <= '9' || ch == '.') }) < 0 {
+		src += "，桌面版本 " + cap.DesktopVersion
+	}
+	return "Codex " + src + " · " + code + " · 基础隔离和正式执行另行核验"
 }

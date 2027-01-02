@@ -4,6 +4,7 @@ import (
 	"coordica/internal/agent"
 	"coordica/internal/domain"
 	"path/filepath"
+	"regexp"
 	"time"
 )
 
@@ -28,6 +29,9 @@ func (r *Runner) codexDiagnostics() *domain.NodeCodexDiagnostics {
 	}
 	return &d
 }
+
+var codexDesktopVersion = regexp.MustCompile(`^[0-9]{1,5}(\.[0-9]{1,5}){3}$`)
+
 func (r *Runner) recordCodexDiscovery(c agent.Capability) {
 	r.codexDiagnosticMu.Lock()
 	defer r.codexDiagnosticMu.Unlock()
@@ -35,8 +39,12 @@ func (r *Runner) recordCodexDiscovery(c agent.Capability) {
 	source := domain.SafeCodexSource(c.ExecutableSource)
 	code := domain.SafeCodexDiscoveryCode(c.DiscoveryCode)
 	cli := safeDSHVersion(c.Version)
+	desktop := ""
+	if source == "appx_store" && codexDesktopVersion.MatchString(c.DesktopVersion) {
+		desktop = c.DesktopVersion
+	}
 	now := time.Now().UTC()
-	changed := source != d.Source || code != d.DiscoveryCode || cli != d.CLI
+	changed := source != d.Source || code != d.DiscoveryCode || cli != d.CLI || desktop != d.DesktopVersion
 	if c.Available && cli != "" && (changed || d.LastDiscoveryAt == nil || now.Sub(*d.LastDiscoveryAt) >= time.Minute) {
 		d.LastDiscoveryAt = &now
 		changed = true
@@ -44,7 +52,7 @@ func (r *Runner) recordCodexDiscovery(c agent.Capability) {
 	if !changed {
 		return
 	}
-	d.Source, d.DiscoveryCode, d.CLI = source, code, cli
+	d.Source, d.DiscoveryCode, d.CLI, d.DesktopVersion = source, code, cli, desktop
 	if err := writePrivateJSON(r.codexDiagnosticPath(), d); err == nil {
 		r.formalRuntimeDirty.Store(true)
 	}
