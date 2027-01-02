@@ -11,6 +11,7 @@ const reasons: Record<string,string> = {
   windows_approval_policy_mismatch:'实际审批策略与预期 never 不一致',
   formal_execution_failed:'正式 Agent 执行失败',
   formal_command_unverified:'没有实际命令回读证据',
+  formal_approval_unverified:'命令通过，但旧审批冲突仍未得到实际策略证据',
   windows_sandbox_write_failed:'未验证真实写入',
   windows_sandbox_readonly_violation:'只读隔离未通过',
 };

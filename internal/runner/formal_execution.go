@@ -152,6 +152,7 @@ func (r *Runner) decideFormalDiagnostic(parentCtx context.Context, req formalDia
 	}()
 }
 func (r *Runner) runFormalDiagnostic(req formalDiagnosticRequest, respond func(agent.FormalExecutionReport, error)) {
+	prior, priorHeld := r.formalHold(req.role)
 	parent := filepath.Join(r.config.DataDir, "runs")
 	if err := os.MkdirAll(parent, 0700); err != nil {
 		respond(agent.FormalExecutionReport{}, domain.Fail("conflict", "本机诊断工作区不可用"))
@@ -190,6 +191,7 @@ func (r *Runner) runFormalDiagnostic(req formalDiagnosticRequest, respond func(a
 		report.Ready = false
 		report.Code = "formal_configuration_changed"
 	}
+	report = preserveApprovalMismatch(prior, priorHeld, report)
 	if report.TreeStopped {
 		if err = os.RemoveAll(dir); err == nil {
 			err = os.Remove(marker)
@@ -208,7 +210,9 @@ func (r *Runner) runFormalDiagnostic(req formalDiagnosticRequest, respond func(a
 			r.reprobeAfterFailure.Store(true)
 		} else {
 			code := report.Code
-			if !formalFailureCode(code) {
+			if code == "formal_approval_unverified" && priorHeld && prior.Code == "windows_approval_policy_mismatch" {
+				code = prior.Code
+			} else if !formalFailureCode(code) {
 				code = "windows_command_not_started"
 			}
 			if err = writePrivateJSON(r.formalHoldPath(req.role), formalExecutionHold{Code: code, Model: req.model, Effort: req.effort, At: time.Now().UTC()}); err != nil {
@@ -232,4 +236,14 @@ func (r *Runner) formalEvidence() []domain.NodeFormalEvidence {
 		}
 	}
 	return out
+}
+
+// A successful file probe cannot disprove an observed conflicting approval
+// policy if the replacement CLI does not report its actual policy.
+func preserveApprovalMismatch(prior formalExecutionHold, held bool, report agent.FormalExecutionReport) agent.FormalExecutionReport {
+	if held && prior.Code == "windows_approval_policy_mismatch" && report.Ready && report.ApprovalObservation != "matches" {
+		report.Ready = false
+		report.Code = "formal_approval_unverified"
+	}
+	return report
 }

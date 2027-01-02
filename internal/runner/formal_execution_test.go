@@ -36,3 +36,20 @@ func TestFormalExecutionHoldSurvivesBasicProbeAndOriginalRole(t *testing.T) {
 		t.Fatal(hold)
 	}
 }
+
+func TestFormalRecoveryRequiresPolicyEvidenceAfterActualMismatch(t *testing.T) {
+	prior := formalExecutionHold{Code: "windows_approval_policy_mismatch"}
+	good := agent.FormalExecutionReport{Ready: true, CommandVerified: true, TreeStopped: true, Code: "ready", ApprovalObservation: "not_reported"}
+	result := preserveApprovalMismatch(prior, true, good)
+	if result.Ready || result.Code != "formal_approval_unverified" || !result.CommandVerified {
+		t.Fatal(result)
+	}
+	good.ApprovalObservation = "matches"
+	if result = preserveApprovalMismatch(prior, true, good); !result.Ready {
+		t.Fatal(result)
+	}
+	good.ApprovalObservation = "not_reported"
+	if result = preserveApprovalMismatch(formalExecutionHold{Code: "windows_helper_init_failed"}, true, good); !result.Ready {
+		t.Fatal(result)
+	}
+}

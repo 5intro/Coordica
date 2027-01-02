@@ -27,7 +27,7 @@ command receipt and file state. Read-only and workspace-write are separate.
 If the recorded proxy/effective configuration changes during the check the
 proof is rejected. A prior positive basic probe cannot clear a confirmed
 formal execution hold. Failure is held per original role across process restart;
-the other role retains normal admission. A passing repeat clears that role's
+the other role retains normal admission. After a witnessed approval-policy mismatch, a probe that does not report the actual policy cannot clear the hold even if its file evidence passes. A passing repeat clears that role's
 hold and refreshes the normal basic admission proof. Original tasks remain
 subject to their existing recovery authorization and evidence rules.
 
