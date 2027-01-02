@@ -2,6 +2,10 @@ package domain
 
 import "time"
 
+// RuntimeIdentityHeader negotiates supplemental telemetry without changing the
+// strict legacy presence response body or the persisted claim digest.
+const RuntimeIdentityHeader = "X-Coordica-Runtime-Identity"
+
 // The remote node reports its own executable hash. Signature matching is
 // independently derived by Center from a maintainer-signed public manifest,
 // not proof of the remote machine's integrity.

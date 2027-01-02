@@ -8,10 +8,15 @@ import (
 	"encoding/hex"
 	"io"
 	"os"
+	"regexp"
 	"time"
 
 	"coordica/internal/domain"
 )
+
+// Only a numeric published version tag warrants a network lookup. A source
+// build or synthetic/nonrelease label still reports its local executable.
+var publishedRuntimeTag = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$`)
 
 // RuntimeReport is read-only, and never changes the configured update trust or
 // accepts new keys. Fetch only the exact tag of this running executable.
@@ -34,7 +39,7 @@ func RuntimeReport(ctx context.Context) domain.NodeRuntimeReport {
 	}
 	out.Identity.SHA256 = hex.EncodeToString(h.Sum(nil))
 	out.Identity.Size = n
-	if !b.Clean || !tagRE.MatchString(b.Tag) {
+	if !b.Clean || !tagRE.MatchString(b.Tag) || !publishedRuntimeTag.MatchString(b.Tag) {
 		return out
 	}
 	client := Client()

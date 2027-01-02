@@ -35,8 +35,11 @@ Runner reports its running version, commit, platform, executable digest and
 size separately from claim negotiation. Center matches the reported hash to
 the official signed exact-tag manifest; unavailable/invalid/mismatching
 manifest is not a verified match. This is not remote machine attestation.
-The new optional telemetry call can fail on older Center/relay deployments
-without affecting existing presence and claim; old Runner does not send it.
+The new optional telemetry call is advertised by a header on a successful authenticated
+presence response without changing its legacy JSON body. Old Centers receive no extra
+calls; an old relay may reject supplemental telemetry without affecting presence or
+claim. Old Runner does not send it. Nonrelease build labels do not cause network
+manifest lookup.
 No credentials, full environment, proxy endpoint or filesystem path enters
 these receipts. An intentional model turn requires a local authenticated
 console action. Background basic checks do not make model calls.

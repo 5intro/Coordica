@@ -32,3 +32,16 @@ func TestRuntimeIdentityIndependentOfClaimAndUpdateAuthority(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func TestRuntimeReportFetchesOnlyPublishedVersionTags(t *testing.T) {
+	for _, tag := range []string{"v0.2.6-p3.13", "v1.0.0", "v1.2.3-alpha.1"} {
+		if !publishedRuntimeTag.MatchString(tag) {
+			t.Fatal(tag)
+		}
+	}
+	for _, tag := range []string{"vFixtureA", "vFixtureP2", "source", "v0.2", ""} {
+		if publishedRuntimeTag.MatchString(tag) {
+			t.Fatal(tag)
+		}
+	}
+}

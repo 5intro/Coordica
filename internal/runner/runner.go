@@ -49,6 +49,7 @@ type Runner struct {
 	formalHoldWriteFailed    atomic.Bool
 	formalRunning            atomic.Bool
 	formalRuntimeDirty       atomic.Bool
+	runtimeIdentitySupported atomic.Bool
 	formalState              formalDiagnosticState
 	deliveryOutcomeSupported atomic.Bool
 	dshCLI                   dshCLIState
@@ -351,8 +352,9 @@ func (r *Runner) Run(ctx context.Context) error {
 		}
 		presenceErr := r.presence(ctx, capabilities)
 		// Supplemental telemetry never changes the negotiated presence or
-		// claim digest. Old Center or relay may reject it; work still proceeds.
-		if presenceErr == nil && r.ReportRuntimeInfo && r.windowsPreflight && !runtimeReportRunning.Load() && (time.Now().After(nextRuntimeReport) || r.formalRuntimeDirty.Load()) {
+		// claim digest. Only an authenticated successful presence advertising the
+		// separate endpoint enables it; legacy centers receive no extra calls.
+		if presenceErr == nil && r.ReportRuntimeInfo && r.windowsPreflight && r.runtimeIdentitySupported.Load() && !runtimeReportRunning.Load() && (time.Now().After(nextRuntimeReport) || r.formalRuntimeDirty.Load()) {
 			runtimeReportRunning.Store(true)
 			r.formalRuntimeDirty.Swap(false)
 			nextRuntimeReport = time.Now().Add(5 * time.Minute)
@@ -503,7 +505,8 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 	}
 	send := func() (bool, error) {
 		var reply deliveryPresenceReply
-		_, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, &reply)
+		clock, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, &reply)
+		r.runtimeIdentitySupported.Store(err == nil && clock.RuntimeIdentitySupported)
 		return err == nil && reply.supported(), err
 	}
 	supported, err := send()
