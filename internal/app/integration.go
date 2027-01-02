@@ -430,7 +430,7 @@ func (w *Integrator) validate(ctx context.Context, c domain.Candidate) error {
 		e = &checkexec.Failure{Kind: "check_configuration", Check: "delivery_evidence", Cause: errors.New("实现任务未配置有效的注册检查；保留固定候选，补充检查后重新验证")}
 	}
 	if e == nil {
-		results, quiescent, e = checkexec.Run(runCtx, work, candidateChecks(p, c), validationEnv())
+		results, quiescent, e = checkexec.RunIndependent(runCtx, work, candidateChecks(p, c), validationEnv(), false)
 	}
 	if e == nil {
 		outputs := []string{}

@@ -104,11 +104,15 @@
           },
           "type": "array"
         },
+        "runtime": {
+          "type": "string"
+        },
         "timeout_seconds": {
           "type": "integer"
         }
       },
       "required": [
+        "runtime",
         "required_paths",
         "output_paths",
         "name",

@@ -388,9 +388,16 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 			r.FixedHandoffDigest = fixedHandoffDigest
 			if kind == "implement" && req.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion {
 				r.DeliveryOutcomeVersion = req.DeliveryOutcomeVersion
+				r.DeliveryMain = base
+				if candidate != nil {
+					r.DeliveryMain = candidate.Main
+				}
+				if deliveryResume {
+					r.DeliveryMain = t.DeliveryOutcome.ResumeMain
+				}
 			}
 			if deliveryResume {
-				r.DeliveryBase = t.DeliveryOutcome.OriginalBase
+				r.DeliveryBase = t.DeliveryOutcome.ResumeMain
 				t.DeliveryOutcome.ResumeAuthorized = false
 				t.DeliveryOutcome.ContinuationState = "claimed"
 			}

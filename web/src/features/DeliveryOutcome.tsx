@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Run, Snapshot, Task } from '../api.generated';
+import type { DeliveryResumePreview, Run, Snapshot, Task } from '../api.generated';
 import { ApiClient } from '../api/client';
 import { Feedback, Status, short } from '../components/ui';
 import { useAction } from '../hooks/useAction';
@@ -27,9 +27,11 @@ export type DeliveryStatus = {
   head?: string;
   base: string;
   original_base: string;
+  frozen_main?: string;
   report?: DeliveryReport | null;
   holding: boolean;
   can_resume: boolean;
+  can_verify?: boolean;
   reason: string;
   needs_owner_verification: boolean;
   continuation_state?: string;
@@ -106,7 +108,9 @@ export function DeliveryFacts({task,state,run,host,stale,artifactAccepted=false}
       <dt>业务结果</dt><dd>{task.state==='integrated' || task.state==='verified' ? '任务工作流已完成；不据进程退出或自述推定业务验收' : '尚不能认定需求验收或允许合并'}</dd>
       <dt>原执行主机</dt><dd>{host || state.original_node_id || '尚未核对'}</dd>
       <dt>来源运行</dt><dd><code>{state.source_run_id || '尚未核对'}</code></dd>
-      {state.head && <><dt>原工作成果</dt><dd><code>{short(state.head)}</code></dd></>}
+      {state.frozen_main && <><dt>冻结主干</dt><dd><code title={state.frozen_main}>{short(state.frozen_main)}</code></dd></>}
+      {state.base && <><dt>本次工作输入</dt><dd><code title={state.base}>{short(state.base)}</code></dd></>}
+      {state.head && <><dt>原工作成果</dt><dd><code title={state.head}>{short(state.head)}</code></dd></>}
     </dl>
     <ReportFacts report={state.report}/>
     {continuationLabel(state) && <p role="status">{continuationLabel(state)}</p>}
@@ -120,25 +124,59 @@ export function TaskDeliveryOutcome({task,snapshot,client,refresh,stale=false,re
   const action=useAction(refresh);
   const [reason,setReason]=useState('');
   const [submitted,setSubmitted]=useState('');
+  const [previewed,setPreviewed]=useState('');
+  const [suiteId,setSuiteId]=useState('');
+  const [testSeconds,setTestSeconds]=useState(300);
   if (!state) return null;
   const run=snapshot.runs?.find(r=>r.id===state.source_run_id && r.task_id===task.id && r.node_id===state.original_node_id);
   const node=snapshot.nodes?.find(n=>n.id===state.original_node_id);
-  const candidate=snapshot.candidates?.find(c=>c.id===state.artifact_id&&c.task_id===task.id&&c.source_run_id===state.source_run_id&&c.commit===state.head);
+  const candidate=snapshot.candidates?.find(c=>c.task_id===task.id&&c.source_run_id===state.source_run_id&&c.head===state.head);
   const host=node?.name || state.original_node_id;
-  const key=JSON.stringify([task.id,task.version,state.source_run_id,state.head]);
+  const key=JSON.stringify([task.id,task.version,state.source_run_id,state.head,state.frozen_main]);
+  const requiresPreview=Boolean(state.frozen_main);
   const canResume=state.holding===true && !state.resume_authorized && !['claimed','waiting_stop_evidence'].includes(state.continuation_state??'') && state.can_resume===true && !stale && !remoteUnknown && snapshot.project?.paused===false && !task.current_run_id && Boolean(run?.quiescent && state.source_run_id && state.original_node_id && state.head) && !node?.revoked && submitted!==key && !['integrated','verified','cancelled'].includes(task.state);
+  const suites=(snapshot.test_suites??[]).filter(s=>s.enabled);
+  const selectedSuite=suites.find(s=>s.id===suiteId);
+  const linked=(snapshot.tasks??[]).filter(t=>t.verification?.held_delivery?.task_id===task.id && t.verification.held_delivery.source_run_id===state.source_run_id && t.verification.commit===state.head);
+  const canVerify=state.can_verify===true&&state.holding&&state.artifact_state==='accepted'&&!stale&&!remoteUnknown&&snapshot.project?.paused===false;
   return <>
     <DeliveryFacts task={task} state={state} run={run} host={host} stale={stale} artifactAccepted={Boolean(candidate)}/>
+    <section className="detail-section"><h3>固定成果证据</h3>
+      <p>{candidate?.commit ? <>已建立候选：<code title={candidate.commit}>{short(candidate.commit)}</code> · {candidate.state}</> : '尚未建立可核验的候选提交。'}</p>
+      <p>{candidate?.review ? <>独立审查：{candidate.review.verdict}</> : '尚未收到该成果的独立审查。'}</p>
+      {linked.map(v=><div key={v.id}><a href={`#testing?task=${encodeURIComponent(v.id)}`}>{v.title}</a> · {v.state}{v.hold_reason&&` · ${v.hold_reason}`}
+        {(snapshot.runs??[]).filter(r=>r.task_id===v.id&&r.kind==='verification').map(r=><p key={r.id}><a href={`#testing?run=${encodeURIComponent(r.id)}`}>执行记录 {short(r.id)}</a> · {r.state} · {r.test_report?.checks?.filter(c=>c.passed).length??0}/{r.test_report?.checks?.length??0} 项通过</p>)}
+      </div>)}
+      {canVerify&&<div><p>只在中心的独立工作区运行已配置的测试套件，不重新开发、不自动放行候选。</p>
+        <label className="field"><span>验证套件</span><select value={suiteId} onChange={e=>setSuiteId(e.target.value)}><option value="">选择套件</option>{suites.map(s=><option key={s.id} value={s.id}>{s.name} · v{s.version}</option>)}</select></label>
+        <label className="field"><span>本次验证时限（秒）</span><input type="number" min={1} max={3600} value={testSeconds} onChange={e=>setTestSeconds(Number(e.target.value))}/></label>
+        <button type="button" className="secondary" disabled={!selectedSuite||!Number.isInteger(testSeconds)||testSeconds<1||testSeconds>3600||action.busy} onClick={async()=>{
+          if(!selectedSuite||!window.confirm('只授权本次有限时长独立验证；原任务和代码继续保留，不授予合并或重新开发权限。'))return;
+          await action.execute(()=>client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/delivery-verify`,{expected_version:task.version,source_run_id:state.source_run_id,expected_head:state.head,suite_id:selectedSuite.id,suite_version:selectedSuite.version,budget_seconds:testSeconds,max_run_seconds:testSeconds}),'已请求同一固定快照的独立验证；结果在测试中心查看。');
+        }}>单独验证固定快照</button><Feedback {...action}/>
+      </div>}
+    </section>
     {state.holding===true && !state.resume_authorized && !['claimed','waiting_stop_evidence'].includes(state.continuation_state??'') && <div className="detail-section">
       <h3>原机续作</h3>
       <p>保留原主机与成果，不重新分派，不增加修复额度，也不自动解除项目暂停。继续前中心核验来源、当前版本与授权。</p>
       {snapshot.project?.paused && <p className="hold">项目已暂停；续作不能自动恢复调度。</p>}
+      {requiresPreview && <div>
+        <p>{previewed===key?'中心已核验冻结主干、原工作输入、成果和授权；确认时会重新核验。':'当前只核验了本地记录，尚需核对远端主干和固定快照。'}</p>
+        <button type="button" className="secondary" disabled={!canResume||action.busy} onClick={async()=>{
+          setPreviewed('');
+          const ok=await action.execute(async()=>{
+            const p=await client.write<DeliveryResumePreview>(`/tasks/${encodeURIComponent(task.id)}/delivery-resume-preview`,{expected_version:task.version,source_run_id:state.source_run_id,expected_head:state.head??'',reason:''});
+            if(p.task_version!==task.version||p.source_run_id!==state.source_run_id||p.original_node_id!==state.original_node_id||p.work_input!==state.base||p.frozen_main!==state.frozen_main||p.head!==state.head)throw new Error('核验结果与本次快照不一致，请刷新后重新核验。');
+          },'快照核验通过，未授权执行。');
+          if(ok)setPreviewed(key);
+        }}>核验原快照</button>
+      </div>}
       <label className="field"><span>Owner 接续说明</span><textarea value={reason} onChange={e=>setReason(e.target.value)} disabled={!canResume||action.busy} maxLength={1000}/></label>
-      <button type="button" className="secondary" disabled={!canResume||action.busy||!reason.trim()} onClick={async()=>{
-        if(!canResume||!reason.trim()||!window.confirm('确认仅在原主机从当前已留存的成果继续？不扩大授权、不消耗代码返修额度，不恢复暂停项目。'))return;
+      <button type="button" className="secondary" disabled={!canResume||action.busy||!reason.trim()||(requiresPreview&&previewed!==key)} onClick={async()=>{
+        if(!canResume||!reason.trim()||(requiresPreview&&previewed!==key)||!window.confirm('确认仅在原主机从当前已留存的成果继续？不扩大授权、不消耗代码返修额度，不恢复暂停项目。'))return;
         const ok=await action.execute(()=>client.write<Task>(`/tasks/${encodeURIComponent(task.id)}/delivery-resume`,{expected_version:task.version,source_run_id:state.source_run_id,expected_head:state.head ?? '',reason:reason.trim()}),'已提交原机续作指令，实际执行与回执以中心记录为准。');
-        if(ok)setSubmitted(key);
-      }}>原机接续交付</button><Feedback {...action}/>
+        if(ok)setSubmitted(key);else if(requiresPreview)setPreviewed('');
+      }}>原机接续交付</button>{!canVerify&&<Feedback {...action}/>}
     </div>}
   </>;
 }

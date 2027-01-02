@@ -697,7 +697,7 @@ func baselinePolicyAgreement(b domain.Baseline, p domain.Project) error {
 	same := true
 	for i, c := range p.Checks {
 		q := b.Checks[i]
-		if c.Name != q.Name || c.Command != q.Command || c.TimeoutSeconds != q.TimeoutSeconds || len(c.Args) != len(q.Args) ||
+		if c.Name != q.Name || c.Command != q.Command || c.Runtime != q.Runtime || c.TimeoutSeconds != q.TimeoutSeconds || len(c.Args) != len(q.Args) ||
 			!sameStrings(c.RequiredPaths, q.RequiredPaths) || !sameStrings(c.OutputPaths, q.OutputPaths) {
 			same = false
 			break

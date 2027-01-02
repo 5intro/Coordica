@@ -42,6 +42,18 @@ func (s *Service) TestExecutions(ctx context.Context, a Actor) ([]domain.TestExe
 			return err
 		}
 		out = executionRecords(p.ID, runs, candidates, append(current, history...))
+		external, err := store.List[domain.TestExecution](tx, "external_ci_reference")
+		if err != nil {
+			return err
+		}
+		out = append(out, external...)
+		sort.SliceStable(out, func(i, j int) bool {
+			a, b := executionTime(out[i]), executionTime(out[j])
+			if !a.Equal(b) {
+				return a.After(b)
+			}
+			return out[i].ID < out[j].ID
+		})
 		return nil
 	})
 	return out, err

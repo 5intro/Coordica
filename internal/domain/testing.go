@@ -1,10 +1,14 @@
 package domain
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Test suites are Owner-maintained policy. A task pins a complete immutable
 // suite version; an Agent's prose is never a substitute for process results.
 type TestSuite struct {
+	IndependentChecks    bool     `json:"independent_checks,omitempty"`
 	OutputPaths          []string `json:"output_paths,omitempty"`
 	BlockMergesOnFailure bool     `json:"block_merges_on_failure,omitempty"`
 	ID                   string   `json:"id"`
@@ -25,7 +29,32 @@ type TestSuiteSave struct {
 	Suite           TestSuite `json:"suite"`
 }
 
+type HeldDeliveryVerification struct {
+	TaskID               string `json:"task_id"`
+	TaskVersion          int64  `json:"task_version"`
+	AuthorizationVersion int64  `json:"authorization_version"`
+	SourceRunID          string `json:"source_run_id"`
+	OriginalNodeID       string `json:"original_node_id"`
+	FrozenMain           string `json:"frozen_main"`
+	WorkInput            string `json:"work_input"`
+	Head                 string `json:"head"`
+	ArtifactID           string `json:"artifact_id"`
+	MaterializedDigest   string `json:"materialized_digest"`
+}
+
+type HeldDeliveryVerificationRequest struct {
+	ExpectedVersion int64  `json:"expected_version"`
+	SourceRunID     string `json:"source_run_id"`
+	ExpectedHead    string `json:"expected_head"`
+	SuiteID         string `json:"suite_id"`
+	SuiteVersion    int64  `json:"suite_version"`
+	BudgetSeconds   int64  `json:"budget_seconds"`
+	MaxRunSeconds   int64  `json:"max_run_seconds"`
+}
+
 type VerificationSpec struct {
+	HeldDelivery *HeldDeliveryVerification `json:"held_delivery,omitempty"`
+
 	Suite  TestSuite `json:"suite"`
 	Commit string    `json:"commit"`
 	Digest string    `json:"digest"`
@@ -78,6 +107,9 @@ func ValidateTestSuite(s TestSuite) error {
 	if !ChatIdentifier.MatchString(s.ID) || !ChatText(s.Name, 512, true) || !ChatText(s.Description, 16384, false) || (s.Stage != "merge" && s.Stage != "project" && s.Stage != "release") || len(s.Checks) == 0 || len(s.Checks) > 32 || len(s.MatchPaths) > 128 || len(s.OutputPaths) > 128 || len(s.RequirementIDs) > 128 || len(s.Categories) > 32 || len(s.Platforms) > 3 {
 		return Fail("invalid_input", "bounded suite ID, name, stage and 1..32 checks required")
 	}
+	if s.IndependentChecks && s.Stage == "merge" {
+		return Fail("invalid_input", "independent check continuation is only for standalone project/release suites")
+	}
 	names := map[string]bool{}
 	for _, c := range s.Checks {
 		if err := ValidateCheckPaths(c); err != nil {
@@ -122,6 +154,12 @@ func ChecksPassed(expected []Check, results []CheckResult) bool {
 	for i, c := range expected {
 		if results[i].Name != c.Name || !results[i].Passed || results[i].ExitCode != 0 {
 			return false
+		}
+		if c.Runtime != "" {
+			d := results[i].Diagnostic
+			if d == nil || d.Runtime != c.Runtime || !ChatText(d.RuntimeVersion, 128, true) || d.Stage != "command_execution" || d.WorkingDirectory != "." || d.FailureKind != "" || !slices.Equal(c.RequiredPaths, d.RequiredPaths) {
+				return false
+			}
 		}
 	}
 	return true

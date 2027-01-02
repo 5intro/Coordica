@@ -27,3 +27,15 @@ func TestCheckPathContractsAreBoundedAndDoNotGrantSourceAuthority(t *testing.T) 
 		}
 	}
 }
+
+func TestRuntimeRequirementCannotUseLegacyPassingReceipt(t *testing.T) {
+	c := Check{Name: "unit", Command: "node", Runtime: "node", RequiredPaths: []string{"tests/a.js"}}
+	r := CheckResult{Name: "unit", Passed: true, ExitCode: 0}
+	if ChecksPassed([]Check{c}, []CheckResult{r}) {
+		t.Fatal("old receipt silently satisfied new runtime requirement")
+	}
+	r.Diagnostic = &CheckDiagnostic{Runtime: "node", RuntimeVersion: "v22.0.0", Stage: "command_execution", WorkingDirectory: ".", RequiredPaths: c.RequiredPaths, AssertionState: "unknown"}
+	if !ChecksPassed([]Check{c}, []CheckResult{r}) {
+		t.Fatal("valid explicit runtime receipt rejected")
+	}
+}

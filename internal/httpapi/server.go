@@ -544,6 +544,11 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.ConfigurePublication(ctx, a, key, in)
 		}
+	case len(parts) == 3 && parts[0] == "candidates" && parts[2] == "ci-reference":
+		var in domain.ExternalCIReferenceRequest
+		if err = decode(r, &in); err == nil {
+			result, err = s.Service.ReferenceExternalCI(ctx, a, key, parts[1], in)
+		}
 	case len(parts) == 3 && parts[0] == "candidates" && parts[2] == "sync":
 		var in domain.VersionRequest
 		if err = decode(r, &in); err == nil {
@@ -738,13 +743,26 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.RecordDSHResumeResult(ctx, a, key, parts[1], in)
 		}
-	case len(parts) == 3 && parts[0] == "tasks" && parts[1] != "" && parts[2] == "delivery-resume":
+	case len(parts) == 3 && parts[0] == "tasks" && parts[1] != "" && (parts[2] == "delivery-resume" || parts[2] == "delivery-resume-preview"):
 		var in domain.DeliveryResumeRequest
 		if err = decode(r, &in); err == nil {
 			if s.Integration == nil {
 				err = domain.Fail("conflict", "Center 集成程序尚不可用")
 			} else {
-				result, err = s.Integration.ResumeDelivery(ctx, a, key, parts[1], in)
+				if parts[2] == "delivery-resume-preview" {
+					result, err = s.Integration.PreviewDeliveryResume(ctx, a, parts[1], in)
+				} else {
+					result, err = s.Integration.ResumeDelivery(ctx, a, key, parts[1], in)
+				}
+			}
+		}
+	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "delivery-verify":
+		var in domain.HeldDeliveryVerificationRequest
+		if err = decode(r, &in); err == nil {
+			if s.Integration == nil {
+				err = domain.Fail("conflict", "Center 集成程序尚不可用")
+			} else {
+				result, err = s.Integration.StartHeldDeliveryVerification(ctx, a, key, parts[1], in)
 			}
 		}
 	case len(parts) == 3 && parts[0] == "tasks" && parts[2] == "retry-review-evidence":

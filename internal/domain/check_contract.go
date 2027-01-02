@@ -8,6 +8,50 @@ import (
 // Check paths are Owner policy, not a task's write permission. Inputs are
 // literal repository paths; outputs permit only disposable untracked files.
 func ValidateCheckPaths(check Check) error {
+	if check.Runtime != "" {
+		executable := strings.ToLower(path.Base(strings.ReplaceAll(check.Command, "\\", "/")))
+		executable = strings.TrimSuffix(executable, ".exe")
+		switch check.Runtime {
+		case "node":
+			if executable != "node" {
+				return Fail("invalid_input", "node runtime probe requires the configured node executable")
+			}
+			// The opt-in Node check contract uses explicit test files, not
+			// platform-dependent wildcard expansion by a shell.
+			nodeTest, skip := false, false
+			for _, a := range check.Args {
+				if a == "--test" {
+					nodeTest = true
+					continue
+				}
+				if skip {
+					skip = false
+					continue
+				}
+				if a == "--test-name-pattern" || a == "--test-skip-pattern" {
+					skip = true
+					continue
+				}
+				if nodeTest && !strings.HasPrefix(a, "-") && strings.ContainsAny(a, "*?[") {
+					lower := strings.ToLower(a)
+					if strings.HasSuffix(lower, ".js") || strings.HasSuffix(lower, ".mjs") || strings.HasSuffix(lower, ".cjs") || strings.HasSuffix(lower, ".ts") {
+						return Fail("invalid_input", "Node test paths must use explicit filenames; list them in args and required_paths")
+					}
+				}
+			}
+		case "python":
+			if executable != "python" && executable != "python3" && executable != "py" {
+				return Fail("invalid_input", "python runtime probe requires the configured Python executable")
+			}
+		case "go":
+			if executable != "go" {
+				return Fail("invalid_input", "Go runtime probe requires the configured go executable")
+			}
+		default:
+			return Fail("invalid_input", "unsupported runtime preflight")
+		}
+	}
+
 	for _, list := range []struct {
 		paths   []string
 		literal bool

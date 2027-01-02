@@ -56,6 +56,14 @@ func (w *VerificationWorker) claim(ctx context.Context) (*domain.Task, *domain.R
 			if e := goalGate(tx, &t, false); e != nil {
 				continue
 			}
+			if !heldVerificationAuthority(tx, p, t, s.Now()) {
+				t.HoldReason = "delivery_verification"
+				t.Version++
+				if e = tx.Put("task", t.ID, t); e != nil {
+					return e
+				}
+				continue
+			}
 			if suiteDigest(t.Verification.Suite) != t.Verification.Digest || !domain.TestPlatformAllowed(t.Verification.Suite, runtime.GOOS) {
 				continue
 			}
@@ -148,7 +156,7 @@ func (w *VerificationWorker) Tick(ctx context.Context) error {
 						return e
 					}
 					p, e := getProject(tx)
-					allowed = e == nil && !p.Paused && current.State == "running" && task.CurrentRunID == r.ID && task.Generation == r.Generation && task.HoldReason == "" && p.PolicyVersion == r.PolicyVersion && grantedGoalAuthority(tx, &task, current)
+					allowed = e == nil && !p.Paused && current.State == "running" && task.CurrentRunID == r.ID && task.Generation == r.Generation && task.HoldReason == "" && p.PolicyVersion == r.PolicyVersion && grantedGoalAuthority(tx, &task, current) && heldVerificationAuthority(tx, p, task, s.Now())
 					return e
 				})
 				if err != nil || !allowed {
@@ -158,17 +166,23 @@ func (w *VerificationWorker) Tick(ctx context.Context) error {
 			}
 		}
 	}()
-	_, e = i.Base(runCtx)
 	work := filepath.Join(s.Dir, "verification", r.ID)
-	quiet := !errors.Is(e, process.ErrTreeNotStopped)
-	if e == nil {
-		i.mu.Lock()
-		e = i.Git.Clone(runCtx, i.repo(), work)
-		i.mu.Unlock()
+	quiet := true
+	if b := t.Verification.HeldDelivery; b != nil {
+		e = i.heldVerificationWorkspace(runCtx, *b, work)
+		quiet = !errors.Is(e, process.ErrTreeNotStopped)
+	} else {
+		_, e = i.Base(runCtx)
+		quiet = !errors.Is(e, process.ErrTreeNotStopped)
 		if e == nil {
-			e = i.Git.Checkout(runCtx, work, gitops.OID(r.Base))
+			i.mu.Lock()
+			e = i.Git.Clone(runCtx, i.repo(), work)
+			i.mu.Unlock()
+			if e == nil {
+				e = i.Git.Checkout(runCtx, work, gitops.OID(r.Base))
+			}
+			quiet = quiet && !errors.Is(e, process.ErrTreeNotStopped)
 		}
-		quiet = quiet && !errors.Is(e, process.ErrTreeNotStopped)
 	}
 	var results []domain.CheckResult
 	if e == nil {
@@ -176,7 +190,7 @@ func (w *VerificationWorker) Tick(ctx context.Context) error {
 		quiet = quiet && !errors.Is(e, process.ErrTreeNotStopped)
 	}
 	if e == nil {
-		results, quiet, e = checkexec.Run(runCtx, work, t.Verification.Suite.Checks, validationEnv())
+		results, quiet, e = checkexec.RunIndependent(runCtx, work, t.Verification.Suite.Checks, validationEnv(), t.Verification.Suite.IndependentChecks)
 	}
 	if e == nil {
 		outputs := append(append([]string{}, t.Verification.Suite.OutputPaths...), domain.CheckOutputs(t.Verification.Suite.Checks)...)
@@ -207,7 +221,7 @@ func (w *VerificationWorker) finish(ctx context.Context, r domain.Run, results [
 			return e
 		}
 		owns := t.CurrentRunID == r.ID && t.Generation == r.Generation
-		valid := owns && current.State == "running" && quiet && !interrupted && !p.Paused && t.State == "executing" && t.HoldReason == "" && t.AuthorizationVersion == r.AuthorizationVersion && p.PolicyVersion == r.PolicyVersion && s.Now().Before(current.LeaseUntil) && s.Now().Before(current.Deadline) && grantedGoalAuthority(tx, &t, current) && t.Verification != nil && t.Verification.Commit == r.Base && t.Verification.Digest == r.TestReport.Digest
+		valid := owns && current.State == "running" && quiet && !interrupted && !p.Paused && t.State == "executing" && t.HoldReason == "" && t.AuthorizationVersion == r.AuthorizationVersion && p.PolicyVersion == r.PolicyVersion && s.Now().Before(current.LeaseUntil) && s.Now().Before(current.Deadline) && grantedGoalAuthority(tx, &t, current) && t.Verification != nil && t.Verification.Commit == r.Base && t.Verification.Digest == r.TestReport.Digest && heldVerificationAuthority(tx, p, t, s.Now())
 		if owns && active(current) {
 			elapsed := int64(0)
 			if !quiet || !s.Now().Before(current.LeaseUntil) {
@@ -238,6 +252,9 @@ func (w *VerificationWorker) finish(ctx context.Context, r domain.Run, results [
 				current.State, t.State = "succeeded", "verified"
 			} else {
 				current.State, t.HoldReason = "failed", "tests_failed"
+				if t.Verification.HeldDelivery != nil && (checkConfigurationFailure(current.FailureKind) || current.FailureKind == "check_inputs" || current.FailureKind == "check_environment") {
+					t.HoldReason = "check_configuration"
+				}
 			}
 		} else if owns {
 			if t.HoldReason == "" && !domain.TaskFinished(t) {

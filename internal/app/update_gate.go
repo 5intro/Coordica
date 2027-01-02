@@ -407,7 +407,7 @@ func (s *Service) stationaryUpdateOutcome(tx *store.Tx, p domain.Project, t doma
 		m.Fence = append(m.Fence, observation, candidate)
 	}
 	m.Fence = append(m.Fence, source, history)
-	if (!history.Holding && !derivedNoDiff) || history.Outcome != o.Outcome || history.SourceRunID != o.SourceRunID || history.OriginalNodeID != o.OriginalNodeID || history.ArtifactID != o.ArtifactID || history.ArtifactState != o.ArtifactState || history.Head != o.Head || history.Base != o.Base || history.OriginalBase != o.OriginalBase || !reflect.DeepEqual(history.Report, o.Report) {
+	if (!history.Holding && !derivedNoDiff) || history.Outcome != o.Outcome || history.SourceRunID != o.SourceRunID || history.OriginalNodeID != o.OriginalNodeID || history.ArtifactID != o.ArtifactID || history.ArtifactState != o.ArtifactState || history.Head != o.Head || history.Base != o.Base || history.OriginalBase != o.OriginalBase || history.FrozenMain != o.FrozenMain || !reflect.DeepEqual(history.Report, o.Report) {
 		return "delivery_outcome_evidence_mismatch", nil
 	}
 	switch o.ArtifactState {
@@ -424,6 +424,11 @@ func (s *Service) stationaryUpdateOutcome(tx *store.Tx, p domain.Project, t doma
 		}
 		m.Artifact = &a
 		m.Fence = append(m.Fence, a)
+		if o.FrozenMain != "" {
+			if _, e := gitops.ParseOID(o.FrozenMain); e != nil || source.DeliveryMain != o.FrozenMain {
+				return "delivery_outcome_evidence_mismatch", nil
+			}
+		}
 		for _, oid := range []string{o.Head, o.Base, o.OriginalBase} {
 			if _, e := gitops.ParseOID(oid); e != nil {
 				return "delivery_outcome_evidence_mismatch", nil

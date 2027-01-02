@@ -93,3 +93,37 @@ it.each([['ready',true,'原机续作已授权 · 等待原主机领取'],['claim
   expect(screen.getByRole('status').textContent).toBe(label);
   expect(screen.queryByRole('button',{name:'原机接续交付'})).toBeNull();
 });
+
+it('requires current snapshot verification before authorizing continuation on the new Center', async()=>{
+ const current:OutcomeTask={...task,delivery_outcome:{...task.delivery_outcome!,frozen_main:'main-oid'}};
+ const client=new ApiClient('fixture');
+ const write=vi.spyOn(client,'write').mockResolvedValueOnce({task_version:task.version,source_run_id:run.id,original_node_id:run.node_id,frozen_main:'main-oid',work_input:run.base,head:run.head}).mockResolvedValueOnce(current);
+ const refresh=vi.fn();const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+ render(<TaskDeliveryOutcome task={current} snapshot={snapshot} client={client} refresh={refresh}/>);
+ fireEvent.change(screen.getByLabelText('Owner 接续说明'),{target:{value:'恢复依赖'}});
+ const button=screen.getByRole('button',{name:'原机接续交付'}) as HTMLButtonElement;
+ expect(button.disabled).toBe(true);
+ fireEvent.click(screen.getByRole('button',{name:'核验原快照'}));
+ await waitFor(()=>expect(button.disabled).toBe(false));
+ expect(write).toHaveBeenCalledTimes(1);
+ expect(write).toHaveBeenCalledWith(`/tasks/${task.id}/delivery-resume-preview`,{expected_version:task.version,source_run_id:run.id,expected_head:run.head,reason:''});
+ expect(screen.getByText('快照核验通过，未授权执行。')).toBeTruthy();
+ fireEvent.click(button);
+ await waitFor(()=>expect(write).toHaveBeenCalledTimes(2));
+ confirm.mockRestore();
+});
+
+it('requests only independent fixed snapshot verification from an existing suite',async()=>{
+ const current:OutcomeTask={...task,delivery_outcome:{...task.delivery_outcome!,can_resume:false,can_verify:true,artifact_state:'accepted',frozen_main:'main-oid'}};
+ const client=new ApiClient('fixture');const write=vi.spyOn(client,'write').mockResolvedValue(current);
+ const s={...snapshot,test_suites:[{id:'fixed',version:2,name:'固定快照套件',description:'',stage:'project',enabled:true,categories:[],match_paths:[],platforms:[],requirement_ids:[],checks:[]} ]};
+ const confirm=vi.spyOn(window,'confirm').mockReturnValue(true);
+ render(<TaskDeliveryOutcome task={current} snapshot={s} client={client} refresh={vi.fn()}/>);
+ const verify=screen.getByRole('button',{name:'单独验证固定快照'}) as HTMLButtonElement;
+ expect(verify.disabled).toBe(true);
+ fireEvent.change(screen.getByLabelText('验证套件'),{target:{value:'fixed'}});
+ fireEvent.click(verify);
+ await waitFor(()=>expect(write).toHaveBeenCalledOnce());
+ expect(write).toHaveBeenCalledWith(`/tasks/${task.id}/delivery-verify`,{expected_version:task.version,source_run_id:run.id,expected_head:run.head,suite_id:'fixed',suite_version:2,budget_seconds:300,max_run_seconds:300});
+ confirm.mockRestore();
+});

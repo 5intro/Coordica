@@ -1,4 +1,4 @@
-import type { Candidate } from '../api.generated';
+import type { Candidate, TestExecution } from '../api.generated';
 import { ApiClient } from '../api/client';
 import { Feedback, time } from '../components/ui';
 import { useAction } from '../hooks/useAction';
@@ -37,7 +37,7 @@ export function PullRequestStatus({ candidate, client, refresh, stale=false }: {
       <span>{review.kind === 'security_review' ? '安全审查' : '代码审查'}</span><span>{ciLabel(review.state)}{review.commit !== candidate.commit && ' · 历史版本'}</span>
       {safeGitHubURL(review.url) && <a href={safeGitHubURL(review.url)} target="_blank" rel="noreferrer">查看报告</a>}
     </div>)}</details>}
-    {!!pr.checks?.length && <details><summary>CI 检查 · {pr.checks.length}</summary>{pr.checks.map((check, index) => <div className="settings-row" key={`${check.app_id}/${check.name}/${index}`}><span>{check.name}</span><span>{ciLabel(check.state)}</span></div>)}</details>}
+    {!!pr.checks?.length && <details><summary>CI 检查 · {pr.checks.length}</summary>{pr.checks.map((check, index) => <div className="settings-row" key={`${check.app_id}/${check.name}/${index}`}><span>{check.name}</span><span>{ciLabel(check.state)}</span>{current&&check.id&&check.app_id>0&&check.name!=='coordica/review'&&['success','failure'].includes(check.state)&&<button className="secondary" disabled={stale||action.busy} onClick={()=>void action.execute(()=>client.write<TestExecution>(`/candidates/${encodeURIComponent(candidate.id)}/ci-reference`,{expected_version:candidate.version,expected_commit:candidate.commit,check_id:check.id,app_id:check.app_id,context:check.name}),'已将该固定提交的外部 CI 检查作为独立引用保存；不替代本地验证。')}>引用为测试证据</button>}</div>)}</details>}
     {!!pr.reviews?.length && <details><summary>GitHub 评审记录</summary>{pr.reviews.map((review) => <div className="settings-row" key={review.id}><span>{review.author}</span><span>{reviewLabel(review.state.toLowerCase())}{review.commit !== candidate.commit && ' · 历史版本'}</span></div>)}</details>}
   </section>;
 }

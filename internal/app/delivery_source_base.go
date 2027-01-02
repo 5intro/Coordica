@@ -68,8 +68,12 @@ func candidateSourceBaseProof(tx *store.Tx, source domain.Run, c domain.Candidat
 		return nil, false
 	}
 	if !history.Holding || history.SourceRunID != prior.ID || history.OriginalNodeID != source.NodeID ||
-		history.Head != source.Base || history.Base != prior.Base || history.OriginalBase != source.DeliveryBase ||
+		history.Head != source.Base || history.Base != prior.Base ||
 		history.ArtifactState != "accepted" || history.ArtifactID == "" {
+		return nil, false
+	}
+	priorMain, inputProof, ok := deliveryFrozenMainProof(tx, *prior, history, 0)
+	if !ok || priorMain != source.DeliveryBase || (source.DeliveryMain != "" && source.DeliveryMain != priorMain) {
 		return nil, false
 	}
 	var artifact domain.Artifact
@@ -82,7 +86,7 @@ func candidateSourceBaseProof(tx *store.Tx, source domain.Run, c domain.Candidat
 	if _, err = hex.DecodeString(artifact.SHA256); err != nil {
 		return nil, false
 	}
-	return []any{*prior, history, artifact}, true
+	return append([]any{*prior, history, artifact}, inputProof...), true
 }
 
 // A same-authority source repair starts at the rejected fixed C but delivers
@@ -91,9 +95,18 @@ func candidateSourceBaseProof(tx *store.Tx, source domain.Run, c domain.Candidat
 // cross-node handoffs and revised acceptance are intentionally not inferred
 // from a coincidentally matching commit: their authority is distinct.
 func ordinaryRepairSourceBaseProof(tx *store.Tx, source domain.Run, c domain.Candidate) ([]any, bool) {
+	return ordinaryRepairBaseProof(tx, source, c, false)
+}
+
+func ordinaryRepairBaseProof(tx *store.Tx, source domain.Run, c domain.Candidate, held bool) ([]any, bool) {
+	stopped := finishedReviewEvidence(source)
+	if held {
+		stopped = source.Quiescent && source.FinishedAt != nil &&
+			(source.State == "succeeded" || source.State == "failed" || source.State == "stopped")
+	}
 	if source.ID == "" || source.ID != c.SourceRunID ||
 		source.Kind != "implement" || source.TaskID != c.TaskID || source.Head != c.Head ||
-		!finishedReviewEvidence(source) || source.CandidateID == "" || source.CandidateID == c.ID ||
+		!stopped || source.CandidateID == "" || source.CandidateID == c.ID ||
 		source.DeliveryBase != "" || source.FixedHandoffDigest != "" ||
 		source.Generation < 2 || source.NodeID == "" ||
 		source.AuthorizationVersion != c.AuthorizationVersion || source.PolicyVersion != c.PolicyVersion ||
@@ -154,4 +167,97 @@ func ordinaryRepairSourceBaseProof(tx *store.Tx, source domain.Run, c domain.Can
 	}
 	_, err = hex.DecodeString(ar.SHA256)
 	return []any{prior, production, review, archived, reviewedCandidate, ar, recorded}, err == nil
+}
+
+// A held delivery's input commit is not necessarily the frozen target main.
+// Historical receipts keep their original fields, and only an exact prior
+// candidate with full source and review provenance may explain a different main.
+func deliveryFrozenMain(tx *store.Tx, r domain.Run, o domain.DeliveryOutcomeStatus) (string, bool) {
+	base, _, ok := deliveryFrozenMainProof(tx, r, o, 0)
+	return base, ok
+}
+
+func deliveryFrozenMainProof(tx *store.Tx, r domain.Run, o domain.DeliveryOutcomeStatus, depth int) (string, []any, bool) {
+	if depth > 64 {
+		return "", nil, false
+	}
+	base := r.Base
+	var proof []any
+	if r.DeliveryBase != "" {
+		base = r.DeliveryBase
+		if len(r.FixedHandoffDigest) != 64 || r.CandidateID != "" || r.Generation < 2 {
+			return "", nil, false
+		}
+		if _, err := hex.DecodeString(r.FixedHandoffDigest); err != nil {
+			return "", nil, false
+		}
+		runs, err := store.List[domain.Run](tx, "run")
+		if err != nil {
+			return "", nil, false
+		}
+		var prior *domain.Run
+		for i := range runs {
+			candidate := &runs[i]
+			if candidate.TaskID == r.TaskID && candidate.Generation == r.Generation-1 {
+				if prior != nil {
+					return "", nil, false
+				}
+				prior = candidate
+			}
+		}
+		if prior == nil || prior.Kind != "implement" || prior.NodeID != r.NodeID || prior.Head != r.Base ||
+			!prior.Quiescent || prior.FinishedAt == nil || (prior.State != "succeeded" && prior.State != "failed" && prior.State != "stopped") ||
+			prior.AuthorizationVersion != r.AuthorizationVersion || prior.PolicyVersion != r.PolicyVersion || prior.BaselineVersion != r.BaselineVersion || prior.BaselineDigest != r.BaselineDigest ||
+			prior.GoalVersion != r.GoalVersion || prior.GoalAuthorizationVersion != r.GoalAuthorizationVersion || !maps.Equal(prior.RequirementRevisions, r.RequirementRevisions) {
+			return "", nil, false
+		}
+		var history domain.DeliveryOutcomeStatus
+		if tx.Get("delivery_outcome_history", prior.ID, &history) != nil || !history.Holding || history.SourceRunID != prior.ID || history.OriginalNodeID != prior.NodeID || history.Base != prior.Base || history.Head != prior.Head {
+			return "", nil, false
+		}
+		proof = append(proof, *prior, history)
+		if history.ArtifactState == "accepted" {
+			var ar domain.Artifact
+			if tx.Get("artifact", history.ArtifactID, &ar) != nil || !updateArtifactIdentityValid(ar, prior.ID) {
+				return "", nil, false
+			}
+			proof = append(proof, ar)
+		} else if history.ArtifactState != "not_accepted" || history.ArtifactID != "" || history.Head != prior.Base ||
+			!((history.Report != nil && history.Report.ProcessState == "not_started") || (prior.ScopePreservation != nil && prior.ScopePreservation.State == "clean" && prior.ScopePreservation.Base == prior.Base)) {
+			return "", nil, false
+		}
+		inherited, earlier, ok := deliveryFrozenMainProof(tx, *prior, history, depth+1)
+		if !ok || inherited != base {
+			return "", nil, false
+		}
+		proof = append(proof, earlier...)
+	} else if r.CandidateID != "" {
+		var prior domain.Candidate
+		if tx.Get("candidate", r.CandidateID, &prior) != nil {
+			return "", nil, false
+		}
+		c := domain.Candidate{ID: "held:" + r.ID, TaskID: r.TaskID, SourceRunID: r.ID, Base: prior.Main, Head: r.Head,
+			AuthorizationVersion: r.AuthorizationVersion, PolicyVersion: r.PolicyVersion,
+			BaselineVersion: r.BaselineVersion, BaselineDigest: r.BaselineDigest}
+		inputProof, ok := ordinaryRepairBaseProof(tx, r, c, true)
+		if !ok {
+			return "", nil, false
+		}
+		proof = append(proof, inputProof...)
+		base = prior.Main
+	}
+	if _, err := gitops.ParseOID(base); err != nil {
+		return "", nil, false
+	}
+	// Legacy OriginalBase meant the work input (or cumulative delivery base),
+	// not necessarily main. Never silently rewrite the archived receipt.
+	original := r.Base
+	if r.DeliveryBase != "" {
+		original = r.DeliveryBase
+	}
+	if o.OriginalBase != original || (r.DeliveryMain != "" && r.DeliveryMain != base) ||
+		(o.FrozenMain != "" && o.FrozenMain != base) {
+		return "", nil, false
+	}
+	return base, proof, true
 }

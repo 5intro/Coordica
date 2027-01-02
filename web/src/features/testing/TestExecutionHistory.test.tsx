@@ -39,3 +39,14 @@ it('reads existing evidence once, filters actual source/host/task/SHA/date/resul
  expect(read).toHaveBeenCalledExactlyOnceWith('/tests/executions');
  expect(write).not.toHaveBeenCalled();
 });
+
+it('shows external CI as a fixed-context reference, not local test counts or acceptance',async()=>{
+ const client=new ApiClient('owner');
+ const hash='a'.repeat(40);
+ vi.spyOn(client,'read').mockResolvedValue([{...sample('ref','external_ci','','unknown'),execution:'external_observed',checks:[],external_ci:{repository:'example/repo',check_id:17,app_id:24,context:'unit',observed_state:'success',url:`https://github.com/example/repo/commit/${hash}/checks`,scope:'仅该检查上下文',observed_at:'2027-01-01T01:01:00Z'}}]);
+ render(<TestExecutionHistory client={client} snapshot={centerSnapshot} active/>);
+ await screen.findByText('外部上下文：success（非本地测试）');
+ expect(screen.getByText('仅该检查上下文')).toBeTruthy();
+ expect(screen.getAllByText(/证据不足，不能判定通过/).length).toBeGreaterThan(0);
+ expect(screen.getByText('GitHub 固定提交检查')).toBeTruthy();
+});
