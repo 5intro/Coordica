@@ -47,7 +47,7 @@ func TestCodexWindowsExplicitEffortThroughSelectedShim(t *testing.T) {
 	}
 
 	req.Executable = shim
-	assertConfig := func(req Request, want string) []string {
+	assertConfig := func(req Request, wantApproval, wantEffort string) []string {
 		t.Helper()
 		result, err := registry.Execute(ctx, req, nil)
 		if err != nil || result.ExitCode != 0 || !result.TreeStopped {
@@ -64,15 +64,15 @@ func TestCodexWindowsExplicitEffortThroughSelectedShim(t *testing.T) {
 			}
 		}
 		expectedMode := "windows.sandbox=" + codexEffortValue(req.Executable, "elevated")
-		if !slices.Equal(configs, []string{expectedMode, want}) {
-			t.Fatalf("configuration argv = %q, want explicit sandbox %q and reasoning %q", args, expectedMode, want)
+		if !slices.Equal(configs, []string{expectedMode, wantApproval, wantEffort}) {
+			t.Fatalf("configuration argv = %q, want explicit sandbox %q, approval %q and reasoning %q", args, expectedMode, wantApproval, wantEffort)
 		}
 		return args
 	}
-	assertConfig(req, "model_reasoning_effort='high'")
+	assertConfig(req, "approval_policy='never'", "model_reasoning_effort='high'")
 	native := req
 	native.Executable = exe
-	assertConfig(native, `model_reasoning_effort="high"`)
+	assertConfig(native, `approval_policy="never"`, `model_reasoning_effort="high"`)
 
 	assertRejected := func(req Request) {
 		t.Helper()
@@ -99,10 +99,10 @@ func TestCodexWindowsExplicitEffortThroughSelectedShim(t *testing.T) {
 	assertRejected(req)
 	native = req
 	native.Executable = exe
-	assertConfig(native, `model_reasoning_effort="high"`)
+	assertConfig(native, `approval_policy="never"`, `model_reasoning_effort="high"`)
 
 	req.OutputSchemaPath = filepath.Join("..", "execution.schema.json")
-	args := assertConfig(req, "model_reasoning_effort='high'")
+	args := assertConfig(req, "approval_policy='never'", "model_reasoning_effort='high'")
 	index := slices.Index(args, "--output-schema")
 	if index < 0 || index+1 == len(args) || args[index+1] != req.OutputSchemaPath {
 		t.Fatalf("schema did not cross the shim argv boundary: %q", args)
