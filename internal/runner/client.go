@@ -60,6 +60,7 @@ type responseClock struct {
 	Server                    time.Time
 	Sent, Received            time.Time
 	RuntimeIdentitySupported  bool
+	PRPatrolSupported         bool
 	CodexDiagnosticsSupported bool
 }
 type apiError struct {
@@ -168,6 +169,7 @@ func (r *Runner) request(ctx context.Context, method, path, key string, body io.
 		json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(&problem)
 		return clock, &apiError{Status: response.StatusCode, Problem: problem}
 	}
+	clock.PRPatrolSupported = response.Header.Get(domain.PRInspectionNodeHeader) == "1"
 	clock.RuntimeIdentitySupported = response.Header.Get(domain.RuntimeIdentityHeader) == "1"
 	clock.CodexDiagnosticsSupported = clock.RuntimeIdentitySupported && response.Header.Get(domain.CodexDiagnosticsHeader) == "1"
 	if out == nil {

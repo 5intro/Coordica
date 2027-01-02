@@ -156,6 +156,18 @@ func (c *Client) ListInspectedPRs(ctx context.Context, remote string, expectedRe
 }
 
 func (c *Client) ReadInspectedPR(ctx context.Context, remote string, expected domain.PRInspectionSummary) (domain.PRInspectionSummary, domain.PRInspectionRound, error) {
+	return c.readInspectedPR(ctx, remote, expected, false)
+}
+
+// Fixed member read stops on the first head/base mismatch, before requesting
+// evidence for the changed revision.
+func (c *Client) ReadFixedInspectedPR(ctx context.Context, remote string, expected domain.PRInspectionSummary) (domain.PRInspectionSummary, domain.PRInspectionRound, error) {
+	if !fullSHA.MatchString(expected.Head) || !fullSHA.MatchString(expected.Base) {
+		return expected, domain.PRInspectionRound{}, inspectionFail("invalid_pr_identity")
+	}
+	return c.readInspectedPR(ctx, remote, expected, true)
+}
+func (c *Client) readInspectedPR(ctx context.Context, remote string, expected domain.PRInspectionSummary, fixed bool) (domain.PRInspectionSummary, domain.PRInspectionRound, error) {
 	var empty domain.PRInspectionRound
 	if !c.MatchesRepositoryURL(remote) || expected.RepositoryID <= 0 || expected.Number <= 0 {
 		return expected, empty, inspectionFail("repository_not_configured")
@@ -181,6 +193,9 @@ func (c *Client) ReadInspectedPR(ctx context.Context, remote string, expected do
 	first, e := read()
 	if e != nil {
 		return expected, empty, e
+	}
+	if fixed && (first.Head != expected.Head || first.Base != expected.Base) {
+		return expected, empty, inspectionFail("pr_changed_during_read")
 	}
 	round := domain.PRInspectionRound{Head: first.Head, Base: first.Base, Reviews: []domain.PRInspectionReview{}, Comments: []domain.PRInspectionComment{}, Checks: []domain.RemoteCheck{}, ChangedFiles: []string{}}
 	type review struct {

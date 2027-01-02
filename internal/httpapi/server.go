@@ -142,10 +142,10 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 // paths never fall through to owner dispatch when new admin operations appear.
 func runnerRoute(r *http.Request) bool {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
-	if r.Method == http.MethodGet && (path == "runner/tests" || path == "runner/test-executions" || path == "runner/state" || path == "runner/local-entry" || path == "runner/dsh-resume-request") {
+	if r.Method == http.MethodGet && (path == "runner/tests" || path == "runner/test-executions" || path == "runner/state" || path == "runner/local-entry" || path == "runner/dsh-resume-request" || path == "runner/pr-inspection" || path == "runner/pr-inspection/status") {
 		return true
 	}
-	if r.Method == http.MethodPost && (path == "runner/tests" || path == "runner/register" || path == "runner/claim" || path == "runner/claim-retire" || path == "runner/presence" || path == "runner/runtime-identity" || path == "runner/requirements" || path == "runner/chat-credentials") {
+	if r.Method == http.MethodPost && (path == "runner/tests" || path == "runner/register" || path == "runner/claim" || path == "runner/claim-retire" || path == "runner/presence" || path == "runner/runtime-identity" || path == "runner/requirements" || path == "runner/chat-credentials" || path == "runner/pr-inspection/receipt") {
 		return true
 	}
 	parts := strings.Split(path, "/")
@@ -281,6 +281,18 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 			result, err = s.Service.Export(ctx, a)
 		case path == "system/connection":
 			result = s.ConnectionInfo
+		case path == "runner/pr-inspection/status":
+			if r.URL.RawQuery != "" || s.PRInspection == nil {
+				err = domain.ErrNotFound
+			} else {
+				result, err = s.PRInspection.NodePatrolStatus(ctx, a)
+			}
+		case path == "runner/pr-inspection":
+			if r.URL.RawQuery != "" || s.PRInspection == nil {
+				err = domain.ErrNotFound
+			} else {
+				result, err = s.PRInspection.NextNodePatrol(ctx, a)
+			}
 		case path == "runner/dsh-resume-request":
 			result, err = s.Service.NextDSHResumeRequest(ctx, a)
 		case path == "runner/tests":
@@ -823,6 +835,13 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 		if err = decode(r, &in); err == nil {
 			result, err = s.Service.ApproveCandidate(ctx, a, key, parts[1], in)
 		}
+	case path == "runner/pr-inspection/receipt":
+		var in domain.PRInspectionNodeReceipt
+		if s.PRInspection == nil || r.URL.RawQuery != "" {
+			err = domain.ErrNotFound
+		} else if err = decode(r, &in); err == nil {
+			result, err = s.PRInspection.ReceiveNodePatrol(ctx, a, key, in)
+		}
 	case path == "runner/runtime-identity":
 		var in domain.NodeRuntimeReport
 		if err = decode(r, &in); err == nil {
@@ -841,6 +860,9 @@ func (s *Server) api(w http.ResponseWriter, r *http.Request) {
 				// Center explicitly advertises its accepted contract version.
 				w.Header().Set(domain.RuntimeIdentityHeader, "1")
 				w.Header().Set(domain.CodexDiagnosticsHeader, "1")
+				if s.PRInspection != nil && s.PRInspection.NodePatrolAdvertised(ctx, a) {
+					w.Header().Set(domain.PRInspectionNodeHeader, "1")
+				}
 				result = map[string]int{"delivery_outcome_version": domain.DeliveryOutcomeContractVersion}
 			}
 		}

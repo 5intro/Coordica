@@ -28,6 +28,8 @@ import (
 )
 
 type Config struct {
+	PRInspectionRepository string             `json:"pr_inspection_repository,omitempty"`
+	PRInspectionTokenFile  string             `json:"pr_inspection_token_file,omitempty"`
 	NodeDeliveryRepository string             `json:"node_delivery_repository,omitempty"`
 	NodeDeliveryTokenFile  string             `json:"node_delivery_token_file,omitempty"`
 	HTTPSProxy             string             `json:"https_proxy,omitempty"`
@@ -46,6 +48,7 @@ type Config struct {
 	PollInterval           time.Duration      `json:"poll_interval,omitempty"`
 }
 type Runner struct {
+	prPatrolSupported         atomic.Bool
 	codexObservedPath         string
 	codexObservedAvailable    bool
 	codexObservedFileStamp    string
@@ -296,6 +299,8 @@ func (r *Runner) Run(ctx context.Context) error {
 	var workers sync.WaitGroup
 	var nextDeliveryPoll, nextStopPoll, nextRuntimeReport time.Time
 	var runtimeReportRunning atomic.Bool
+	var prPatrolRunning atomic.Bool
+	var nextPRPatrol time.Time
 	var reportPending bool
 	ctx, cancel := context.WithCancel(ctx)
 	defer func() {
@@ -397,6 +402,10 @@ func (r *Runner) Run(ctx context.Context) error {
 				defer stop()
 				_, _ = r.json(sendCtx, "POST", "/api/v1/runner/runtime-identity", "", report, nil)
 			}()
+		}
+		if presenceErr == nil && r.prPatrolSupported.Load() && time.Now().After(nextPRPatrol) {
+			nextPRPatrol = time.Now().Add(30 * time.Second)
+			r.startPRPatrol(ctx, &workers, &prPatrolRunning)
 		}
 		pendingOnly := reportPending
 		reportPending = presenceErr != nil && (reportPending || r.preflightRunning)
@@ -552,6 +561,7 @@ func (r *Runner) presence(ctx context.Context, capabilities []domain.Capability)
 		clock, err := r.json(ctx, "POST", "/api/v1/runner/presence", "", request, &reply)
 		r.runtimeIdentitySupported.Store(err == nil && clock.RuntimeIdentitySupported)
 		r.codexDiagnosticsSupported.Store(err == nil && clock.CodexDiagnosticsSupported)
+		r.prPatrolSupported.Store(err == nil && clock.PRPatrolSupported)
 		return err == nil && reply.supported(), err
 	}
 	supported, err := send()
