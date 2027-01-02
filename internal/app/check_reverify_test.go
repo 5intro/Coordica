@@ -231,6 +231,7 @@ func TestPythonBytecodeCorrectionRejectsOtherPolicyChanges(t *testing.T) {
 		}
 	}
 	for _, bad := range []domain.Check{
+		{Name: base.Name, Command: base.Command, Runtime: "python", Args: valid.Args, TimeoutSeconds: base.TimeoutSeconds, RequiredPaths: base.RequiredPaths},
 		{Name: base.Name, Command: base.Command, Args: []string{"-B", "-c", "pass"}, TimeoutSeconds: base.TimeoutSeconds, RequiredPaths: base.RequiredPaths},
 		{Name: base.Name, Command: base.Command, Args: valid.Args, TimeoutSeconds: base.TimeoutSeconds, RequiredPaths: base.RequiredPaths, OutputPaths: []string{"**"}},
 	} {

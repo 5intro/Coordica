@@ -394,10 +394,12 @@ export interface DeliveryOutcomeStatus {
   head?: string;
   base: string;
   original_base: string;
+  frozen_main?: string;
   report?: DeliveryOutcomeReport | null;
   reason: string;
   holding: boolean;
   can_resume: boolean;
+  can_verify?: boolean;
   needs_owner_verification: boolean;
   continuation_state?: string;
   resume_authorized?: boolean;
@@ -409,6 +411,15 @@ export interface DeliveryResumeRequest {
   source_run_id: string;
   expected_head: string;
   reason: string;
+}
+export interface DeliveryResumePreview {
+  task_version: number;
+  source_run_id: string;
+  original_node_id: string;
+  frozen_main: string;
+  work_input: string;
+  head: string;
+  materialized_digest: string;
 }
 export interface UpdateIssue {
   code: string;
@@ -1143,6 +1154,7 @@ export interface LocalDSHCLIRequest {
   executable: string;
 }
 export interface Check {
+  runtime?: string;
   required_paths?: (string)[] | null;
   output_paths?: (string)[] | null;
   name: string;
@@ -1609,6 +1621,7 @@ export interface Run {
   delivery_outcome_version?: number;
   delivery_outcome?: DeliveryOutcomeReport | null;
   delivery_base?: string;
+  delivery_main?: string;
   review_command_observations?: (ReviewCommandObservation)[] | null;
   fixed_handoff_digest?: string;
   scope_preservation_required?: boolean;
@@ -1810,6 +1823,7 @@ export interface Review {
   run_id: string;
 }
 export interface CheckResult {
+  diagnostic?: CheckDiagnostic | null;
   name: string;
   passed: boolean;
   exit_code: number;
@@ -2233,6 +2247,7 @@ export interface PullRequestStatus {
   synced_at: string;
 }
 export interface TestSuite {
+  independent_checks?: boolean;
   output_paths?: (string)[] | null;
   block_merges_on_failure?: boolean;
   id: string;
@@ -2247,14 +2262,45 @@ export interface TestSuite {
   requirement_ids: (string)[] | null;
   checks: (Check)[] | null;
 }
+export interface CheckDiagnostic {
+  stage: string;
+  runtime?: string;
+  runtime_version?: string;
+  working_directory: string;
+  required_paths?: (string)[] | null;
+  assertion_state: string;
+  failure_kind?: string;
+}
 export interface TestSuiteSave {
   expected_version: number;
   suite: TestSuite;
 }
 export interface VerificationSpec {
+  held_delivery?: HeldDeliveryVerification | null;
   suite: TestSuite;
   commit: string;
   digest: string;
+}
+export interface HeldDeliveryVerification {
+  task_id: string;
+  task_version: number;
+  authorization_version: number;
+  source_run_id: string;
+  original_node_id: string;
+  frozen_main: string;
+  work_input: string;
+  head: string;
+  artifact_id: string;
+  materialized_digest: string;
+}
+export interface HeldDeliveryVerificationRequest {
+  expected_version: number;
+  source_run_id: string;
+  expected_head: string;
+  suite_id: string;
+  suite_version: number;
+  budget_seconds: number;
+  max_run_seconds: number;
 }
 export interface VerificationRequest {
   suite_id: string;
@@ -2274,6 +2320,7 @@ export interface TestReport {
   checks: (CheckResult)[] | null;
 }
 export interface TestExecution {
+  external_ci?: ExternalCIReference | null;
   id: string;
   source: string;
   task_id: string;
@@ -2289,6 +2336,23 @@ export interface TestExecution {
   result: string;
   detail?: string;
   checks: (CheckResult)[] | null;
+}
+export interface ExternalCIReference {
+  repository: string;
+  check_id: number;
+  app_id: number;
+  context: string;
+  observed_state: string;
+  url: string;
+  scope: string;
+  observed_at: string;
+}
+export interface ExternalCIReferenceRequest {
+  expected_version: number;
+  expected_commit: string;
+  check_id: number;
+  app_id: number;
+  context: string;
 }
 export interface FixedReviewEvidence {
   candidate_id: string;

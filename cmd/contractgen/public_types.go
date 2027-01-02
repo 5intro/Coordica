@@ -4,7 +4,7 @@ import "coordica/internal/domain"
 
 func publicTypes() []any {
 	types := publicPreparationTypes()
-	types = append(types, domain.DeliveryOutcomeReport{}, domain.DeliveryOutcomeStatus{}, domain.DeliveryResumeRequest{}, domain.UpdateIssue{}, domain.UpdateReadiness{})
+	types = append(types, domain.DeliveryOutcomeReport{}, domain.DeliveryOutcomeStatus{}, domain.DeliveryResumeRequest{}, domain.DeliveryResumePreview{}, domain.UpdateIssue{}, domain.UpdateReadiness{})
 	types = append(types, domain.RepositoryNetworkIssue{}, domain.FixedCandidateHandoffRequest{}, domain.FixedCandidateHandoff{}, domain.FixedHandoffPreview{}, domain.FixedHandoffReconfirmRequest{})
 	types = append(types, domain.DocumentGenerationRequest{}, domain.DocumentBinding{})
 	types = append(types, domain.DocumentProposalDecision{}, domain.DocumentProposal{}, domain.DocumentProposals{}, domain.DocumentProposalDecisionRequest{})
@@ -23,12 +23,12 @@ func publicTypes() []any {
 		domain.RemoteCheck{},
 		domain.RemoteReview{},
 		domain.PullRequestStatus{})
-	types = append(types, domain.TestSuite{},
+	types = append(types, domain.TestSuite{}, domain.CheckDiagnostic{},
 		domain.TestSuiteSave{},
-		domain.VerificationSpec{},
+		domain.VerificationSpec{}, domain.HeldDeliveryVerification{}, domain.HeldDeliveryVerificationRequest{},
 		domain.VerificationRequest{},
 		domain.TestReport{},
-		domain.TestExecution{}, domain.FixedReviewEvidence{}, domain.ReviewEvidenceFile{}, domain.ReviewRunEvidence{}, domain.ReviewCheckEvidence{}, domain.ReviewCommandObservation{}, domain.DecisionBrief{}, domain.DecisionOption{}, domain.DecisionGroupMember{}, domain.DecisionGroupResolveRequest{},
+		domain.TestExecution{}, domain.ExternalCIReference{}, domain.ExternalCIReferenceRequest{}, domain.FixedReviewEvidence{}, domain.ReviewEvidenceFile{}, domain.ReviewRunEvidence{}, domain.ReviewCheckEvidence{}, domain.ReviewCommandObservation{}, domain.DecisionBrief{}, domain.DecisionOption{}, domain.DecisionGroupMember{}, domain.DecisionGroupResolveRequest{},
 		domain.CheckPlan{},
 		domain.TestReadiness{},
 		domain.RequirementLinkRequest{})

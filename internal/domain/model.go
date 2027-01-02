@@ -22,6 +22,7 @@ const MaxTaskRepairs = 2
 const MaxTaskRetries = 2
 
 type Check struct {
+	Runtime        string   `json:"runtime,omitempty"`
 	RequiredPaths  []string `json:"required_paths,omitempty"`
 	OutputPaths    []string `json:"output_paths,omitempty"`
 	Name           string   `json:"name"`
@@ -170,6 +171,7 @@ type Run struct {
 	DeliveryOutcomeVersion    int                        `json:"delivery_outcome_version,omitempty"`
 	DeliveryOutcome           *DeliveryOutcomeReport     `json:"delivery_outcome,omitempty"`
 	DeliveryBase              string                     `json:"delivery_base,omitempty"`
+	DeliveryMain              string                     `json:"delivery_main,omitempty"`
 	ReviewCommandObservations []ReviewCommandObservation `json:"review_command_observations,omitempty"`
 
 	FixedHandoffDigest        string `json:"fixed_handoff_digest,omitempty"`
@@ -227,12 +229,22 @@ type Review struct {
 	Findings    []string           `json:"findings"`
 	RunID       string             `json:"run_id"`
 }
+type CheckDiagnostic struct {
+	Stage            string   `json:"stage"`
+	Runtime          string   `json:"runtime,omitempty"`
+	RuntimeVersion   string   `json:"runtime_version,omitempty"`
+	WorkingDirectory string   `json:"working_directory"`
+	RequiredPaths    []string `json:"required_paths,omitempty"`
+	AssertionState   string   `json:"assertion_state"`
+	FailureKind      string   `json:"failure_kind,omitempty"`
+}
 type CheckResult struct {
-	Name            string `json:"name"`
-	Passed          bool   `json:"passed"`
-	ExitCode        int    `json:"exit_code"`
-	Output          string `json:"output"`
-	DurationSeconds int64  `json:"duration_seconds"`
+	Diagnostic      *CheckDiagnostic `json:"diagnostic,omitempty"`
+	Name            string           `json:"name"`
+	Passed          bool             `json:"passed"`
+	ExitCode        int              `json:"exit_code"`
+	Output          string           `json:"output"`
+	DurationSeconds int64            `json:"duration_seconds"`
 }
 type NodeDeliverySummary struct {
 	WaitReason        string        `json:"wait_reason,omitempty"`

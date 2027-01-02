@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"coordica/internal/domain"
+	"coordica/internal/gitops"
 	"coordica/internal/store"
 	"encoding/json"
 	"errors"
@@ -147,6 +148,25 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 			if deliveryHolding(t) {
 				if t.State != "ready" {
 					continue
+				}
+				// Only the normal claim path supplies a freshly resolved target
+				// branch. A real drift observed while the original node is
+				// attempting its one-use grant invalidates that grant; do
+				// not leave an approved task waiting indefinitely.
+				o := t.DeliveryOutcome
+				if o.ResumeAuthorized && o.ContinuationState == "ready" && o.OriginalNodeID == n.ID && o.ResumeMain != "" && o.ResumeMain != base {
+					if _, valid := gitops.ParseOID(base); valid == nil {
+						revokeUnusedDeliveryResume(&t)
+						t.DeliveryOutcome.Reason = "授权后发现当前主干已变化；未启动续作，原快照保留，请重新核验"
+						t.Version++
+						if e = tx.Put("task", t.ID, t); e != nil {
+							return nil, e
+						}
+						if e = s.audit(tx, a, "task.delivery_resume_main_drift", t.ID, "未领取的接续授权撤回；保留原固定材料"); e != nil {
+							return nil, e
+						}
+						continue
+					}
 				}
 				deliveryResume, e = claimDeliveryContinuation(tx, p, t, n, req, base, s.Now())
 				if e != nil {
@@ -388,9 +408,16 @@ func (s *Service) claim(ctx context.Context, a Actor, key string, req domain.Cla
 			r.FixedHandoffDigest = fixedHandoffDigest
 			if kind == "implement" && req.DeliveryOutcomeVersion == domain.DeliveryOutcomeContractVersion {
 				r.DeliveryOutcomeVersion = req.DeliveryOutcomeVersion
+				r.DeliveryMain = base
+				if candidate != nil {
+					r.DeliveryMain = candidate.Main
+				}
+				if deliveryResume {
+					r.DeliveryMain = t.DeliveryOutcome.ResumeMain
+				}
 			}
 			if deliveryResume {
-				r.DeliveryBase = t.DeliveryOutcome.OriginalBase
+				r.DeliveryBase = t.DeliveryOutcome.ResumeMain
 				t.DeliveryOutcome.ResumeAuthorized = false
 				t.DeliveryOutcome.ContinuationState = "claimed"
 			}

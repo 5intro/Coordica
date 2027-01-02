@@ -146,7 +146,7 @@ func recordDeliveryOutcome(tx *store.Tx, t *domain.Task, r *domain.Run, req doma
 		}
 		return false, nil
 	}
-	out := domain.DeliveryOutcomeStatus{Outcome: "needs_verification", SourceRunID: r.ID, OriginalNodeID: r.NodeID, Base: r.Base, OriginalBase: r.Base, ArtifactState: "unknown", Report: v, NeedsOwnerVerification: true}
+	out := domain.DeliveryOutcomeStatus{Outcome: "needs_verification", SourceRunID: r.ID, OriginalNodeID: r.NodeID, Base: r.Base, OriginalBase: r.Base, FrozenMain: r.DeliveryMain, ArtifactState: "unknown", Report: v, NeedsOwnerVerification: true}
 	if r.DeliveryBase != "" {
 		out.OriginalBase = r.DeliveryBase
 	}
@@ -244,6 +244,10 @@ func recordDeliveryOutcome(tx *store.Tx, t *domain.Task, r *domain.Run, req doma
 // Same DB view is used for display and Owner confirmation. No new grant or
 // automatic replay; an absent or malformed material receipt remains blocked.
 func deliveryResumeGate(tx *store.Tx, p domain.Project, t domain.Task, now time.Time) (domain.Run, error) {
+	return deliverySourceGate(tx, p, t, now, false)
+}
+
+func deliverySourceGate(tx *store.Tx, p domain.Project, t domain.Task, now time.Time, verification bool) (domain.Run, error) {
 	var r domain.Run
 	o := t.DeliveryOutcome
 	deny := func(msg string) (domain.Run, error) { return r, domain.Fail("conflict", msg) }
@@ -265,16 +269,27 @@ func deliveryResumeGate(tx *store.Tx, p domain.Project, t domain.Task, now time.
 	if r.TaskID != t.ID || r.Kind != "implement" || r.NodeID != o.OriginalNodeID || !r.Quiescent || active(r) || r.State == "lost" || r.Generation != t.Generation || r.AuthorizationVersion != t.AuthorizationVersion || r.PolicyVersion != p.PolicyVersion || r.BaselineVersion != t.BaselineVersion || r.BaselineDigest != t.BaselineDigest || r.GoalVersion != t.GoalVersion || r.GoalAuthorizationVersion != t.GoalAuthorizationVersion || !maps.Equal(r.RequirementRevisions, t.RequirementRevisions) || r.Base != o.Base || r.Head != o.Head {
 		return deny("原执行停止、授权、主机、目标或固定材料已变化")
 	}
+	var history domain.DeliveryOutcomeStatus
+	if err := tx.Get("delivery_outcome_history", r.ID, &history); err != nil {
+		return deny("缺少原交付回执")
+	}
+	if !history.Holding || history.Outcome != o.Outcome || history.SourceRunID != o.SourceRunID || history.OriginalNodeID != o.OriginalNodeID ||
+		history.ArtifactID != o.ArtifactID || history.ArtifactState != o.ArtifactState || history.Base != o.Base || history.Head != o.Head || history.OriginalBase != o.OriginalBase || history.FrozenMain != o.FrozenMain || !reflect.DeepEqual(history.Report, o.Report) {
+		return deny("原交付回执已变化")
+	}
+	if _, ok := deliveryFrozenMain(tx, r, *o); !ok {
+		return deny("原工作输入、候选来源或冻结主干证据不一致")
+	}
 	if err := requireQuiescence(tx, t.ID); err != nil {
 		return r, err
 	}
 	if err := baselineGate(tx, &t, false); err != nil {
 		return r, err
 	}
-	if err := goalGate(tx, &t, false); err != nil {
+	if err := goalAuthority(tx, &t, false); err != nil {
 		return r, err
 	}
-	if taskTimeExhausted(tx, t) {
+	if !verification && taskTimeExhausted(tx, t) {
 		return deny("原任务有限预算不足，不能隐式增加")
 	}
 	if o.ArtifactState == "accepted" {
@@ -282,8 +297,8 @@ func deliveryResumeGate(tx *store.Tx, p domain.Project, t domain.Task, now time.
 		if err := tx.Get("artifact", o.ArtifactID, &ar); err != nil {
 			return r, err
 		}
-		if ar.RunID != r.ID {
-			return deny("快照不属于原执行")
+		if !updateArtifactIdentityValid(ar, r.ID) {
+			return deny("快照不属于原执行或材料标识不一致")
 		}
 	} else if o.Head != r.Base || !((o.Report != nil && o.Report.ProcessState == "not_started") || (r.ScopePreservation != nil && r.ScopePreservation.State == "clean" && r.ScopePreservation.Base == r.Base)) {
 		return deny("缺少原快照或已知空工作区证明；禁止从主线重新开发")
@@ -298,6 +313,18 @@ func deliveryResumeGate(tx *store.Tx, p domain.Project, t domain.Task, now time.
 	}
 	if dev != "" && dev != r.NodeID {
 		return deny("原主责节点已变化；禁止隐式换机")
+	}
+	if verification {
+		if o.ArtifactState != "accepted" {
+			return deny("只有已签收固定材料可单独验证")
+		}
+		return r, nil
+	}
+	if err := goalGate(tx, &t, false); err != nil {
+		return r, err
+	}
+	if err := heldVerificationIdle(tx, t.ID); err != nil {
+		return r, err
 	}
 	settings, err := automation(tx)
 	if err != nil {
@@ -317,11 +344,20 @@ func deliveryOutcomePresentation(tx *store.Tx, p domain.Project, t *domain.Task,
 	o := *t.DeliveryOutcome
 	t.DeliveryOutcome = &o
 	o.CanResume = false
+	o.CanVerify = false
 	if !o.Holding || o.ResumeAuthorized {
 		return nil
 	}
-	_, err := deliveryResumeGate(tx, p, *t, now)
+	if r, err := deliverySourceGate(tx, p, *t, now, true); err == nil && heldVerificationIdle(tx, t.ID) == nil {
+		o.CanVerify = true
+		frozen, _ := deliveryFrozenMain(tx, r, o)
+		defer func() { o.FrozenMain = frozen }()
+	}
+	// The durable receipt still has its original fields; deriving FrozenMain
+	// above must not feed a modified projection into the local gate.
+	r, err := deliveryResumeGate(tx, p, *t, now)
 	if err == nil {
+		o.FrozenMain, _ = deliveryFrozenMain(tx, r, o)
 		o.CanResume = true
 		return nil
 	}
@@ -334,15 +370,26 @@ func deliveryOutcomePresentation(tx *store.Tx, p domain.Project, t *domain.Task,
 }
 
 func (w *Integrator) ResumeDelivery(ctx context.Context, a Actor, key, id string, in domain.DeliveryResumeRequest) (json.RawMessage, error) {
+	return w.prepareDeliveryResume(ctx, a, key, id, in, false, false)
+}
+
+// Preview uses exactly the same source, fresh-main, scope, and material checks
+// as confirmation. It neither creates a Run nor grants continuation.
+func (w *Integrator) PreviewDeliveryResume(ctx context.Context, a Actor, id string, in domain.DeliveryResumeRequest) (json.RawMessage, error) {
+	return w.prepareDeliveryResume(ctx, a, "", id, in, true, false)
+}
+func (w *Integrator) prepareDeliveryResume(ctx context.Context, a Actor, key, id string, in domain.DeliveryResumeRequest, preview, verification bool) (json.RawMessage, error) {
 	if err := owner(a); err != nil {
 		return nil, err
 	}
-	if !reasonValid(in.Reason) || in.SourceRunID == "" || in.ExpectedHead == "" {
+	if (!preview && !reasonValid(in.Reason)) || in.SourceRunID == "" || in.ExpectedHead == "" {
 		return nil, domain.Fail("invalid_input", "需要当前任务版本、原执行及固定提交")
 	}
 	action := "task.delivery_resume." + id
-	if raw, found, err := replayMutation(ctx, w.Service, a, key, action, in, nil); err != nil || found {
-		return raw, err
+	if !preview {
+		if raw, found, err := replayMutation(ctx, w.Service, a, key, action, in, nil); err != nil || found {
+			return raw, err
+		}
 	}
 	if !w.publicationMu.TryLock() {
 		return nil, domain.Fail("conflict", "中心正在核对候选，稍后重试")
@@ -352,6 +399,7 @@ func (w *Integrator) ResumeDelivery(ctx context.Context, a Actor, key, id string
 	var r domain.Run
 	var p domain.Project
 	var ar domain.Artifact
+	var original string
 	check := func(tx *store.Tx) error {
 		if err := tx.Get("task", id, &t); err != nil {
 			return err
@@ -366,9 +414,14 @@ func (w *Integrator) ResumeDelivery(ctx context.Context, a Actor, key, id string
 		if p, err = getProject(tx); err != nil {
 			return err
 		}
-		if r, err = deliveryResumeGate(tx, p, t, w.Service.Now()); err != nil {
+		if r, err = deliverySourceGate(tx, p, t, w.Service.Now(), verification); err != nil {
 			return err
 		}
+		var ok bool
+		if original, ok = deliveryFrozenMain(tx, r, *t.DeliveryOutcome); !ok {
+			return domain.Fail("candidate_changed", "原候选和冻结主干证据不一致")
+		}
+		ar = domain.Artifact{}
 		if t.DeliveryOutcome.ArtifactState == "accepted" {
 			if err = tx.Get("artifact", t.DeliveryOutcome.ArtifactID, &ar); err != nil {
 				return err
@@ -379,13 +432,26 @@ func (w *Integrator) ResumeDelivery(ctx context.Context, a Actor, key, id string
 	if err := w.Service.DB.View(ctx, check); err != nil {
 		return nil, err
 	}
-	original := t.DeliveryOutcome.OriginalBase
-	main, err := w.Base(ctx)
-	if err != nil || main != original {
-		return nil, domain.Fail("candidate_changed", "原工作基线和当前主干无法核对；保留原快照，不从新主干重新开发")
+	main := original
+	var err error
+	// A fixed independent test never grants development or publishing:
+	// its evidence is about the old snapshot, even if Git network is down.
+	if !verification {
+		main, err = w.repositoryBase(ctx, "delivery_resume", true)
+		if err != nil {
+			return nil, domain.Fail("repository_unavailable", "无法读取当前主干；保留原快照，恢复 Git 后重试")
+		}
+		if main != original {
+			return nil, domain.Fail("candidate_changed", "当前主干与冻结主干不同；保留原快照，需要重新确认")
+		}
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if verification {
+		if err = w.Git.RequireCommit(ctx, w.repo(), gitops.OID(original)); err != nil {
+			return nil, domain.Fail("candidate_changed", "缺少已冻结的本地主干材料，保留原包")
+		}
+	}
 	if ar.ID != "" {
 		m, err := w.Git.ImportBundle(ctx, w.repo(), filepath.Join(w.Service.Dir, "artifacts", ar.ID), gitops.OID(r.Base), gitops.OID(in.ExpectedHead))
 		if err != nil || m.SHA256 != ar.SHA256 || m.Bytes != ar.Size {
@@ -424,11 +490,20 @@ func (w *Integrator) ResumeDelivery(ctx context.Context, a Actor, key, id string
 	if err != nil {
 		return nil, err
 	}
+	if preview {
+		if err = w.Service.DB.View(ctx, check); err != nil {
+			return nil, err
+		}
+		if original != main {
+			return nil, domain.Fail("candidate_changed", "原基线已变化")
+		}
+		return json.Marshal(domain.DeliveryResumePreview{TaskVersion: t.Version, SourceRunID: r.ID, OriginalNodeID: r.NodeID, FrozenMain: main, WorkInput: r.Base, Head: in.ExpectedHead, MaterializedDigest: digest})
+	}
 	return w.Service.mutate(ctx, a, key, action, in, func(tx *store.Tx) (any, error) {
 		if err := check(tx); err != nil {
 			return nil, err
 		}
-		if t.DeliveryOutcome.OriginalBase != main {
+		if original != main {
 			return nil, domain.Fail("candidate_changed", "原基线已变化")
 		}
 		t.DeliveryOutcome.ResumeAuthorized = true
@@ -465,12 +540,16 @@ func claimDeliveryContinuation(tx *store.Tx, p domain.Project, t domain.Task, n 
 	copy.ResumeAuthorized = false
 	copy.ContinuationState = "waiting"
 	t.DeliveryOutcome = &copy
-	_, err := deliveryResumeGate(tx, p, t, now)
+	r, err := deliveryResumeGate(tx, p, t, now)
 	if err != nil {
 		if isContinuousDomainError(err) || errors.Is(err, domain.ErrNotFound) {
 			return false, nil
 		}
 		return false, err
+	}
+	frozen, ok := deliveryFrozenMain(tx, r, copy)
+	if !ok || frozen != base {
+		return false, nil
 	}
 	return true, nil
 }

@@ -1,3 +1,4 @@
+import { CheckDiagnostics } from '../../components/CheckDiagnostics';
 import type { Candidate, Run } from '../../api.generated';
 import { Status, duration, short } from '../../components/ui';
 
@@ -61,7 +62,7 @@ export function CandidateChecks({ candidate }: Props) {
         <span><span className={`check-dot ${check.passed ? 'passed' : 'failed'}`} aria-hidden="true" />{check.name}</span>
         <span className="muted">{check.passed ? '命令通过' : '命令失败'} · exit {check.exit_code} · {duration(check.duration_seconds)}</span>
       </summary>
-      <pre>{check.output || '没有输出记录'}</pre>
+      <CheckDiagnostics check={check}/><pre>{check.output || '没有输出记录'}</pre>
     </details>) : <p className="muted">检查尚未执行；不会显示为通过。</p>}
   </section>;
 }

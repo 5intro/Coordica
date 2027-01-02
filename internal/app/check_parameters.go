@@ -31,7 +31,7 @@ var pythonCommand = regexp.MustCompile(`^python(?:[0-9]+(?:\.[0-9]+)?)?(?:\.exe)
 var pySelector = regexp.MustCompile(`^-(?:[23](?:\.[0-9]+)?(?:-(?:32|64))?|V:[A-Za-z0-9._/-]+)$`)
 
 func sameCheck(a, b domain.Check) bool {
-	return a.Name == b.Name && a.Command == b.Command && a.TimeoutSeconds == b.TimeoutSeconds &&
+	return a.Name == b.Name && a.Command == b.Command && a.Runtime == b.Runtime && a.TimeoutSeconds == b.TimeoutSeconds &&
 		sameStrings(a.Args, b.Args) && sameStrings(a.RequiredPaths, b.RequiredPaths) && sameStrings(a.OutputPaths, b.OutputPaths)
 }
 func sameChecks(a, b []domain.Check) bool {

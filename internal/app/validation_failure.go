@@ -27,7 +27,7 @@ func validationFailureKind(err error) string {
 }
 
 func checkConfigurationFailure(kind string) bool {
-	return kind == "check_outputs" || kind == "check_configuration" || kind == "check_start"
+	return kind == "check_outputs" || kind == "check_configuration" || kind == "check_start" || kind == "check_environment"
 }
 
 func validationStage(candidate domain.Candidate) string {

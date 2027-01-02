@@ -1950,6 +1950,9 @@
           ],
           "uniqueItems": true
         },
+        "runtime": {
+          "type": "string"
+        },
         "timeout_seconds": {
           "type": "integer"
         }
@@ -1959,6 +1962,44 @@
         "command",
         "args",
         "timeout_seconds"
+      ],
+      "type": "object"
+    },
+    "CheckDiagnostic": {
+      "additionalProperties": false,
+      "properties": {
+        "assertion_state": {
+          "type": "string"
+        },
+        "failure_kind": {
+          "type": "string"
+        },
+        "required_paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "runtime_version": {
+          "type": "string"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "working_directory": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stage",
+        "working_directory",
+        "assertion_state"
       ],
       "type": "object"
     },
@@ -2000,6 +2041,16 @@
     "CheckResult": {
       "additionalProperties": false,
       "properties": {
+        "diagnostic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CheckDiagnostic"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "duration_seconds": {
           "type": "integer"
         },
@@ -3663,7 +3714,13 @@
         "can_resume": {
           "type": "boolean"
         },
+        "can_verify": {
+          "type": "boolean"
+        },
         "continuation_state": {
+          "type": "string"
+        },
+        "frozen_main": {
           "type": "string"
         },
         "head": {
@@ -3721,6 +3778,42 @@
         "holding",
         "can_resume",
         "needs_owner_verification"
+      ],
+      "type": "object"
+    },
+    "DeliveryResumePreview": {
+      "additionalProperties": false,
+      "properties": {
+        "frozen_main": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string"
+        },
+        "materialized_digest": {
+          "type": "string"
+        },
+        "original_node_id": {
+          "type": "string"
+        },
+        "source_run_id": {
+          "type": "string"
+        },
+        "task_version": {
+          "type": "integer"
+        },
+        "work_input": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_version",
+        "source_run_id",
+        "original_node_id",
+        "frozen_main",
+        "work_input",
+        "head",
+        "materialized_digest"
       ],
       "type": "object"
     },
@@ -4251,6 +4344,75 @@
         "role",
         "code",
         "ready"
+      ],
+      "type": "object"
+    },
+    "ExternalCIReference": {
+      "additionalProperties": false,
+      "properties": {
+        "app_id": {
+          "type": "integer"
+        },
+        "check_id": {
+          "type": "integer"
+        },
+        "context": {
+          "type": "string"
+        },
+        "observed_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "observed_state": {
+          "type": "string"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "check_id",
+        "app_id",
+        "context",
+        "observed_state",
+        "url",
+        "scope",
+        "observed_at"
+      ],
+      "type": "object"
+    },
+    "ExternalCIReferenceRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "app_id": {
+          "type": "integer"
+        },
+        "check_id": {
+          "type": "integer"
+        },
+        "context": {
+          "type": "string"
+        },
+        "expected_commit": {
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_version",
+        "expected_commit",
+        "check_id",
+        "app_id",
+        "context"
       ],
       "type": "object"
     },
@@ -4980,6 +5142,90 @@
         "cancel",
         "reason",
         "lease_until"
+      ],
+      "type": "object"
+    },
+    "HeldDeliveryVerification": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "type": "string"
+        },
+        "authorization_version": {
+          "type": "integer"
+        },
+        "frozen_main": {
+          "type": "string"
+        },
+        "head": {
+          "type": "string"
+        },
+        "materialized_digest": {
+          "type": "string"
+        },
+        "original_node_id": {
+          "type": "string"
+        },
+        "source_run_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "task_version": {
+          "type": "integer"
+        },
+        "work_input": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "task_version",
+        "authorization_version",
+        "source_run_id",
+        "original_node_id",
+        "frozen_main",
+        "work_input",
+        "head",
+        "artifact_id",
+        "materialized_digest"
+      ],
+      "type": "object"
+    },
+    "HeldDeliveryVerificationRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "budget_seconds": {
+          "type": "integer"
+        },
+        "expected_head": {
+          "type": "string"
+        },
+        "expected_version": {
+          "type": "integer"
+        },
+        "max_run_seconds": {
+          "type": "integer"
+        },
+        "source_run_id": {
+          "type": "string"
+        },
+        "suite_id": {
+          "type": "string"
+        },
+        "suite_version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "expected_version",
+        "source_run_id",
+        "expected_head",
+        "suite_id",
+        "suite_version",
+        "budget_seconds",
+        "max_run_seconds"
       ],
       "type": "object"
     },
@@ -9400,6 +9646,9 @@
         "delivery_base": {
           "type": "string"
         },
+        "delivery_main": {
+          "type": "string"
+        },
         "delivery_outcome": {
           "anyOf": [
             {
@@ -11349,6 +11598,16 @@
         "execution": {
           "type": "string"
         },
+        "external_ci": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExternalCIReference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "id": {
           "type": "string"
         },
@@ -11571,6 +11830,9 @@
         "id": {
           "pattern": "^[a-zA-Z0-9_-]{1,128}$",
           "type": "string"
+        },
+        "independent_checks": {
+          "type": "boolean"
         },
         "match_paths": {
           "items": {
@@ -11896,6 +12158,16 @@
         },
         "digest": {
           "type": "string"
+        },
+        "held_delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HeldDeliveryVerification"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "suite": {
           "$ref": "#/$defs/TestSuite"

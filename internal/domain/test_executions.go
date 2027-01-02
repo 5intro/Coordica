@@ -4,7 +4,26 @@ import "time"
 
 // TestExecution is a read-only projection of persisted checks, not a grant or
 // a new acceptance result. Missing legacy timestamps or output stay unknown.
+type ExternalCIReference struct {
+	Repository    string    `json:"repository"`
+	CheckID       int64     `json:"check_id"`
+	AppID         int64     `json:"app_id"`
+	Context       string    `json:"context"`
+	ObservedState string    `json:"observed_state"`
+	URL           string    `json:"url"`
+	Scope         string    `json:"scope"`
+	ObservedAt    time.Time `json:"observed_at"`
+}
+type ExternalCIReferenceRequest struct {
+	ExpectedVersion int64  `json:"expected_version"`
+	ExpectedCommit  string `json:"expected_commit"`
+	CheckID         int64  `json:"check_id"`
+	AppID           int64  `json:"app_id"`
+	Context         string `json:"context"`
+}
 type TestExecution struct {
+	ExternalCI *ExternalCIReference `json:"external_ci,omitempty"`
+
 	ID          string        `json:"id"`
 	Source      string        `json:"source"`
 	TaskID      string        `json:"task_id"`
