@@ -910,6 +910,7 @@ func loadToolDefinitions(path string) ([]agent.Definition, error) {
 
 func doctor(ctx context.Context, args []string) error {
 	f := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	codexPath := f.Bool("codex-path", false, "Print verified local automatic Windows Codex path for an explicitly migrated launcher")
 	toolsFile := f.String("tools-file", "", "Trusted local JSON tool definitions file")
 	var overrides executableFlags
 	f.Var(&overrides, "tool-executable", "Tool executable override ID=PATH (repeatable)")
@@ -927,6 +928,17 @@ func doctor(ctx context.Context, args []string) error {
 	executableMap, err := runner.NormalizeExecutables(registry, overrides)
 	if err != nil {
 		return err
+	}
+	if *codexPath {
+		if runtime.GOOS != "windows" || len(executableMap) != 0 || *toolsFile != "" {
+			return errors.New("codex-path requires Windows automatic discovery without executable overrides")
+		}
+		cap := registry.Probe(ctx, "codex", "")
+		if !cap.Available || cap.ExecutableSource != "appx_store" {
+			return errors.New("verified Windows Codex package CLI unavailable")
+		}
+		fmt.Println(cap.Executable)
+		return nil
 	}
 	return printJSON(registry.Discover(ctx, executableMap))
 }

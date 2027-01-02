@@ -101,9 +101,13 @@ func (r *Registry) Preflight(ctx context.Context, req Request) ExecutionPrefligh
 		return preflightFailure("windows_execution_unready", true)
 	}
 	req.WorkDir = dir
-	req.Executable, err = resolveExecutable(def, req.Executable)
-	if err != nil {
-		return preflightFailure("windows_execution_unready", true)
+	resolution := r.resolveLocalExecutableContext(ctx, def, req.Executable, true)
+	if resolution.Path == "" {
+		return preflightFailure("windows_execution_unready", !resolution.TreeUnknown)
+	}
+	req.Executable = resolution.Path
+	if err = verifyResolvedCodex(ctx, def, resolution); err != nil {
+		return preflightFailure("windows_execution_unready", !errors.Is(err, process.ErrTreeNotStopped))
 	}
 	req.Tool = def.ID
 	mode, err := validateWindowsLeaderSandbox()

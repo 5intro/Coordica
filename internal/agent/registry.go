@@ -58,7 +58,11 @@ type Registry struct {
 	modelCache           map[string]modelCacheEntry
 	modelReads           map[string]chan struct{}
 	dshDesktopCandidates func() []string
+	codexAppxQuery       func(context.Context) codexPackageObservation
+	codexPackageCache    codexPackageCache
 }
+
+var windowsCodexVersion = regexp.MustCompile(`(?i)^codex-cli +v?[0-9]+\.[0-9]+\.[0-9]+([-+][A-Za-z0-9.+-]{1,96})?$`)
 
 var windowsDSHVersion = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z ]{0,32} +)?v?(\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.+-]{1,96})?)$`)
 
@@ -195,8 +199,9 @@ func (r *Registry) Probe(ctx context.Context, tool, executable string) Capabilit
 		return c
 	}
 	c.Tool, c.Protocol, c.Resume, c.Cancel, c.Review, c.ReadOnly, c.Approvals = def.ID, def.Protocol, def.Resume, def.Cancel, def.Review, def.ReadOnly, def.Approvals
-	resolution := r.resolveLocalExecutable(def, executable)
+	resolution := r.resolveLocalExecutableContext(ctx, def, executable, false)
 	c.ExecutableSource, c.DiscoveryCode = resolution.Source, resolution.Code
+	c.DesktopVersion, c.Installed, c.DiscoveryTreeUnknown = resolution.DesktopVersion, resolution.Installed, resolution.TreeUnknown
 	if resolution.Path == "" {
 		c.Detail = resolution.Detail
 		return c
@@ -209,9 +214,31 @@ func (r *Registry) Probe(ctx context.Context, tool, executable string) Capabilit
 		c.Detail = "tool discovery canceled; catalog incomplete"
 		return c
 	}
+	// Re-resolve a changed registered package once, but only after a known
+	// stopped version process; never retry the same arbitrary failed program.
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
 	out, result, err := process.Collect(probeCtx, process.Spec{Executable: path, Args: def.VersionArgs, Env: developmentEnv()}, 16<<10)
+	cancel()
+	if resolution.Source == "appx_store" && !errors.Is(err, process.ErrTreeNotStopped) && (result.TreeStopped || result.ExitCode == -1) &&
+		(err != nil || result.ExitCode != 0 || !windowsCodexVersion.MatchString(strings.TrimSpace(string(out)))) && ctx.Err() == nil {
+		next := r.resolveLocalExecutableContext(ctx, def, executable, true)
+		if next.TreeUnknown {
+			c.DiscoveryTreeUnknown = true
+			c.Available = false
+			c.Detail = next.Detail
+			c.DiscoveryCode = next.Code
+			return c
+		}
+		if next.Path != "" && !strings.EqualFold(next.Path, path) && next.Source == "appx_store" {
+			resolution = next
+			path = next.Path
+			c.Executable = path
+			c.DesktopVersion = next.DesktopVersion
+			second, cancel := context.WithTimeout(ctx, 10*time.Second)
+			out, result, err = process.Collect(second, process.Spec{Executable: path, Args: def.VersionArgs, Env: developmentEnv()}, 16<<10)
+			cancel()
+		}
+	}
 	if errors.Is(err, process.ErrTreeNotStopped) {
 		c.DiscoveryTreeUnknown = true
 	}
@@ -225,6 +252,7 @@ func (r *Registry) Probe(ctx context.Context, tool, executable string) Capabilit
 		c.Detail = "version preflight failed"
 		return c
 	}
+
 	c.Version = redactText(strings.TrimSpace(string(out)), knownSecrets())
 	if runtime.GOOS == "windows" && def.ID == "dsh" {
 		// Retain only canonical version metadata, never arbitrary CLI output.
@@ -234,6 +262,9 @@ func (r *Registry) Probe(ctx context.Context, tool, executable string) Capabilit
 		} else {
 			c.Version = match[1]
 		}
+	}
+	if (resolution.Source == "appx_store" || resolution.Source == "signed_path") && !windowsCodexVersion.MatchString(c.Version) {
+		c.Version = ""
 	}
 	if c.Version == "" {
 		c.DiscoveryCode = "version_failed"
@@ -358,4 +389,23 @@ func BuiltinDefinitions() []Definition {
 		{ID: "kimi", CommitMode: "runner", Aliases: []string{"kimi-code", "kimicode"}, Executables: []string{"kimi"}, Protocol: ProtocolACP, StartArgs: []string{"acp"}, Resume: true, ResumeMethod: "session/load", CloseMethod: "session/close", Cancel: true, Review: true, Approvals: "unverifiable ACP permission requests are rejected; no native read-only sandbox"},
 		{ID: "pi", Executables: []string{"pi"}, Protocol: ProtocolPi, StartArgs: []string{"--mode", "rpc"}, Resume: true, ResumeArgs: []string{"--session", "{session}"}, MinimumVersion: "1.1.0", Cancel: true, Review: true, ReviewArgs: []string{"--tools", "read,grep,find,ls", "--no-extensions", "--no-skills", "--no-prompt-templates", "--no-mcp"}, ReadOnly: true, Approvals: "developer tools use local authenticated policy; review removes write and execution tools and extensions"},
 	}
+}
+
+// For package-following launches verify the exact resolved executable, not a
+// fresh arbitrary PATH entry. Explicit local custom launchers keep their
+// previously configured protocol and arguments.
+func verifyResolvedCodex(ctx context.Context, def Definition, res LocalExecutableResolution) error {
+	if res.Source != "appx_store" && res.Source != "signed_path" {
+		return nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	raw, st, err := process.Collect(probeCtx, process.Spec{Executable: res.Path, Args: def.VersionArgs, Env: developmentEnv()}, 16<<10)
+	if errors.Is(err, process.ErrTreeNotStopped) {
+		return process.ErrTreeNotStopped
+	}
+	if err != nil || !st.TreeStopped || st.ExitCode != 0 || !windowsCodexVersion.MatchString(strings.TrimSpace(string(raw))) {
+		return errors.New("registered Codex package CLI version preflight failed")
+	}
+	return nil
 }

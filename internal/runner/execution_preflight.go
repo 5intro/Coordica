@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -43,19 +42,13 @@ func (r *Runner) preflightConfigKey(c domain.Capability, def agent.Definition, r
 		fmt.Fprintf(h, "%q;", value)
 	}
 	fmt.Fprintf(h, "%q;%q;%q;%q;%q;", c.Tool, c.Version, role, r.config.Executables[c.Tool], r.config.DataDir)
-	names := def.Executables
-	if executable := r.config.Executables[c.Tool]; executable != "" {
-		names = []string{executable}
-	}
-	for _, name := range names {
-		path, err := exec.LookPath(name)
-		if err != nil {
-			continue
+	resolution := r.registry.ResolveLocalExecutableContext(context.Background(), def.ID, r.config.Executables[c.Tool], false)
+	if resolution.Path != "" {
+		if info, err := os.Stat(resolution.Path); err == nil {
+			fmt.Fprintf(h, "%q;%q;%d;%d", resolution.Path, resolution.DesktopVersion, info.Size(), info.ModTime().UnixNano())
 		}
-		if info, err := os.Stat(path); err == nil {
-			fmt.Fprintf(h, "%q;%d;%d", path, info.Size(), info.ModTime().UnixNano())
-		}
-		break
+	} else {
+		fmt.Fprintf(h, "%s;%s", resolution.Code, resolution.Source)
 	}
 	return fmt.Sprintf("%x", h.Sum(nil))
 }
